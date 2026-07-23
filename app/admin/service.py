@@ -21,6 +21,7 @@ from app.models.license import License
 from app.models.license_plan import LicensePlan
 from app.models.product import Product
 from app.models.release import Release, ReleaseDownload
+from app.models.setting import Setting
 from app.models.user import User
 
 GRACE_PERIOD_DAYS = 7
@@ -3147,157 +3148,313 @@ def track_download(
     }
 
 
-# ── Settings ────────────────────────────────────────────────
+# ── Settings (database-backed) ──────────────────────────────
+
+SETTING_DEFAULTS: dict[str, dict[str, tuple[str, str, str]]] = {
+    "general": {
+        "company_name": ("AVS Software", "string", "Company legal name"),
+        "brand_name": ("AVS", "string", "Brand name shown to users"),
+        "website": ("https://avs.example.com", "string", "Company website URL"),
+        "support_email": ("support@avs.example.com", "string", "Support email address"),
+        "support_url": ("https://support.avs.example.com", "string", "Support portal URL"),
+        "contact_phone": ("", "string", "Contact phone number"),
+        "time_zone": ("UTC", "string", "Default time zone"),
+        "default_language": ("en", "string", "Default language code"),
+    },
+    "branding": {
+        "logo_url": ("", "string", "Logo image URL"),
+        "favicon_url": ("", "string", "Favicon URL"),
+        "admin_portal_name": ("AVS Admin", "string", "Admin portal display name"),
+        "footer_text": ("AVS License Server", "string", "Footer text"),
+        "copyright": ("© 2025 AVS Software. All rights reserved.", "string", "Copyright notice"),
+        "company_address": ("", "string", "Company physical address"),
+    },
+    "license_defaults": {
+        "default_trial_days": ("30", "int", "Default trial duration in days"),
+        "default_activation_limit": ("1", "int", "Default max device activations"),
+        "default_offline_grace_period": ("7", "int", "Default offline grace period in days"),
+        "default_refresh_interval": ("24", "int", "Default license refresh interval in hours"),
+        "default_validation_interval": ("1", "int", "Default validation interval in hours"),
+    },
+    "product_defaults": {
+        "default_release_channel": ("stable", "string", "Default release channel for new products"),
+        "default_minimum_supported_version": ("1.0.0", "string", "Default minimum supported version"),
+        "default_architecture": ("x64", "string", "Default architecture (x64, arm64, both)"),
+        "default_update_behavior": ("notify", "string", "Default update behavior (notify, auto, manual)"),
+    },
+    "update": {
+        "stable_channel_enabled": ("true", "bool", "Enable stable channel"),
+        "beta_channel_enabled": ("true", "bool", "Enable beta channel"),
+        "alpha_channel_enabled": ("false", "bool", "Enable alpha/preview channel"),
+        "update_check_interval": ("24", "int", "Update check interval in hours"),
+        "automatic_update_check": ("true", "bool", "Enable automatic update checks"),
+        "silent_download": ("false", "bool", "Download updates silently"),
+        "force_upgrade_policy": ("optional", "string", "Force upgrade policy (optional, mandatory, critical_only)"),
+    },
+    "email": {
+        "smtp_host": ("", "string", "SMTP server host"),
+        "smtp_port": ("587", "int", "SMTP server port"),
+        "smtp_username": ("", "string", "SMTP username"),
+        "smtp_password": ("", "string", "SMTP password (stored encrypted)"),
+        "smtp_sender_name": ("AVS License Server", "string", "Sender display name"),
+        "smtp_sender_address": ("noreply@avs.example.com", "string", "Sender email address"),
+        "smtp_use_tls": ("true", "bool", "Use TLS encryption"),
+        "smtp_use_ssl": ("false", "bool", "Use SSL encryption"),
+    },
+    "storage": {
+        "backend": ("local", "string", "Storage backend (local, s3, r2, azure, gcs)"),
+        "local_path": ("./storage/releases", "string", "Local storage path"),
+        "base_url": ("", "string", "Public base URL for downloads"),
+        "s3_access_key": ("", "string", "S3/R2 access key"),
+        "s3_secret_key": ("", "string", "S3/R2 secret key"),
+        "s3_bucket": ("", "string", "S3/R2 bucket name"),
+        "s3_region": ("us-east-1", "string", "S3 region"),
+        "s3_endpoint_url": ("", "string", "S3/R2 custom endpoint URL"),
+        "azure_connection_string": ("", "string", "Azure Blob connection string"),
+        "azure_container": ("", "string", "Azure Blob container name"),
+        "gcs_project_id": ("", "string", "GCS project ID"),
+        "gcs_bucket": ("", "string", "GCS bucket name"),
+        "gcs_credentials_path": ("", "string", "GCS credentials JSON file path"),
+    },
+    "security": {
+        "session_timeout": ("60", "int", "Admin session timeout in minutes"),
+        "admin_password_policy": ("medium", "string", "Password policy (low, medium, high)"),
+        "two_factor_auth_enabled": ("false", "bool", "Enable two-factor authentication"),
+        "api_token_lifetime": ("24", "int", "API token lifetime in hours"),
+        "rate_limiting_enabled": ("true", "bool", "Enable rate limiting"),
+        "rate_limit_requests": ("100", "int", "Max requests per minute"),
+        "allowed_origins": ("*", "string", "Comma-separated allowed CORS origins"),
+    },
+    "logging": {
+        "log_level": ("INFO", "string", "Log level (DEBUG, INFO, WARNING, ERROR, CRITICAL)"),
+        "log_retention_days": ("30", "int", "Log retention in days"),
+        "max_log_size_mb": ("10", "int", "Maximum log file size in MB"),
+        "log_rotation_enabled": ("true", "bool", "Enable log rotation"),
+    },
+    "backup": {
+        "database_backup_enabled": ("false", "bool", "Enable database backups"),
+        "database_backup_interval": ("24", "int", "Database backup interval in hours"),
+        "storage_backup_enabled": ("false", "bool", "Enable storage backups"),
+        "storage_backup_interval": ("24", "int", "Storage backup interval in hours"),
+        "config_backup_enabled": ("false", "bool", "Enable configuration backups"),
+        "config_backup_interval": ("168", "int", "Config backup interval in hours"),
+    },
+    "feature_flags": {
+        "avs_pc_optimizer_enabled": ("true", "bool", "AVS PC Optimizer"),
+        "avs_driver_updater_enabled": ("false", "bool", "AVS Driver Updater"),
+        "avs_antivirus_enabled": ("false", "bool", "AVS Antivirus"),
+        "avs_file_recovery_enabled": ("false", "bool", "AVS File Recovery"),
+        "avs_duplicate_finder_enabled": ("false", "bool", "AVS Duplicate Finder"),
+        "avs_vpn_enabled": ("false", "bool", "AVS VPN"),
+        "avs_backup_enabled": ("false", "bool", "AVS Backup"),
+    },
+}
+
+SETTING_CATEGORIES = list(SETTING_DEFAULTS.keys())
 
 
-def get_system_info(session: Session) -> dict[str, Any]:
-    """Return system information for the settings page."""
-    s = get_settings()
-
-    db_counts = {
-        "users": session.execute(select(sa_func.count()).select_from(User)).scalar_one(),
-        "licenses": session.execute(select(sa_func.count()).select_from(License)).scalar_one(),
-        "products": session.execute(select(sa_func.count()).select_from(Product)).scalar_one(),
-        "releases": session.execute(select(sa_func.count()).select_from(Release)).scalar_one(),
-        "devices": session.execute(select(sa_func.count()).select_from(Device)).scalar_one(),
-        "plans": session.execute(select(sa_func.count()).select_from(LicensePlan)).scalar_one(),
-    }
-
-    return {
-        "app_name": s.APP_NAME,
-        "app_version": s.APP_VERSION,
-        "app_env": s.APP_ENV,
-        "app_debug": s.APP_DEBUG,
-        "app_host": s.APP_HOST,
-        "app_port": s.APP_PORT,
-        "log_level": s.LOG_LEVEL,
-        "database_counts": db_counts,
-    }
-
-
-def get_settings_data(session: Session) -> dict[str, Any]:
-    """Return all configurable settings for the settings page."""
-    s = get_settings()
-
-    return {
-        "application": {
-            "app_name": s.APP_NAME,
-            "app_version": s.APP_VERSION,
-            "app_env": s.APP_ENV,
-            "app_debug": s.APP_DEBUG,
-            "app_host": s.APP_HOST,
-            "app_port": s.APP_PORT,
-            "log_level": s.LOG_LEVEL,
-        },
-        "admin": {
-            "username": s.ADMIN_USERNAME,
-            "secret_key_configured": bool(s.ADMIN_SECRET_KEY),
-        },
-        "database": {
-            "db_host": s.DB_HOST,
-            "db_port": s.DB_PORT,
-            "db_name": s.DB_NAME,
-            "db_user": s.DB_USER,
-            "database_url_configured": bool(s.DATABASE_URL),
-        },
-        "storage": {
-            "backend": s.STORAGE_BACKEND,
-            "local_path": s.STORAGE_LOCAL_PATH,
-            "base_url": s.STORAGE_BASE_URL,
-            "s3_bucket": s.S3_BUCKET,
-            "s3_region": s.S3_REGION,
-            "s3_endpoint_configured": bool(s.S3_ENDPOINT_URL),
-            "azure_container": s.AZURE_CONTAINER,
-            "azure_configured": bool(s.AZURE_CONNECTION_STRING),
-            "gcs_bucket": s.GCS_BUCKET,
-            "gcs_project_id": s.GCS_PROJECT_ID,
-            "gcs_configured": bool(s.GCS_CREDENTIALS_PATH),
-        },
-        "system": get_system_info(session),
-    }
+def seed_settings(session: Session) -> int:
+    """Insert default settings if they don't exist. Returns count of inserted rows."""
+    inserted = 0
+    for category, keys in SETTING_DEFAULTS.items():
+        for key, (default_value, value_type, description) in keys.items():
+            existing = session.execute(
+                select(Setting).where(
+                    Setting.category == category,
+                    Setting.key == key,
+                )
+            ).scalar_one_or_none()
+            if existing is None:
+                session.add(Setting(
+                    category=category,
+                    key=key,
+                    value=default_value,
+                    value_type=value_type,
+                    description=description,
+                ))
+                inserted += 1
+    if inserted:
+        session.commit()
+    return inserted
 
 
-def update_admin_credentials(
+def _cast_value(value: str | None, value_type: str) -> Any:
+    """Cast a stored string value to its typed Python equivalent."""
+    if value is None:
+        return None
+    if value_type == "int":
+        try:
+            return int(value)
+        except ValueError:
+            return 0
+    if value_type == "bool":
+        return value.lower() in ("true", "1", "yes", "on")
+    if value_type == "json":
+        import json
+        try:
+            return json.loads(value)
+        except (json.JSONDecodeError, TypeError):
+            return None
+    return value
+
+
+def get_all_settings(session: Session) -> dict[str, dict[str, Any]]:
+    """Return all settings grouped by category with typed values."""
+    seed_settings(session)
+    rows = session.execute(select(Setting).order_by(Setting.category, Setting.key)).scalars().all()
+    result: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if row.category not in result:
+            result[row.category] = {}
+        result[row.category][row.key] = {
+            "value": _cast_value(row.value, row.value_type),
+            "value_type": row.value_type,
+            "description": row.description,
+        }
+    return result
+
+
+def get_settings_by_category(session: Session, category: str) -> dict[str, Any]:
+    """Return settings for a single category with typed values."""
+    if category not in SETTING_DEFAULTS:
+        raise ValueError(f"Unknown settings category: {category}")
+    seed_settings(session)
+    rows = session.execute(
+        select(Setting).where(Setting.category == category).order_by(Setting.key)
+    ).scalars().all()
+    result: dict[str, Any] = {}
+    for row in rows:
+        result[row.key] = {
+            "value": _cast_value(row.value, row.value_type),
+            "value_type": row.value_type,
+            "description": row.description,
+        }
+    return result
+
+
+def update_settings_by_category(
     session: Session,
-    username: str | None = None,
-    password: str | None = None,
+    category: str,
+    updates: dict[str, str],
 ) -> dict[str, Any]:
-    """Update admin credentials.
-
-    Since credentials are env-based, this writes an audit log entry
-    and returns guidance about updating environment variables.
-    """
-    changes: list[str] = []
-    if username:
-        changes.append(f"username → {username}")
-    if password:
-        changes.append("password → [updated]")
-
-    if not changes:
-        raise ValueError("No changes provided")
-
-    log = AuditLog(
-        action="settings.update_admin_credentials",
-        entity_type="settings",
-        entity_id="admin",
-        description="Admin credentials update requested: " + ", ".join(changes),
-    )
-    session.add(log)
-    session.commit()
-
+    """Update multiple settings in a category. Returns summary."""
+    if category not in SETTING_DEFAULTS:
+        raise ValueError(f"Unknown settings category: {category}")
+    seed_settings(session)
+    changed: list[str] = []
+    for key, new_value in updates.items():
+        row = session.execute(
+            select(Setting).where(Setting.category == category, Setting.key == key)
+        ).scalar_one_or_none()
+        if row is None:
+            raise ValueError(f"Unknown setting key: {category}.{key}")
+        if row.value != new_value:
+            row.value = new_value
+            changed.append(f"{category}.{key}")
+    if changed:
+        log = AuditLog(
+            action="settings.update",
+            entity_type="settings",
+            entity_id=category,
+            description=f"Updated settings: {', '.join(changed)}",
+        )
+        session.add(log)
+        session.commit()
     return {
         "success": True,
-        "message": "Admin credential update logged. Update ADMIN_USERNAME and ADMIN_PASSWORD environment variables to apply changes.",
-        "changes": changes,
+        "category": category,
+        "changed": changed,
+        "message": f"Updated {len(changed)} setting(s)" if changed else "No changes",
     }
 
 
-def update_app_settings(
-    session: Session,
-    app_name: str | None = None,
-    log_level: str | None = None,
-) -> dict[str, Any]:
-    """Update application-level settings.
+def get_public_branding(session: Session) -> dict[str, Any]:
+    """Return branding and general settings for public/desktop app consumption.
 
-    Since settings are env-based, this logs the change request.
-    The actual values must be updated in the environment / .env file.
+    This endpoint is designed for future AVS desktop applications to retrieve
+    branding, support links, and company information without admin auth.
     """
-    changes: list[str] = []
-    if app_name:
-        changes.append(f"app_name → {app_name}")
-    if log_level:
-        valid_levels = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
-        if log_level.upper() not in valid_levels:
-            raise ValueError(f"Invalid log level. Must be one of: {', '.join(sorted(valid_levels))}")
-        changes.append(f"log_level → {log_level.upper()}")
+    seed_settings(session)
+    branding = get_settings_by_category(session, "branding")
+    general = get_settings_by_category(session, "general")
+    return {
+        "brand_name": branding.get("brand_name", {}).get("value", "AVS"),
+        "company_name": general.get("company_name", {}).get("value", ""),
+        "logo_url": branding.get("logo_url", {}).get("value", ""),
+        "favicon_url": branding.get("favicon_url", {}).get("value", ""),
+        "footer_text": branding.get("footer_text", {}).get("value", ""),
+        "copyright": branding.get("copyright", {}).get("value", ""),
+        "website": general.get("website", {}).get("value", ""),
+        "support_email": general.get("support_email", {}).get("value", ""),
+        "support_url": general.get("support_url", {}).get("value", ""),
+        "contact_phone": general.get("contact_phone", {}).get("value", ""),
+        "company_address": branding.get("company_address", {}).get("value", ""),
+        "time_zone": general.get("time_zone", {}).get("value", "UTC"),
+        "default_language": general.get("default_language", {}).get("value", "en"),
+    }
 
-    if not changes:
-        raise ValueError("No changes provided")
 
-    log = AuditLog(
-        action="settings.update_app_settings",
-        entity_type="settings",
-        entity_id="app",
-        description="App settings update requested: " + ", ".join(changes),
-    )
-    session.add(log)
-    session.commit()
+def get_public_defaults(session: Session) -> dict[str, Any]:
+    """Return license, product, and update defaults for desktop app consumption."""
+    seed_settings(session)
+    license_defaults = get_settings_by_category(session, "license_defaults")
+    product_defaults = get_settings_by_category(session, "product_defaults")
+    update_settings = get_settings_by_category(session, "update")
+    return {
+        "license_defaults": {k: v["value"] for k, v in license_defaults.items()},
+        "product_defaults": {k: v["value"] for k, v in product_defaults.items()},
+        "update": {k: v["value"] for k, v in update_settings.items()},
+    }
+
+
+def get_feature_flags(session: Session) -> dict[str, bool]:
+    """Return feature flags as a simple key->bool map."""
+    seed_settings(session)
+    flags = get_settings_by_category(session, "feature_flags")
+    return {k: v["value"] for k, v in flags.items()}
+
+
+def test_email_config(session: Session) -> dict[str, Any]:
+    """Test SMTP email configuration by checking settings are present."""
+    email_settings = get_settings_by_category(session, "email")
+    host = email_settings.get("smtp_host", {}).get("value", "")
+    port = email_settings.get("smtp_port", {}).get("value", 587)
+    username = email_settings.get("smtp_username", {}).get("value", "")
+    sender = email_settings.get("smtp_sender_address", {}).get("value", "")
+
+    issues: list[str] = []
+    if not host:
+        issues.append("SMTP host is not configured")
+    if not username:
+        issues.append("SMTP username is not configured")
+    if not sender:
+        issues.append("Sender address is not configured")
+
+    if issues:
+        return {
+            "configured": False,
+            "issues": issues,
+            "message": "Email not fully configured: " + "; ".join(issues),
+        }
 
     return {
-        "success": True,
-        "message": "Settings update logged. Update environment variables to apply changes permanently.",
-        "changes": changes,
+        "configured": True,
+        "host": host,
+        "port": port,
+        "username": username,
+        "sender": sender,
+        "message": f"SMTP configuration looks valid (host={host}, port={port}). Test email sending requires SMTP library integration.",
     }
 
 
-def test_storage_connection() -> dict[str, Any]:
-    """Test the configured storage backend connection."""
-    s = get_settings()
-    backend = s.STORAGE_BACKEND
+def test_storage_connection_db(session: Session) -> dict[str, Any]:
+    """Test storage connection using database-backed settings."""
+    storage = get_settings_by_category(session, "storage")
+    backend = storage.get("backend", {}).get("value", "local")
 
     if backend == "local":
         import os
-        path = s.STORAGE_LOCAL_PATH
+        path = storage.get("local_path", {}).get("value", "")
         exists = os.path.isdir(path) if path else False
         writable = False
         if exists:
@@ -3318,7 +3475,10 @@ def test_storage_connection() -> dict[str, Any]:
         }
 
     if backend in ("s3", "r2"):
-        if not s.S3_ACCESS_KEY or not s.S3_SECRET_KEY or not s.S3_BUCKET:
+        access_key = storage.get("s3_access_key", {}).get("value", "")
+        secret_key = storage.get("s3_secret_key", {}).get("value", "")
+        bucket = storage.get("s3_bucket", {}).get("value", "")
+        if not access_key or not secret_key or not bucket:
             return {
                 "backend": backend,
                 "connected": False,
@@ -3327,13 +3487,15 @@ def test_storage_connection() -> dict[str, Any]:
         return {
             "backend": backend,
             "connected": True,
-            "bucket": s.S3_BUCKET,
-            "region": s.S3_REGION,
-            "message": f"Configuration present for bucket '{s.S3_BUCKET}'",
+            "bucket": bucket,
+            "region": storage.get("s3_region", {}).get("value", "us-east-1"),
+            "message": f"Configuration present for bucket '{bucket}'",
         }
 
     if backend == "azure":
-        if not s.AZURE_CONNECTION_STRING or not s.AZURE_CONTAINER:
+        conn_str = storage.get("azure_connection_string", {}).get("value", "")
+        container = storage.get("azure_container", {}).get("value", "")
+        if not conn_str or not container:
             return {
                 "backend": "azure",
                 "connected": False,
@@ -3342,12 +3504,14 @@ def test_storage_connection() -> dict[str, Any]:
         return {
             "backend": "azure",
             "connected": True,
-            "container": s.AZURE_CONTAINER,
-            "message": f"Configuration present for container '{s.AZURE_CONTAINER}'",
+            "container": container,
+            "message": f"Configuration present for container '{container}'",
         }
 
     if backend == "gcs":
-        if not s.GCS_BUCKET or not s.GCS_PROJECT_ID:
+        bucket = storage.get("gcs_bucket", {}).get("value", "")
+        project = storage.get("gcs_project_id", {}).get("value", "")
+        if not bucket or not project:
             return {
                 "backend": "gcs",
                 "connected": False,
@@ -3356,9 +3520,9 @@ def test_storage_connection() -> dict[str, Any]:
         return {
             "backend": "gcs",
             "connected": True,
-            "bucket": s.GCS_BUCKET,
-            "project": s.GCS_PROJECT_ID,
-            "message": f"Configuration present for bucket '{s.GCS_BUCKET}'",
+            "bucket": bucket,
+            "project": project,
+            "message": f"Configuration present for bucket '{bucket}'",
         }
 
     return {

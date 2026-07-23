@@ -2,163 +2,36 @@
 {% block title %}Settings — AVS Admin{% endblock %}
 
 {% block content %}
-<h2 class="text-light mb-4"><i class="bi bi-gear"></i> Settings</h2>
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2 class="text-light mb-0"><i class="bi bi-gear"></i> Settings</h2>
+</div>
 
 <div id="alertContainer"></div>
 
-<!-- Application Settings -->
-<div class="card mb-4">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <h5 class="mb-0"><i class="bi bi-app-indicator"></i> Application</h5>
-        <button class="btn btn-sm btn-outline-primary" onclick="saveAppSettings()"><i class="bi bi-save"></i> Save</button>
-    </div>
-    <div class="card-body">
-        <div class="row">
-            <div class="col-md-6 mb-3">
-                <label class="form-label text-light">App Name</label>
-                <input type="text" id="appName" class="form-control">
-            </div>
-            <div class="col-md-3 mb-3">
-                <label class="form-label text-light">Version</label>
-                <input type="text" id="appVersion" class="form-control" disabled>
-            </div>
-            <div class="col-md-3 mb-3">
-                <label class="form-label text-light">Environment</label>
-                <input type="text" id="appEnv" class="form-control" disabled>
-            </div>
-            <div class="col-md-3 mb-3">
-                <label class="form-label text-light">Host</label>
-                <input type="text" id="appHost" class="form-control" disabled>
-            </div>
-            <div class="col-md-3 mb-3">
-                <label class="form-label text-light">Port</label>
-                <input type="text" id="appPort" class="form-control" disabled>
-            </div>
-            <div class="col-md-3 mb-3">
-                <label class="form-label text-light">Debug Mode</label>
-                <input type="text" id="appDebug" class="form-control" disabled>
-            </div>
-            <div class="col-md-3 mb-3">
-                <label class="form-label text-light">Log Level</label>
-                <select id="logLevel" class="form-select">
-                    <option value="DEBUG">DEBUG</option>
-                    <option value="INFO">INFO</option>
-                    <option value="WARNING">WARNING</option>
-                    <option value="ERROR">ERROR</option>
-                    <option value="CRITICAL">CRITICAL</option>
-                </select>
+<div class="row">
+    <!-- Settings Sidebar -->
+    <div class="col-md-3 mb-3">
+        <div class="card">
+            <div class="list-group list-group-flush" id="settingsNav">
+                <button class="list-group-item list-group-item-action active" data-section="general"><i class="bi bi-building"></i> General</button>
+                <button class="list-group-item list-group-item-action" data-section="branding"><i class="bi bi-palette"></i> Branding</button>
+                <button class="list-group-item list-group-item-action" data-section="license_defaults"><i class="bi bi-key"></i> License Defaults</button>
+                <button class="list-group-item list-group-item-action" data-section="product_defaults"><i class="bi bi-box-seam"></i> Product Defaults</button>
+                <button class="list-group-item list-group-item-action" data-section="update"><i class="bi bi-cloud-arrow-down"></i> Update Settings</button>
+                <button class="list-group-item list-group-item-action" data-section="email"><i class="bi bi-envelope"></i> Email / SMTP</button>
+                <button class="list-group-item list-group-item-action" data-section="storage"><i class="bi bi-database"></i> Storage</button>
+                <button class="list-group-item list-group-item-action" data-section="security"><i class="bi bi-shield-lock"></i> Security</button>
+                <button class="list-group-item list-group-item-action" data-section="logging"><i class="bi bi-file-text"></i> Logging</button>
+                <button class="list-group-item list-group-item-action" data-section="backup"><i class="bi bi-archive"></i> Backup</button>
+                <button class="list-group-item list-group-item-action" data-section="feature_flags"><i class="bi bi-toggles"></i> Feature Flags</button>
             </div>
         </div>
     </div>
-</div>
 
-<!-- Admin Credentials -->
-<div class="card mb-4">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <h5 class="mb-0"><i class="bi bi-shield-lock"></i> Admin Credentials</h5>
-        <button class="btn btn-sm btn-outline-primary" onclick="saveAdminCredentials()"><i class="bi bi-save"></i> Update</button>
-    </div>
-    <div class="card-body">
-        <div class="row">
-            <div class="col-md-6 mb-3">
-                <label class="form-label text-light">Admin Username</label>
-                <input type="text" id="adminUsername" class="form-control">
-            </div>
-            <div class="col-md-6 mb-3">
-                <label class="form-label text-light">New Password</label>
-                <input type="password" id="adminPassword" class="form-control" placeholder="Enter new password to change">
-            </div>
-        </div>
-        <div class="alert alert-warning py-2 small">
-            <i class="bi bi-exclamation-triangle"></i> Credentials are environment-based. Changes are logged and you must update <code>ADMIN_USERNAME</code> and <code>ADMIN_PASSWORD</code> in your <code>.env</code> file to apply them permanently.
-        </div>
-    </div>
-</div>
-
-<!-- Database Configuration -->
-<div class="card mb-4">
-    <div class="card-header">
-        <h5 class="mb-0"><i class="bi bi-database"></i> Database</h5>
-    </div>
-    <div class="card-body">
-        <div class="row">
-            <div class="col-md-4 mb-3">
-                <label class="form-label text-light">Host</label>
-                <input type="text" id="dbHost" class="form-control" disabled>
-            </div>
-            <div class="col-md-2 mb-3">
-                <label class="form-label text-light">Port</label>
-                <input type="text" id="dbPort" class="form-control" disabled>
-            </div>
-            <div class="col-md-3 mb-3">
-                <label class="form-label text-light">Database</label>
-                <input type="text" id="dbName" class="form-control" disabled>
-            </div>
-            <div class="col-md-3 mb-3">
-                <label class="form-label text-light">User</label>
-                <input type="text" id="dbUser" class="form-control" disabled>
-            </div>
-        </div>
-        <div id="dbUrlBadge" class="mt-2"></div>
-    </div>
-</div>
-
-<!-- File Storage -->
-<div class="card mb-4">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <h5 class="mb-0"><i class="bi bi-cloud"></i> File Storage</h5>
-        <button class="btn btn-sm btn-outline-info" onclick="testStorage()"><i class="bi bi-plug"></i> Test Connection</button>
-    </div>
-    <div class="card-body">
-        <div class="row">
-            <div class="col-md-4 mb-3">
-                <label class="form-label text-light">Backend</label>
-                <input type="text" id="storageBackend" class="form-control" disabled>
-            </div>
-            <div class="col-md-4 mb-3">
-                <label class="form-label text-light">Local Path</label>
-                <input type="text" id="storageLocalPath" class="form-control" disabled>
-            </div>
-            <div class="col-md-4 mb-3">
-                <label class="form-label text-light">Base URL</label>
-                <input type="text" id="storageBaseUrl" class="form-control" disabled>
-            </div>
-        </div>
-        <div class="row">
-            <div class="col-md-4 mb-3">
-                <label class="form-label text-light">S3 Bucket</label>
-                <input type="text" id="s3Bucket" class="form-control" disabled>
-            </div>
-            <div class="col-md-2 mb-3">
-                <label class="form-label text-light">S3 Region</label>
-                <input type="text" id="s3Region" class="form-control" disabled>
-            </div>
-            <div class="col-md-3 mb-3">
-                <label class="form-label text-light">Azure Container</label>
-                <input type="text" id="azureContainer" class="form-control" disabled>
-            </div>
-            <div class="col-md-3 mb-3">
-                <label class="form-label text-light">GCS Bucket</label>
-                <input type="text" id="gcsBucket" class="form-control" disabled>
-            </div>
-        </div>
-        <div id="storageTestResult"></div>
-    </div>
-</div>
-
-<!-- System Info -->
-<div class="card mb-4">
-    <div class="card-header">
-        <h5 class="mb-0"><i class="bi bi-info-circle"></i> System Information</h5>
-    </div>
-    <div class="card-body">
-        <div class="row" id="dbCountsRow">
-            <div class="col-md-2"><div class="text-center"><div class="stat-number text-info" id="countUsers">—</div><small class="text-secondary">Users</small></div></div>
-            <div class="col-md-2"><div class="text-center"><div class="stat-number text-success" id="countLicenses">—</div><small class="text-secondary">Licenses</small></div></div>
-            <div class="col-md-2"><div class="text-center"><div class="stat-number text-primary" id="countProducts">—</div><small class="text-secondary">Products</small></div></div>
-            <div class="col-md-2"><div class="text-center"><div class="stat-number text-warning" id="countReleases">—</div><small class="text-secondary">Releases</small></div></div>
-            <div class="col-md-2"><div class="text-center"><div class="stat-number text-info" id="countDevices">—</div><small class="text-secondary">Devices</small></div></div>
-            <div class="col-md-2"><div class="text-center"><div class="stat-number text-success" id="countPlans">—</div><small class="text-secondary">Plans</small></div></div>
+    <!-- Settings Content -->
+    <div class="col-md-9">
+        <div id="settingsContent">
+            <div class="text-center text-secondary py-5"><i class="bi bi-arrow-left-circle"></i> Select a category from the left.</div>
         </div>
     </div>
 </div>
@@ -166,105 +39,184 @@
 
 {% block scripts %}
 <script>
+let allSettings = {};
+let currentSection = 'general';
+
+const sectionIcons = {
+    general: 'bi-building', branding: 'bi-palette', license_defaults: 'bi-key',
+    product_defaults: 'bi-box-seam', update: 'bi-cloud-arrow-down', email: 'bi-envelope',
+    storage: 'bi-database', security: 'bi-shield-lock', logging: 'bi-file-text',
+    backup: 'bi-archive', feature_flags: 'bi-toggles',
+};
+
+const sectionTitles = {
+    general: 'General Settings', branding: 'Branding', license_defaults: 'License Defaults',
+    product_defaults: 'Product Defaults', update: 'Update Settings', email: 'Email / SMTP',
+    storage: 'Storage', security: 'Security', logging: 'Logging',
+    backup: 'Backup', feature_flags: 'Feature Flags',
+};
+
 function showAlert(msg, type) {
     const bg = type === 'success' ? 'text-bg-success' : 'text-bg-danger';
-    const html = `<div class="alert ${bg} alert-dismissible fade show" role="alert">${msg}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>`;
-    document.getElementById('alertContainer').innerHTML = html;
+    document.getElementById('alertContainer').innerHTML =
+        `<div class="alert ${bg} alert-dismissible fade show" role="alert">${msg}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>`;
 }
 
 function loadSettings() {
     fetch('/admin/api/settings').then(r => r.json()).then(d => {
-        const app = d.application;
-        document.getElementById('appName').value = app.app_name || '';
-        document.getElementById('appVersion').value = app.app_version || '';
-        document.getElementById('appEnv').value = app.app_env || '';
-        document.getElementById('appHost').value = app.app_host || '';
-        document.getElementById('appPort').value = app.app_port || '';
-        document.getElementById('appDebug').value = app.app_debug ? 'Enabled' : 'Disabled';
-        document.getElementById('logLevel').value = app.log_level || 'INFO';
-
-        document.getElementById('adminUsername').value = d.admin.username || '';
-
-        document.getElementById('dbHost').value = d.database.db_host || '';
-        document.getElementById('dbPort').value = d.database.db_port || '';
-        document.getElementById('dbName').value = d.database.db_name || '';
-        document.getElementById('dbUser').value = d.database.db_user || '';
-        const dbUrlBadge = document.getElementById('dbUrlBadge');
-        dbUrlBadge.innerHTML = d.database.database_url_configured
-            ? '<span class="badge text-bg-success">DATABASE_URL configured</span>'
-            : '<span class="badge text-bg-secondary">Using individual DB_* fields</span>';
-
-        const st = d.storage;
-        document.getElementById('storageBackend').value = st.backend || '';
-        document.getElementById('storageLocalPath').value = st.local_path || '';
-        document.getElementById('storageBaseUrl').value = st.base_url || '';
-        document.getElementById('s3Bucket').value = st.s3_bucket || '';
-        document.getElementById('s3Region').value = st.s3_region || '';
-        document.getElementById('azureContainer').value = st.azure_container || '';
-        document.getElementById('gcsBucket').value = st.gcs_bucket || '';
-
-        const sys = d.system;
-        const counts = sys.database_counts;
-        document.getElementById('countUsers').textContent = counts.users;
-        document.getElementById('countLicenses').textContent = counts.licenses;
-        document.getElementById('countProducts').textContent = counts.products;
-        document.getElementById('countReleases').textContent = counts.releases;
-        document.getElementById('countDevices').textContent = counts.devices;
-        document.getElementById('countPlans').textContent = counts.plans;
+        allSettings = d;
+        renderSection(currentSection);
     }).catch(() => showAlert('Failed to load settings', 'danger'));
 }
 
-function saveAppSettings() {
-    const formData = new FormData();
-    const appName = document.getElementById('appName').value.trim();
-    const logLevel = document.getElementById('logLevel').value;
-    if (appName) formData.append('app_name', appName);
-    if (logLevel) formData.append('log_level', logLevel);
-    fetch('/admin/api/settings/app', { method: 'PUT', body: formData })
-        .then(r => r.json().then(d => ({ status: r.status, data: d })))
-        .then(({ status, data }) => {
-            if (status === 200) {
-                showAlert(data.message || 'Settings updated', 'success');
-            } else {
-                showAlert(data.detail || 'Failed to update settings', 'danger');
+function renderSection(section) {
+    currentSection = section;
+    document.querySelectorAll('#settingsNav .list-group-item').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.section === section);
+    });
+
+    const data = allSettings[section] || {};
+    const icon = sectionIcons[section] || 'bi-gear';
+    const title = sectionTitles[section] || section;
+
+    let html = `<div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0"><i class="bi ${icon}"></i> ${title}</h5>
+            <button class="btn btn-sm btn-primary" onclick="saveSection('${section}')"><i class="bi bi-save"></i> Save Changes</button>
+        </div>
+        <div class="card-body">`;
+
+    if (section === 'storage') {
+        html += `<div class="mb-3"><button class="btn btn-sm btn-outline-info" onclick="testStorage()"><i class="bi bi-plug"></i> Test Connection</button></div>`;
+        html += '<div id="storageTestResult"></div>';
+    }
+    if (section === 'email') {
+        html += `<div class="mb-3"><button class="btn btn-sm btn-outline-info" onclick="testEmail()"><i class="bi bi-send"></i> Test Email Config</button></div>`;
+        html += '<div id="emailTestResult"></div>';
+    }
+
+    html += '<div class="row">';
+    for (const [key, info] of Object.entries(data)) {
+        const val = info.value;
+        const type = info.value_type;
+        const desc = info.description || '';
+        const label = key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+
+        html += `<div class="col-md-6 mb-3">
+            <label class="form-label text-light" title="${desc}">${label}</label>`;
+
+        if (type === 'bool') {
+            const checked = val ? 'checked' : '';
+            html += `<div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" id="set_${key}" name="${key}" ${checked}>
+                <label class="form-check-label text-secondary" for="set_${key}">${val ? 'Enabled' : 'Disabled'}</label>
+            </div>`;
+        } else if (key.includes('channel') || key.includes('policy') || key.includes('behavior') || key.includes('password_policy') || key.includes('log_level') || key.includes('backend') || key.includes('architecture')) {
+            let options = [];
+            if (key.includes('release_channel') || key === 'default_release_channel') options = ['stable','beta','preview','internal'];
+            else if (key === 'default_architecture') options = ['x64','arm64','both'];
+            else if (key === 'default_update_behavior') options = ['notify','auto','manual'];
+            else if (key === 'force_upgrade_policy') options = ['optional','mandatory','critical_only'];
+            else if (key === 'admin_password_policy') options = ['low','medium','high'];
+            else if (key === 'log_level') options = ['DEBUG','INFO','WARNING','ERROR','CRITICAL'];
+            else if (key === 'backend') options = ['local','s3','r2','azure','gcs'];
+            html += `<select class="form-select" id="set_${key}" name="${key}">`;
+            for (const opt of options) {
+                html += `<option value="${opt}" ${val === opt ? 'selected' : ''}>${opt}</option>`;
             }
-        }).catch(() => showAlert('Failed to update settings', 'danger'));
+            html += '</select>';
+        } else {
+            const inputType = type === 'int' ? 'number' : 'text';
+            html += `<input type="${inputType}" class="form-control" id="set_${key}" name="${key}" value="${val ?? ''}">`;
+        }
+
+        if (desc) {
+            html += `<small class="text-secondary d-block mt-1">${desc}</small>`;
+        }
+        html += '</div>';
+    }
+    html += '</div>';
+
+    if (section === 'feature_flags') {
+        html += '<div class="alert alert-info py-2 small mt-3"><i class="bi bi-info-circle"></i> Feature flags control which AVS products are enabled. Future desktop applications can query these to determine available products.</div>';
+    }
+    if (section === 'backup') {
+        html += '<div class="alert alert-warning py-2 small mt-3"><i class="bi bi-exclamation-triangle"></i> Backup configuration only. Backup jobs are not yet implemented.</div>';
+    }
+
+    html += `</div>
+        <div class="card-footer">
+            <button class="btn btn-primary btn-sm" onclick="saveSection('${section}')"><i class="bi bi-save"></i> Save Changes</button>
+        </div>
+    </div>`;
+
+    document.getElementById('settingsContent').innerHTML = html;
+
+    document.querySelectorAll('#settingsContent input[type="checkbox"]').forEach(cb => {
+        cb.addEventListener('change', () => {
+            cb.nextElementSibling.textContent = cb.checked ? 'Enabled' : 'Disabled';
+        });
+    });
 }
 
-function saveAdminCredentials() {
+function saveSection(section) {
     const formData = new FormData();
-    const username = document.getElementById('adminUsername').value.trim();
-    const password = document.getElementById('adminPassword').value;
-    if (username) formData.append('username', username);
-    if (password) formData.append('password', password);
-    if (!username && !password) {
-        showAlert('No changes to save', 'danger');
-        return;
+    const data = allSettings[section] || {};
+
+    for (const key of Object.keys(data)) {
+        const el = document.getElementById('set_' + key);
+        if (!el) continue;
+        const type = data[key].value_type;
+        if (type === 'bool') {
+            formData.append(key, el.checked ? 'true' : 'false');
+        } else {
+            formData.append(key, el.value);
+        }
     }
-    fetch('/admin/api/settings/admin-credentials', { method: 'PUT', body: formData })
+
+    fetch(`/admin/api/settings/${section}`, { method: 'PUT', body: formData })
         .then(r => r.json().then(d => ({ status: r.status, data: d })))
         .then(({ status, data }) => {
             if (status === 200) {
-                showAlert(data.message || 'Credentials updated', 'success');
-                document.getElementById('adminPassword').value = '';
+                showAlert(data.message || 'Settings saved', 'success');
+                loadSettings();
             } else {
-                showAlert(data.detail || 'Failed to update credentials', 'danger');
+                showAlert(data.detail || 'Failed to save settings', 'danger');
             }
-        }).catch(() => showAlert('Failed to update credentials', 'danger'));
+        }).catch(() => showAlert('Failed to save settings', 'danger'));
 }
 
 function testStorage() {
-    const result = document.getElementById('storageTestResult');
-    result.innerHTML = '<span class="text-secondary">Testing...</span>';
+    const el = document.getElementById('storageTestResult');
+    if (!el) return;
+    el.innerHTML = '<span class="text-secondary">Testing...</span>';
     fetch('/admin/api/settings/storage/test', { method: 'POST' })
         .then(r => r.json())
         .then(d => {
             const cls = d.connected ? 'text-bg-success' : 'text-bg-danger';
-            result.innerHTML = `<div class="alert ${cls} py-2 small mt-2"><i class="bi ${d.connected ? 'bi-check-circle' : 'bi-x-circle'}"></i> ${d.message}</div>`;
+            el.innerHTML = `<div class="alert ${cls} py-2 small mt-2"><i class="bi ${d.connected ? 'bi-check-circle' : 'bi-x-circle'}"></i> ${d.message}</div>`;
         }).catch(() => {
-            result.innerHTML = '<div class="alert text-bg-danger py-2 small mt-2">Failed to test storage connection</div>';
+            el.innerHTML = '<div class="alert text-bg-danger py-2 small mt-2">Failed to test storage</div>';
         });
 }
+
+function testEmail() {
+    const el = document.getElementById('emailTestResult');
+    if (!el) return;
+    el.innerHTML = '<span class="text-secondary">Testing...</span>';
+    fetch('/admin/api/settings/email/test', { method: 'POST' })
+        .then(r => r.json())
+        .then(d => {
+            const cls = d.configured ? 'text-bg-success' : 'text-bg-warning';
+            el.innerHTML = `<div class="alert ${cls} py-2 small mt-2"><i class="bi ${d.configured ? 'bi-check-circle' : 'bi-exclamation-triangle'}"></i> ${d.message}</div>`;
+        }).catch(() => {
+            el.innerHTML = '<div class="alert text-bg-danger py-2 small mt-2">Failed to test email config</div>';
+        });
+}
+
+document.querySelectorAll('#settingsNav .list-group-item').forEach(btn => {
+    btn.addEventListener('click', () => renderSection(btn.dataset.section));
+});
 
 document.addEventListener('DOMContentLoaded', loadSettings);
 </script>

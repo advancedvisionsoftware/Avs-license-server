@@ -1348,35 +1348,35 @@ async def api_get_settings(
 ) -> JSONResponse:
     if not is_authenticated(request):
         raise HTTPException(status_code=401, detail="Not authenticated")
-    return JSONResponse(admin_service.get_settings_data(db))
+    return JSONResponse(admin_service.get_all_settings(db))
 
 
-@router.put("/api/settings/app")
-async def api_update_app_settings(
+@router.get("/api/settings/{category}")
+async def api_get_settings_category(
     request: Request,
+    category: str,
     db: Session = Depends(get_db),
-    app_name: str | None = Form(None),
-    log_level: str | None = Form(None),
 ) -> JSONResponse:
     if not is_authenticated(request):
         raise HTTPException(status_code=401, detail="Not authenticated")
     try:
-        return JSONResponse(admin_service.update_app_settings(db, app_name=app_name, log_level=log_level))
+        return JSONResponse(admin_service.get_settings_by_category(db, category))
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=404, detail=str(exc))
 
 
-@router.put("/api/settings/admin-credentials")
-async def api_update_admin_credentials(
+@router.put("/api/settings/{category}")
+async def api_update_settings_category(
     request: Request,
+    category: str,
     db: Session = Depends(get_db),
-    username: str | None = Form(None),
-    password: str | None = Form(None),
 ) -> JSONResponse:
     if not is_authenticated(request):
         raise HTTPException(status_code=401, detail="Not authenticated")
     try:
-        return JSONResponse(admin_service.update_admin_credentials(db, username=username, password=password))
+        form = await request.form()
+        updates = {k: v for k, v in form.items()}
+        return JSONResponse(admin_service.update_settings_by_category(db, category, updates))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -1384,7 +1384,18 @@ async def api_update_admin_credentials(
 @router.post("/api/settings/storage/test")
 async def api_test_storage(
     request: Request,
+    db: Session = Depends(get_db),
 ) -> JSONResponse:
     if not is_authenticated(request):
         raise HTTPException(status_code=401, detail="Not authenticated")
-    return JSONResponse(admin_service.test_storage_connection())
+    return JSONResponse(admin_service.test_storage_connection_db(db))
+
+
+@router.post("/api/settings/email/test")
+async def api_test_email(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.test_email_config(db))

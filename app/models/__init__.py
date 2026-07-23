@@ -12,6 +12,7 @@ from app.models.license import License
 from app.models.license_plan import LicensePlan
 from app.models.product import Product
 from app.models.release import Release, ReleaseDownload
+from app.models.setting import Setting
 from app.models.user import User
 
 __all__ = [
@@ -24,5 +25,6 @@ __all__ = [
     "Product",
     "Release",
     "ReleaseDownload",
+    "Setting",
     "User",
 ]
