@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Release Detail — AVS Admin{% endblock %}
+{% block content %}
+<h3 class="text-light mb-3"><i class="bi bi-cloud-arrow-down"></i> Release Detail</h3>
+<div id="releaseDetailContent">Loading...</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const releaseId = {{ release_id }};
+
+function loadRelease() {
+    Promise.all([
+        fetch(`/admin/api/releases/${releaseId}`).then(r => r.json()),
+        fetch(`/admin/api/releases/${releaseId}/stats`).then(r => r.json()),
+    ]).then(([r, s]) => {
+        const channelBadge = {stable:'success', beta:'warning', preview:'info', internal:'secondary'}[r.channel] || 'secondary';
+        const statusBadge = {draft:'secondary', published:'success', deprecated:'warning', archived:'danger'}[r.status] || 'secondary';
+
+        document.getElementById('releaseDetailContent').innerHTML = `
+        <div class="row g-3 mb-4">
+            <div class="col-md-6">
+                <div class="card p-3">
+                    <h5 class="text-light mb-3">Release Information</h5>
+                    <table class="table table-sm">
+                        <tr><th>Version</th><td>${r.version}</td></tr>
+                        <tr><th>Build</th><td>${r.build_number || '—'}</td></tr>
+                        <tr><th>Product</th><td>${r.product_name || '—'}</td></tr>
+                        <tr><th>Channel</th><td><span class="badge bg-${channelBadge}">${r.channel}</span></td></tr>
+                        <tr><th>Status</th><td><span class="badge bg-${statusBadge}">${r.status}</span></td></tr>
+                        <tr><th>Architecture</th><td>${r.architecture}</td></tr>
+                        <tr><th>Release Date</th><td>${r.release_date ? new Date(r.release_date).toLocaleString() : '—'}</td></tr>
+                        <tr><th>Force Upgrade</th><td>${r.force_upgrade ? 'Yes' : 'No'}</td></tr>
+                        <tr><th>Critical Update</th><td>${r.critical_update ? '<span class="text-danger">Yes</span>' : 'No'}</td></tr>
+                        <tr><th>Min Supported Version</th><td>${r.minimum_supported_version || '—'}</td></tr>
+                        <tr><th>Windows Support</th><td>${r.windows_version_support || '—'}</td></tr>
+                    </table>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card p-3 mb-3">
+                    <h5 class="text-light mb-3">Download & Security</h5>
+                    <table class="table table-sm">
+                        <tr><th>Download URL</th><td><a href="${r.download_url || '#'}" class="text-info small">${r.download_url || '—'}</a></td></tr>
+                        <tr><th>SHA256</th><td class="small font-monospace">${r.sha256_checksum ? r.sha256_checksum.substring(0, 32) + '...' : '—'}</td></tr>
+                        <tr><th>Signature</th><td class="small font-monospace">${r.signature_fingerprint || '—'}</td></tr>
+                        <tr><th>Installer Size</th><td>${r.installer_size ? (r.installer_size / 1048576).toFixed(2) + ' MB' : '—'}</td></tr>
+                        <tr><th>Storage Backend</th><td>${r.storage_backend || '—'}</td></tr>
+                        <tr><th>Storage Path</th><td class="small">${r.storage_path || '—'}</td></tr>
+                    </table>
+                </div>
+                <div class="card p-3">
+                    <h5 class="text-light mb-3">Statistics</h5>
+                    <table class="table table-sm">
+                        <tr><th>Total Downloads</th><td>${s.downloads}</td></tr>
+                        <tr><th>Unique Downloads</th><td>${s.unique_downloads}</td></tr>
+                        <tr><th>Completed</th><td>${s.completed_downloads}</td></tr>
+                        <tr><th>Failed</th><td>${s.failed_downloads}</td></tr>
+                        <tr><th>Bandwidth Used</th><td>${(s.bandwidth_used / 1048576).toFixed(2)} MB</td></tr>
+                        <tr><th>Rollbacks</th><td>${s.rollback_count}</td></tr>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="card p-3 mb-4">
+            <h5 class="text-light mb-3">Release Notes</h5>
+            <pre class="text-light" style="white-space:pre-wrap;">${r.release_notes || 'No release notes available.'}</pre>
+        </div>
+        <div class="d-flex gap-2">
+            ${r.status === 'draft' ? `<button class="btn btn-sm btn-success" onclick="publishRelease()"><i class="bi bi-check-circle"></i> Publish</button>` : ''}
+            ${r.status === 'published' ? `<button class="btn btn-sm btn-warning" onclick="rollbackRelease()"><i class="bi bi-arrow-counterclockwise"></i> Rollback</button>` : ''}
+            <a href="/admin/releases" class="btn btn-sm btn-secondary">Back to Releases</a>
+        </div>`;
+    });
+}
+
+function publishRelease() {
+    if (!confirm('Publish this release?')) return;
+    fetch(`/admin/api/releases/${releaseId}/publish`, { method: 'POST' }).then(() => loadRelease());
+}
+
+function rollbackRelease() {
+    if (!confirm('Rollback this release?')) return;
+    fetch(`/admin/api/releases/${releaseId}/rollback`, { method: 'POST' }).then(() => loadRelease());
+}
+
+loadRelease();
+</script>
+{% endblock %}

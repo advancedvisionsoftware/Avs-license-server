@@ -118,3 +118,31 @@ class DeactivateAPIResponse(BaseModel):
 
     success: bool
     message: str
+
+
+class UpdateMode(str, Enum):
+    """Auto-update mode values."""
+
+    AUTOMATIC = "automatic"
+    NOTIFY_ONLY = "notify_only"
+    MANUAL = "manual"
+    DISABLED = "disabled"
+
+
+class UpdateCheckResult(BaseModel):
+    """Result of checking for updates via GET /api/update/check."""
+
+    product_found: bool = True
+    product_name: str | None = None
+    update_available: bool = False
+    force_upgrade: bool = False
+    critical: bool = False
+    latest_version: str | None = None
+    current_version: str | None = None
+    download_url: str | None = None
+    sha256: str | None = None
+    release_notes: str | None = None
+    file_size: int | None = None
+    channel: str | None = None
+    architecture: str | None = None
+    release_id: int | None = None

@@ -1,0 +1,397 @@
+{% extends "base.html" %}
+{% block title %}Releases — AVS Admin{% endblock %}
+{% block content %}
+<h3 class="text-light mb-3"><i class="bi bi-cloud-arrow-down"></i> Release Management</h3>
+
+<!-- Stats Row -->
+<div class="row g-3 mb-4">
+    <div class="col-md-2 col-sm-6">
+        <div class="card p-3 stat-card text-center">
+            <div class="stat-number text-primary" id="statTotalReleases">—</div>
+            <small class="text-secondary">Total Releases</small>
+        </div>
+    </div>
+    <div class="col-md-2 col-sm-6">
+        <div class="card p-3 stat-card text-center">
+            <div class="stat-number text-success" id="statPublished">—</div>
+            <small class="text-secondary">Published</small>
+        </div>
+    </div>
+    <div class="col-md-2 col-sm-6">
+        <div class="card p-3 stat-card text-center">
+            <div class="stat-number text-warning" id="statDrafts">—</div>
+            <small class="text-secondary">Drafts</small>
+        </div>
+    </div>
+    <div class="col-md-2 col-sm-6">
+        <div class="card p-3 stat-card text-center">
+            <div class="stat-number text-info" id="statDownloadsToday">—</div>
+            <small class="text-secondary">Downloads Today</small>
+        </div>
+    </div>
+    <div class="col-md-2 col-sm-6">
+        <div class="card p-3 stat-card text-center">
+            <div class="stat-number text-danger" id="statCritical">—</div>
+            <small class="text-secondary">Critical Pending</small>
+        </div>
+    </div>
+    <div class="col-md-2 col-sm-6">
+        <div class="card p-3 stat-card text-center">
+            <div class="stat-number text-light" id="statMostDownloaded">—</div>
+            <small class="text-secondary">Most Downloaded</small>
+        </div>
+    </div>
+</div>
+
+<!-- Filters -->
+<div class="card p-3 mb-3">
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <select id="filterProduct" class="form-select form-select-sm" style="width:200px;">
+            <option value="">All Products</option>
+        </select>
+        <select id="filterChannel" class="form-select form-select-sm" style="width:140px;">
+            <option value="">All Channels</option>
+            <option value="stable">Stable</option>
+            <option value="beta">Beta</option>
+            <option value="preview">Preview</option>
+            <option value="internal">Internal</option>
+        </select>
+        <select id="filterStatus" class="form-select form-select-sm" style="width:140px;">
+            <option value="">All Status</option>
+            <option value="draft">Draft</option>
+            <option value="published">Published</option>
+            <option value="deprecated">Deprecated</option>
+            <option value="archived">Archived</option>
+        </select>
+        <input type="text" id="searchInput" class="form-control form-control-sm" placeholder="Search version..." style="width:200px;">
+        <button class="btn btn-sm btn-primary ms-auto" id="btnCreateRelease"><i class="bi bi-plus-circle"></i> New Release</button>
+    </div>
+</div>
+
+<!-- Releases Table -->
+<div class="card p-3 mb-4">
+    <table class="table table-sm table-hover align-middle">
+        <thead>
+            <tr>
+                <th>Version</th>
+                <th>Build</th>
+                <th>Channel</th>
+                <th>Product</th>
+                <th>Published</th>
+                <th>Critical</th>
+                <th>Force Upgrade</th>
+                <th>Downloads</th>
+                <th>Status</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="releasesTable">
+            <tr><td colspan="10" class="text-secondary text-center">Loading...</td></tr>
+        </tbody>
+    </table>
+    <div class="d-flex justify-content-between align-items-center mt-2">
+        <span class="text-secondary small" id="paginationInfo">—</span>
+        <div class="d-flex gap-1">
+            <button class="btn btn-sm btn-outline-secondary" id="btnPrev" disabled>Prev</button>
+            <button class="btn btn-sm btn-outline-secondary" id="btnNext" disabled>Next</button>
+        </div>
+    </div>
+</div>
+
+<!-- Create/Edit Release Modal -->
+<div class="modal fade" id="releaseModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content bg-dark text-light">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title" id="releaseModalTitle">New Release</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="releaseForm">
+                    <input type="hidden" id="releaseId">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Product *</label>
+                            <select class="form-select form-select-sm" id="relProduct" required>
+                                <option value="">Select Product</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Version *</label>
+                            <input type="text" class="form-control form-control-sm" id="relVersion" required placeholder="1.0.0">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Build Number</label>
+                            <input type="text" class="form-control form-control-sm" id="relBuild" placeholder="100">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Channel</label>
+                            <select class="form-select form-select-sm" id="relChannel">
+                                <option value="stable">Stable</option>
+                                <option value="beta">Beta</option>
+                                <option value="preview">Preview</option>
+                                <option value="internal">Internal</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Architecture</label>
+                            <select class="form-select form-select-sm" id="relArch">
+                                <option value="x64">x64</option>
+                                <option value="arm64">ARM64</option>
+                                <option value="both">Both</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Status</label>
+                            <select class="form-select form-select-sm" id="relStatus">
+                                <option value="draft">Draft</option>
+                                <option value="published">Published</option>
+                                <option value="deprecated">Deprecated</option>
+                                <option value="archived">Archived</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Download URL</label>
+                            <input type="text" class="form-control form-control-sm" id="relDownloadUrl" placeholder="https://...">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Installer Size (bytes)</label>
+                            <input type="number" class="form-control form-control-sm" id="relInstallerSize" placeholder="52428800">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Release Date</label>
+                            <input type="datetime-local" class="form-control form-control-sm" id="relReleaseDate">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">SHA256 Checksum</label>
+                            <input type="text" class="form-control form-control-sm" id="relSha256" placeholder="abc123...">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Minimum Supported Version</label>
+                            <input type="text" class="form-control form-control-sm" id="relMinVersion" placeholder="0.9.0">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Windows Version Support</label>
+                            <input type="text" class="form-control form-control-sm" id="relWinVersion" placeholder="Windows 10+">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Signature Fingerprint</label>
+                            <input type="text" class="form-control form-control-sm" id="relSignature" placeholder="SHA1 fingerprint">
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-check mt-4">
+                                <input type="checkbox" class="form-check-input" id="relForceUpgrade">
+                                <label class="form-check-label" for="relForceUpgrade">Force Upgrade</label>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-check mt-4">
+                                <input type="checkbox" class="form-check-input" id="relCritical">
+                                <label class="form-check-label" for="relCritical">Critical Update</label>
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Release Notes</label>
+                            <textarea class="form-control form-control-sm" id="relNotes" rows="5" placeholder="Release notes..."></textarea>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-sm btn-primary" id="btnSaveRelease">Save Release</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Release Detail Modal -->
+<div class="modal fade" id="detailModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content bg-dark text-light">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title">Release Details</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="detailContent">Loading...</div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentPage = 1;
+const pageSize = 20;
+
+function loadStats() {
+    fetch('/admin/api/releases/stats/overview').then(r => r.json()).then(d => {
+        document.getElementById('statTotalReleases').textContent = d.total_releases;
+        document.getElementById('statPublished').textContent = d.published_releases;
+        document.getElementById('statDrafts').textContent = d.draft_releases;
+        document.getElementById('statDownloadsToday').textContent = d.downloads_today;
+        document.getElementById('statCritical').textContent = d.critical_updates_pending;
+        document.getElementById('statMostDownloaded').textContent = d.most_downloaded_product.name || '—';
+    }).catch(() => {});
+}
+
+function loadProducts() {
+    fetch('/admin/api/products?page_size=100').then(r => r.json()).then(d => {
+        const sel = document.getElementById('filterProduct');
+        const modalSel = document.getElementById('relProduct');
+        d.items.forEach(p => {
+            sel.innerHTML += `<option value="${p.id}">${p.name}</option>`;
+            modalSel.innerHTML += `<option value="${p.id}">${p.name}</option>`;
+        });
+    });
+}
+
+function loadReleases() {
+    const product = document.getElementById('filterProduct').value;
+    const channel = document.getElementById('filterChannel').value;
+    const status = document.getElementById('filterStatus').value;
+    const search = document.getElementById('searchInput').value;
+    let url = `/admin/api/releases?page=${currentPage}&page_size=${pageSize}`;
+    if (product) url += `&product_id=${product}`;
+    if (channel) url += `&channel=${channel}`;
+    if (status) url += `&status_filter=${status}`;
+    if (search) url += `&search=${encodeURIComponent(search)}`;
+
+    fetch(url).then(r => r.json()).then(d => {
+        const tbody = document.getElementById('releasesTable');
+        if (d.items.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="10" class="text-secondary text-center">No releases found</td></tr>';
+        } else {
+            tbody.innerHTML = d.items.map(r => {
+                const channelBadge = {stable:'success', beta:'warning', preview:'info', internal:'secondary'}[r.channel] || 'secondary';
+                const statusBadge = {draft:'secondary', published:'success', deprecated:'warning', archived:'danger'}[r.status] || 'secondary';
+                return `<tr>
+                    <td><a href="/admin/releases/${r.id}" class="text-info">${r.version}</a></td>
+                    <td>${r.build_number || '—'}</td>
+                    <td><span class="badge bg-${channelBadge}">${r.channel}</span></td>
+                    <td>${r.product_name || '—'}</td>
+                    <td>${r.release_date ? new Date(r.release_date).toLocaleDateString() : '—'}</td>
+                    <td>${r.critical_update ? '<i class="bi bi-exclamation-triangle text-danger"></i>' : '—'}</td>
+                    <td>${r.force_upgrade ? '<i class="bi bi-arrow-clockwise text-warning"></i>' : '—'}</td>
+                    <td>${r.download_count}</td>
+                    <td><span class="badge bg-${statusBadge}">${r.status}</span></td>
+                    <td>
+                        <div class="dropdown">
+                            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown">Actions</button>
+                            <ul class="dropdown-menu dropdown-menu-dark">
+                                <li><a class="dropdown-item" href="/admin/releases/${r.id}">View</a></li>
+                                <li><a class="dropdown-item" href="#" onclick="editRelease(${r.id}); return false;">Edit</a></li>
+                                ${r.status === 'draft' ? `<li><a class="dropdown-item text-success" href="#" onclick="publishRelease(${r.id}); return false;">Publish</a></li>` : ''}
+                                ${r.status === 'published' ? `<li><a class="dropdown-item text-warning" href="#" onclick="rollbackRelease(${r.id}); return false;">Rollback</a></li>` : ''}
+                                ${(r.status === 'draft' || r.status === 'archived') ? `<li><a class="dropdown-item text-danger" href="#" onclick="deleteRelease(${r.id}); return false;">Delete</a></li>` : ''}
+                            </ul>
+                        </div>
+                    </td>
+                </tr>`;
+            }).join('');
+        }
+        document.getElementById('paginationInfo').textContent = `${d.total} releases — Page ${d.page}`;
+        document.getElementById('btnPrev').disabled = currentPage <= 1;
+        document.getElementById('btnNext').disabled = currentPage * pageSize >= d.total;
+    });
+}
+
+function editRelease(id) {
+    fetch(`/admin/api/releases/${id}`).then(r => r.json()).then(r => {
+        document.getElementById('releaseModalTitle').textContent = `Edit Release ${r.version}`;
+        document.getElementById('releaseId').value = r.id;
+        document.getElementById('relProduct').value = r.product_id;
+        document.getElementById('relVersion').value = r.version;
+        document.getElementById('relBuild').value = r.build_number || '';
+        document.getElementById('relChannel').value = r.channel;
+        document.getElementById('relArch').value = r.architecture;
+        document.getElementById('relStatus').value = r.status;
+        document.getElementById('relDownloadUrl').value = r.download_url || '';
+        document.getElementById('relInstallerSize').value = r.installer_size || '';
+        document.getElementById('relSha256').value = r.sha256_checksum || '';
+        document.getElementById('relMinVersion').value = r.minimum_supported_version || '';
+        document.getElementById('relWinVersion').value = r.windows_version_support || '';
+        document.getElementById('relSignature').value = r.signature_fingerprint || '';
+        document.getElementById('relForceUpgrade').checked = r.force_upgrade;
+        document.getElementById('relCritical').checked = r.critical_update;
+        document.getElementById('relNotes').value = r.release_notes || '';
+        if (r.release_date) {
+            const d = new Date(r.release_date);
+            document.getElementById('relReleaseDate').value = d.toISOString().slice(0, 16);
+        }
+        new bootstrap.Modal(document.getElementById('releaseModal')).show();
+    });
+}
+
+function publishRelease(id) {
+    if (!confirm('Publish this release?')) return;
+    fetch(`/admin/api/releases/${id}/publish`, { method: 'POST' }).then(r => r.json()).then(() => {
+        loadReleases(); loadStats();
+    }).catch(() => alert('Failed to publish'));
+}
+
+function rollbackRelease(id) {
+    if (!confirm('Rollback this release? Previous version will become active.')) return;
+    fetch(`/admin/api/releases/${id}/rollback`, { method: 'POST' }).then(r => r.json()).then(() => {
+        loadReleases(); loadStats();
+    }).catch(() => alert('Failed to rollback'));
+}
+
+function deleteRelease(id) {
+    if (!confirm('Delete this release? This cannot be undone.')) return;
+    fetch(`/admin/api/releases/${id}`, { method: 'DELETE' }).then(r => r.json()).then(() => {
+        loadReleases(); loadStats();
+    }).catch(() => alert('Failed to delete'));
+}
+
+document.getElementById('btnCreateRelease').addEventListener('click', () => {
+    document.getElementById('releaseModalTitle').textContent = 'New Release';
+    document.getElementById('releaseForm').reset();
+    document.getElementById('releaseId').value = '';
+    new bootstrap.Modal(document.getElementById('releaseModal')).show();
+});
+
+document.getElementById('btnSaveRelease').addEventListener('click', () => {
+    const id = document.getElementById('releaseId').value;
+    const formData = new FormData();
+    formData.append('product_id', document.getElementById('relProduct').value);
+    formData.append('version', document.getElementById('relVersion').value);
+    formData.append('build_number', document.getElementById('relBuild').value);
+    formData.append('channel', document.getElementById('relChannel').value);
+    formData.append('architecture', document.getElementById('relArch').value);
+    formData.append('status', document.getElementById('relStatus').value);
+    formData.append('download_url', document.getElementById('relDownloadUrl').value);
+    formData.append('installer_size', document.getElementById('relInstallerSize').value);
+    formData.append('sha256_checksum', document.getElementById('relSha256').value);
+    formData.append('minimum_supported_version', document.getElementById('relMinVersion').value);
+    formData.append('windows_version_support', document.getElementById('relWinVersion').value);
+    formData.append('signature_fingerprint', document.getElementById('relSignature').value);
+    formData.append('force_upgrade', document.getElementById('relForceUpgrade').checked);
+    formData.append('critical_update', document.getElementById('relCritical').checked);
+    formData.append('release_notes', document.getElementById('relNotes').value);
+    const rd = document.getElementById('relReleaseDate').value;
+    if (rd) formData.append('release_date', rd);
+
+    const url = id ? `/admin/api/releases/${id}` : '/admin/api/releases';
+    const method = id ? 'PUT' : 'POST';
+    fetch(url, { method, body: formData }).then(r => {
+        if (!r.ok) return r.json().then(d => { throw new Error(d.detail || 'Failed'); });
+        return r.json();
+    }).then(() => {
+        bootstrap.Modal.getInstance(document.getElementById('releaseModal')).hide();
+        loadReleases(); loadStats();
+    }).catch(e => alert(e.message));
+});
+
+document.getElementById('btnPrev').addEventListener('click', () => { currentPage--; loadReleases(); });
+document.getElementById('btnNext').addEventListener('click', () => { currentPage++; loadReleases(); });
+document.getElementById('filterProduct').addEventListener('change', () => { currentPage = 1; loadReleases(); });
+document.getElementById('filterChannel').addEventListener('change', () => { currentPage = 1; loadReleases(); });
+document.getElementById('filterStatus').addEventListener('change', () => { currentPage = 1; loadReleases(); });
+document.getElementById('searchInput').addEventListener('input', () => { currentPage = 1; loadReleases(); });
+
+loadProducts();
+loadStats();
+loadReleases();
+</script>
+{% endblock %}

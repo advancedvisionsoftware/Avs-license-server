@@ -19,6 +19,7 @@ from app.models.device import Device
 from app.models.license import License
 from app.models.license_plan import LicensePlan
 from app.models.product import Product
+from app.models.release import Release, ReleaseDownload
 from app.models.user import User
 
 GRACE_PERIOD_DAYS = 7
@@ -2427,4 +2428,719 @@ def generate_license_for_product(
         "plan_name": plan.name,
         "product_id": product_id,
         "status": lic.status,
+    }
+
+
+# ── Release Management ──────────────────────────────────────
+
+VALID_RELEASE_STATUSES = {"draft", "published", "deprecated", "archived"}
+VALID_RELEASE_CHANNELS = {"stable", "beta", "preview", "internal"}
+VALID_ARCHITECTURES = {"x64", "arm64", "both"}
+
+
+def _parse_version_tuple(version: str) -> tuple[int, ...]:
+    """Parse a version string like '1.2.3' into a comparable tuple."""
+    parts = []
+    for part in version.split("."):
+        try:
+            parts.append(int(part))
+        except ValueError:
+            parts.append(0)
+    return tuple(parts)
+
+
+def _release_to_dict(r: Release, product: Product | None = None) -> dict[str, Any]:
+    """Serialize a Release to a dict."""
+    prod = product or r.product
+    return {
+        "id": r.id,
+        "product_id": r.product_id,
+        "product_name": prod.name if prod else None,
+        "version": r.version,
+        "build_number": r.build_number,
+        "channel": r.channel,
+        "release_date": _ensure_aware(r.release_date).isoformat() if r.release_date else None,
+        "minimum_supported_version": r.minimum_supported_version,
+        "force_upgrade": r.force_upgrade,
+        "critical_update": r.critical_update,
+        "download_url": r.download_url,
+        "sha256_checksum": r.sha256_checksum,
+        "installer_size": r.installer_size,
+        "release_notes": r.release_notes,
+        "windows_version_support": r.windows_version_support,
+        "architecture": r.architecture,
+        "status": r.status,
+        "download_count": r.download_count,
+        "unique_download_count": r.unique_download_count,
+        "bandwidth_used": r.bandwidth_used,
+        "rollback_count": r.rollback_count,
+        "is_rolled_back": r.is_rolled_back,
+        "storage_backend": r.storage_backend,
+        "storage_path": r.storage_path,
+        "signature_fingerprint": r.signature_fingerprint,
+        "created_at": _ensure_aware(r.created_at).isoformat() if r.created_at else None,
+        "updated_at": _ensure_aware(r.updated_at).isoformat() if r.updated_at else None,
+    }
+
+
+def list_releases(
+    session: Session,
+    *,
+    product_id: int | None = None,
+    channel: str | None = None,
+    status: str | None = None,
+    search: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> dict[str, Any]:
+    """List releases with filtering and pagination."""
+    query = select(Release)
+    count_query = select(sa_func.count()).select_from(Release)
+
+    if product_id is not None:
+        query = query.where(Release.product_id == product_id)
+        count_query = count_query.where(Release.product_id == product_id)
+    if channel:
+        query = query.where(Release.channel == channel)
+        count_query = count_query.where(Release.channel == channel)
+    if status:
+        query = query.where(Release.status == status)
+        count_query = count_query.where(Release.status == status)
+    if search:
+        query = query.where(
+            or_(
+                Release.version.ilike(f"%{search}%"),
+                Release.build_number.ilike(f"%{search}%"),
+                Release.release_notes.ilike(f"%{search}%"),
+            )
+        )
+        count_query = count_query.where(
+            or_(
+                Release.version.ilike(f"%{search}%"),
+                Release.build_number.ilike(f"%{search}%"),
+                Release.release_notes.ilike(f"%{search}%"),
+            )
+        )
+
+    total = session.execute(count_query).scalar_one()
+    offset = (page - 1) * page_size
+    releases = session.execute(
+        query.order_by(Release.created_at.desc()).offset(offset).limit(page_size)
+    ).scalars().all()
+
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": [_release_to_dict(r) for r in releases],
+    }
+
+
+def get_release(session: Session, release_id: int) -> dict[str, Any]:
+    """Get a single release by ID."""
+    r = session.get(Release, release_id)
+    if r is None:
+        raise ValueError(f"Release {release_id} not found")
+    return _release_to_dict(r)
+
+
+def create_release(
+    session: Session,
+    *,
+    product_id: int,
+    version: str,
+    build_number: str | None = None,
+    channel: str = "stable",
+    release_date: datetime | None = None,
+    minimum_supported_version: str | None = None,
+    force_upgrade: bool = False,
+    critical_update: bool = False,
+    download_url: str | None = None,
+    sha256_checksum: str | None = None,
+    installer_size: int | None = None,
+    release_notes: str | None = None,
+    windows_version_support: str | None = None,
+    architecture: str = "x64",
+    status: str = "draft",
+    storage_backend: str | None = None,
+    storage_path: str | None = None,
+    signature_fingerprint: str | None = None,
+) -> dict[str, Any]:
+    """Create a new release."""
+    product = session.get(Product, product_id)
+    if product is None:
+        raise ValueError(f"Product {product_id} not found")
+
+    if channel not in VALID_RELEASE_CHANNELS:
+        raise ValueError(f"Invalid channel: {channel}. Must be one of {VALID_RELEASE_CHANNELS}")
+    if status not in VALID_RELEASE_STATUSES:
+        raise ValueError(f"Invalid status: {status}. Must be one of {VALID_RELEASE_STATUSES}")
+    if architecture not in VALID_ARCHITECTURES:
+        raise ValueError(f"Invalid architecture: {architecture}. Must be one of {VALID_ARCHITECTURES}")
+
+    existing = session.execute(
+        select(Release).where(
+            Release.product_id == product_id,
+            Release.version == version,
+            Release.channel == channel,
+        )
+    ).scalar_one_or_none()
+    if existing:
+        raise ValueError(
+            f"Release {version} on channel {channel} already exists for this product"
+        )
+
+    r = Release(
+        product_id=product_id,
+        version=version,
+        build_number=build_number,
+        channel=channel,
+        release_date=release_date,
+        minimum_supported_version=minimum_supported_version,
+        force_upgrade=force_upgrade,
+        critical_update=critical_update,
+        download_url=download_url,
+        sha256_checksum=sha256_checksum,
+        installer_size=installer_size,
+        release_notes=release_notes,
+        windows_version_support=windows_version_support,
+        architecture=architecture,
+        status=status,
+        storage_backend=storage_backend,
+        storage_path=storage_path,
+        signature_fingerprint=signature_fingerprint,
+    )
+    session.add(r)
+    session.flush()
+
+    _create_admin_audit_log(
+        session,
+        action="admin.release.create",
+        description=f"Created release {version} ({channel}) for product {product.name}",
+        metadata={"release_id": r.id, "product_id": product_id, "version": version, "channel": channel},
+    )
+    session.commit()
+    return _release_to_dict(r, product)
+
+
+def update_release(
+    session: Session,
+    release_id: int,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Update a release. Only draft or deprecated releases can be edited."""
+    r = session.get(Release, release_id)
+    if r is None:
+        raise ValueError(f"Release {release_id} not found")
+
+    if r.status == "published" and "status" not in kwargs:
+        raise ValueError("Published releases cannot be edited. Archive or deprecate first.")
+
+    if "channel" in kwargs and kwargs["channel"] not in VALID_RELEASE_CHANNELS:
+        raise ValueError(f"Invalid channel: {kwargs['channel']}")
+    if "status" in kwargs and kwargs["status"] not in VALID_RELEASE_STATUSES:
+        raise ValueError(f"Invalid status: {kwargs['status']}")
+    if "architecture" in kwargs and kwargs["architecture"] not in VALID_ARCHITECTURES:
+        raise ValueError(f"Invalid architecture: {kwargs['architecture']}")
+
+    for key, value in kwargs.items():
+        if value is not None and hasattr(r, key):
+            setattr(r, key, value)
+
+    _create_admin_audit_log(
+        session,
+        action="admin.release.update",
+        description=f"Updated release {r.version} (ID: {release_id})",
+        metadata={"release_id": release_id, "fields": list(kwargs.keys())},
+    )
+    session.commit()
+    return _release_to_dict(r)
+
+
+def delete_release(session: Session, release_id: int) -> dict[str, Any]:
+    """Delete a release. Only draft or archived releases can be deleted."""
+    r = session.get(Release, release_id)
+    if r is None:
+        raise ValueError(f"Release {release_id} not found")
+
+    if r.status in ("published", "deprecated"):
+        raise ValueError(f"Cannot delete release in '{r.status}' status. Archive first.")
+
+    product_name = r.product.name if r.product else "Unknown"
+    version = r.version
+
+    session.delete(r)
+    _create_admin_audit_log(
+        session,
+        action="admin.release.delete",
+        description=f"Deleted release {version} for product {product_name}",
+        metadata={"release_id": release_id, "version": version},
+    )
+    session.commit()
+    return {"success": True, "release_id": release_id}
+
+
+def publish_release(session: Session, release_id: int) -> dict[str, Any]:
+    """Publish a draft release."""
+    r = session.get(Release, release_id)
+    if r is None:
+        raise ValueError(f"Release {release_id} not found")
+
+    if r.status != "draft":
+        raise ValueError(f"Only draft releases can be published. Current status: {r.status}")
+
+    if not r.download_url and not r.storage_path:
+        raise ValueError("Release must have a download URL or uploaded file before publishing")
+
+    r.status = "published"
+    if r.release_date is None:
+        r.release_date = datetime.now(timezone.utc)
+
+    product_name = r.product.name if r.product else "Unknown"
+
+    _create_admin_audit_log(
+        session,
+        action="admin.release.publish",
+        description=f"Published release {r.version} ({r.channel}) for product {product_name}",
+        metadata={"release_id": release_id, "version": r.version, "channel": r.channel},
+    )
+    session.commit()
+    return _release_to_dict(r)
+
+
+def rollback_release(session: Session, release_id: int) -> dict[str, Any]:
+    """Rollback a published release.
+
+    Marks the release as rolled back and reverts product version fields
+    to the previous published release on the same channel.
+    """
+    r = session.get(Release, release_id)
+    if r is None:
+        raise ValueError(f"Release {release_id} not found")
+
+    if r.status != "published":
+        raise ValueError(f"Only published releases can be rolled back. Current status: {r.status}")
+
+    r.is_rolled_back = True
+    r.status = "deprecated"
+    r.rollback_count += 1
+
+    product = r.product
+    product_name = product.name if product else "Unknown"
+
+    # Find the previous published release on the same channel
+    prev = session.execute(
+        select(Release).where(
+            Release.product_id == r.product_id,
+            Release.channel == r.channel,
+            Release.status == "published",
+            Release.id != r.id,
+        ).order_by(Release.release_date.desc())
+    ).scalars().first()
+
+    if prev:
+        # Update product version fields to the previous release
+        if product:
+            if r.channel == "stable":
+                product.current_version = prev.version
+            elif r.channel == "beta":
+                product.latest_version = prev.version
+
+    _create_admin_audit_log(
+        session,
+        action="admin.release.rollback",
+        description=f"Rolled back release {r.version} ({r.channel}) for product {product_name}",
+        metadata={
+            "release_id": release_id,
+            "version": r.version,
+            "channel": r.channel,
+            "previous_release_id": prev.id if prev else None,
+            "previous_version": prev.version if prev else None,
+        },
+    )
+    session.commit()
+    return _release_to_dict(r)
+
+
+def get_release_stats(session: Session, release_id: int) -> dict[str, Any]:
+    """Get statistics for a single release."""
+    r = session.get(Release, release_id)
+    if r is None:
+        raise ValueError(f"Release {release_id} not found")
+
+    total_downloads = session.execute(
+        select(sa_func.count()).select_from(ReleaseDownload)
+        .where(ReleaseDownload.release_id == release_id)
+    ).scalar_one()
+
+    unique_downloads = session.execute(
+        select(sa_func.count(sa_func.distinct(ReleaseDownload.device_fingerprint)))
+        .select_from(ReleaseDownload)
+        .where(ReleaseDownload.release_id == release_id)
+    ).scalar_one()
+
+    completed = session.execute(
+        select(sa_func.count()).select_from(ReleaseDownload)
+        .where(ReleaseDownload.release_id == release_id, ReleaseDownload.download_status == "completed")
+    ).scalar_one()
+
+    failed = session.execute(
+        select(sa_func.count()).select_from(ReleaseDownload)
+        .where(ReleaseDownload.release_id == release_id, ReleaseDownload.download_status == "failed")
+    ).scalar_one()
+
+    return {
+        "release_id": release_id,
+        "version": r.version,
+        "channel": r.channel,
+        "status": r.status,
+        "downloads": total_downloads,
+        "unique_downloads": unique_downloads,
+        "completed_downloads": completed,
+        "failed_downloads": failed,
+        "bandwidth_used": r.bandwidth_used,
+        "rollback_count": r.rollback_count,
+        "is_rolled_back": r.is_rolled_back,
+    }
+
+
+def get_product_release_stats(session: Session, product_id: int) -> dict[str, Any]:
+    """Get release statistics for a product."""
+    product = session.get(Product, product_id)
+    if product is None:
+        raise ValueError(f"Product {product_id} not found")
+
+    total_releases = session.execute(
+        select(sa_func.count()).select_from(Release)
+        .where(Release.product_id == product_id)
+    ).scalar_one()
+
+    published_releases = session.execute(
+        select(sa_func.count()).select_from(Release)
+        .where(Release.product_id == product_id, Release.status == "published")
+    ).scalar_one()
+
+    draft_releases = session.execute(
+        select(sa_func.count()).select_from(Release)
+        .where(Release.product_id == product_id, Release.status == "draft")
+    ).scalar_one()
+
+    # Current stable
+    stable = session.execute(
+        select(Release).where(
+            Release.product_id == product_id,
+            Release.channel == "stable",
+            Release.status == "published",
+        ).order_by(Release.release_date.desc())
+    ).scalars().first()
+
+    # Latest beta
+    beta = session.execute(
+        select(Release).where(
+            Release.product_id == product_id,
+            Release.channel == "beta",
+            Release.status == "published",
+        ).order_by(Release.release_date.desc())
+    ).scalars().first()
+
+    # Latest preview
+    preview = session.execute(
+        select(Release).where(
+            Release.product_id == product_id,
+            Release.channel == "preview",
+            Release.status == "published",
+        ).order_by(Release.release_date.desc())
+    ).scalars().first()
+
+    total_downloads = session.execute(
+        select(sa_func.count()).select_from(ReleaseDownload)
+        .join(Release, ReleaseDownload.release_id == Release.id)
+        .where(Release.product_id == product_id)
+    ).scalar_one()
+
+    rollbacks = session.execute(
+        select(sa_func.count()).select_from(Release)
+        .where(Release.product_id == product_id, Release.is_rolled_back == True)  # noqa: E712
+    ).scalar_one()
+
+    return {
+        "product_id": product_id,
+        "product_name": product.name,
+        "total_releases": total_releases,
+        "published_releases": published_releases,
+        "draft_releases": draft_releases,
+        "current_stable": stable.version if stable else None,
+        "latest_beta": beta.version if beta else None,
+        "latest_preview": preview.version if preview else None,
+        "total_downloads": total_downloads,
+        "rollback_count": rollbacks,
+    }
+
+
+def get_release_dashboard_stats(session: Session) -> dict[str, Any]:
+    """Get dashboard statistics for releases across all products."""
+    now = datetime.now(timezone.utc)
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    total_releases = session.execute(
+        select(sa_func.count()).select_from(Release)
+    ).scalar_one()
+
+    published = session.execute(
+        select(sa_func.count()).select_from(Release)
+        .where(Release.status == "published")
+    ).scalar_one()
+
+    drafts = session.execute(
+        select(sa_func.count()).select_from(Release)
+        .where(Release.status == "draft")
+    ).scalar_one()
+
+    downloads_today = session.execute(
+        select(sa_func.count()).select_from(ReleaseDownload)
+        .where(ReleaseDownload.downloaded_at >= day_start)
+    ).scalar_one()
+
+    critical_pending = session.execute(
+        select(sa_func.count()).select_from(Release)
+        .where(Release.critical_update == True, Release.status == "published")  # noqa: E712
+    ).scalar_one()
+
+    # Most downloaded product
+    most_downloaded = session.execute(
+        select(
+            Product.name,
+            sa_func.count(ReleaseDownload.id).label("dl_count"),
+        )
+        .select_from(ReleaseDownload)
+        .join(Release, ReleaseDownload.release_id == Release.id)
+        .join(Product, Release.product_id == Product.id)
+        .group_by(Product.id, Product.name)
+        .order_by(sa_func.count(ReleaseDownload.id).desc())
+        .limit(1)
+    ).first()
+
+    # Latest releases
+    latest_releases = session.execute(
+        select(Release).order_by(Release.created_at.desc()).limit(5)
+    ).scalars().all()
+
+    return {
+        "total_releases": total_releases,
+        "published_releases": published,
+        "draft_releases": drafts,
+        "downloads_today": downloads_today,
+        "critical_updates_pending": critical_pending,
+        "most_downloaded_product": {
+            "name": most_downloaded[0] if most_downloaded else None,
+            "downloads": most_downloaded[1] if most_downloaded else 0,
+        },
+        "latest_releases": [
+            {
+                "id": r.id,
+                "version": r.version,
+                "channel": r.channel,
+                "product_name": r.product.name if r.product else None,
+                "status": r.status,
+                "critical_update": r.critical_update,
+            }
+            for r in latest_releases
+        ],
+    }
+
+
+def get_release_analytics(session: Session, product_id: int | None = None) -> dict[str, Any]:
+    """Get analytics data for releases."""
+    query = select(Release)
+    if product_id is not None:
+        query = query.where(Release.product_id == product_id)
+
+    releases = session.execute(query).scalars().all()
+
+    # Downloads by channel
+    channel_stats: dict[str, dict[str, int]] = {}
+    for r in releases:
+        if r.channel not in channel_stats:
+            channel_stats[r.channel] = {"downloads": 0, "releases": 0}
+        channel_stats[r.channel]["downloads"] += r.download_count
+        channel_stats[r.channel]["releases"] += 1
+
+    # Version distribution (downloads per version)
+    version_dist = []
+    for r in releases:
+        if r.download_count > 0:
+            version_dist.append({
+                "label": r.version,
+                "count": r.download_count,
+                "channel": r.channel,
+            })
+    version_dist.sort(key=lambda x: x["count"], reverse=True)
+
+    # Channel distribution
+    channel_dist = [
+        {"label": ch, "count": stats["releases"]}
+        for ch, stats in channel_stats.items()
+    ]
+
+    return {
+        "channel_stats": [
+            {"label": ch, "downloads": stats["downloads"], "releases": stats["releases"]}
+            for ch, stats in channel_stats.items()
+        ],
+        "version_distribution": version_dist[:20],
+        "channel_distribution": channel_dist,
+    }
+
+
+def check_for_update(
+    session: Session,
+    *,
+    product_code: str,
+    current_version: str,
+    channel: str = "stable",
+    architecture: str = "x64",
+    windows_version: str | None = None,
+) -> dict[str, Any]:
+    """Check if an update is available for a product.
+
+    This is the public API used by the SDK.
+    """
+    product = session.execute(
+        select(Product).where(Product.internal_code == product_code)
+    ).scalar_one_or_none()
+
+    if product is None:
+        return {
+            "product_found": False,
+            "update_available": False,
+            "force_upgrade": False,
+            "critical": False,
+            "latest_version": None,
+            "download_url": None,
+            "sha256": None,
+            "release_notes": None,
+            "file_size": None,
+        }
+
+    # Find the latest published release on the requested channel
+    query = select(Release).where(
+        Release.product_id == product.id,
+        Release.channel == channel,
+        Release.status == "published",
+        Release.is_rolled_back == False,  # noqa: E712
+    )
+
+    # Architecture filter
+    releases = session.execute(
+        query.order_by(Release.release_date.desc())
+    ).scalars().all()
+
+    # Filter by architecture compatibility
+    compatible = []
+    for r in releases:
+        if r.architecture == "both" or r.architecture == architecture:
+            compatible.append(r)
+
+    if not compatible:
+        return {
+            "product_found": True,
+            "product_name": product.name,
+            "update_available": False,
+            "force_upgrade": False,
+            "critical": False,
+            "latest_version": current_version,
+            "download_url": None,
+            "sha256": None,
+            "release_notes": None,
+            "file_size": None,
+        }
+
+    latest = compatible[0]
+    current_ver = _parse_version_tuple(current_version)
+    latest_ver = _parse_version_tuple(latest.version)
+
+    update_available = latest_ver > current_ver
+
+    # Check minimum supported version
+    if latest.minimum_supported_version:
+        min_ver = _parse_version_tuple(latest.minimum_supported_version)
+        if current_ver < min_ver:
+            update_available = True
+            force_upgrade = True
+        else:
+            force_upgrade = latest.force_upgrade
+    else:
+        force_upgrade = latest.force_upgrade
+
+    return {
+        "product_found": True,
+        "product_name": product.name,
+        "update_available": update_available,
+        "force_upgrade": force_upgrade if update_available else False,
+        "critical": latest.critical_update if update_available else False,
+        "latest_version": latest.version,
+        "current_version": current_version,
+        "download_url": latest.download_url,
+        "sha256": latest.sha256_checksum,
+        "release_notes": latest.release_notes,
+        "file_size": latest.installer_size,
+        "channel": latest.channel,
+        "architecture": latest.architecture,
+        "release_id": latest.id,
+    }
+
+
+def track_download(
+    session: Session,
+    release_id: int,
+    *,
+    device_fingerprint: str | None = None,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+    app_version: str | None = None,
+    windows_version: str | None = None,
+    architecture: str | None = None,
+    download_status: str = "completed",
+) -> dict[str, Any]:
+    """Track a download event for analytics."""
+    r = session.get(Release, release_id)
+    if r is None:
+        raise ValueError(f"Release {release_id} not found")
+
+    dl = ReleaseDownload(
+        release_id=release_id,
+        device_fingerprint=device_fingerprint,
+        ip_address=ip_address,
+        user_agent=user_agent,
+        app_version=app_version,
+        windows_version=windows_version,
+        architecture=architecture,
+        download_status=download_status,
+    )
+    session.add(dl)
+
+    # Update aggregate counters
+    r.download_count += 1
+    if device_fingerprint:
+        # Check if this device has downloaded this release before
+        existing = session.execute(
+            select(sa_func.count()).select_from(ReleaseDownload)
+            .where(
+                ReleaseDownload.release_id == release_id,
+                ReleaseDownload.device_fingerprint == device_fingerprint,
+                ReleaseDownload.id != dl.id,
+            )
+        ).scalar_one()
+        if existing == 0:
+            r.unique_download_count += 1
+
+    if r.installer_size and download_status == "completed":
+        r.bandwidth_used += r.installer_size
+
+    session.commit()
+    return {
+        "download_id": dl.id,
+        "release_id": release_id,
+        "download_count": r.download_count,
+        "unique_download_count": r.unique_download_count,
     }

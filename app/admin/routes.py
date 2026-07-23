@@ -1068,3 +1068,264 @@ async def api_delete_customer_note(
     if not success:
         raise HTTPException(status_code=404, detail="Note not found")
     return JSONResponse({"success": True, "message": "Note deleted"})
+
+
+# ── Release Management API ──────────────────────────────────
+
+
+@router.get("/api/releases")
+async def api_list_releases(
+    request: Request,
+    product_id: int | None = None,
+    channel: str | None = None,
+    status_filter: str | None = None,
+    search: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.list_releases(
+        db,
+        product_id=product_id,
+        channel=channel,
+        status=status_filter,
+        search=search,
+        page=page,
+        page_size=page_size,
+    ))
+
+
+@router.get("/api/releases/stats/overview")
+async def api_release_stats_overview(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_release_dashboard_stats(db))
+
+
+@router.get("/api/releases/analytics")
+async def api_release_analytics(
+    request: Request,
+    product_id: int | None = None,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_release_analytics(db, product_id=product_id))
+
+
+@router.get("/api/releases/{release_id}")
+async def api_get_release(
+    request: Request,
+    release_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        return JSONResponse(admin_service.get_release(db, release_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/api/releases")
+async def api_create_release(
+    request: Request,
+    product_id: int = Form(...),
+    version: str = Form(...),
+    build_number: str = Form(None),
+    channel: str = Form("stable"),
+    release_date: str = Form(None),
+    minimum_supported_version: str = Form(None),
+    force_upgrade: bool = Form(False),
+    critical_update: bool = Form(False),
+    download_url: str = Form(None),
+    sha256_checksum: str = Form(None),
+    installer_size: int = Form(None),
+    release_notes: str = Form(None),
+    windows_version_support: str = Form(None),
+    architecture: str = Form("x64"),
+    status: str = Form("draft"),
+    storage_backend: str = Form(None),
+    storage_path: str = Form(None),
+    signature_fingerprint: str = Form(None),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    parsed_date = None
+    if release_date:
+        try:
+            parsed_date = datetime.fromisoformat(release_date)
+        except ValueError:
+            pass
+    try:
+        result = admin_service.create_release(
+            db,
+            product_id=product_id,
+            version=version,
+            build_number=build_number,
+            channel=channel,
+            release_date=parsed_date,
+            minimum_supported_version=minimum_supported_version,
+            force_upgrade=force_upgrade,
+            critical_update=critical_update,
+            download_url=download_url,
+            sha256_checksum=sha256_checksum,
+            installer_size=installer_size,
+            release_notes=release_notes,
+            windows_version_support=windows_version_support,
+            architecture=architecture,
+            status=status,
+            storage_backend=storage_backend,
+            storage_path=storage_path,
+            signature_fingerprint=signature_fingerprint,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result, status_code=201)
+
+
+@router.put("/api/releases/{release_id}")
+async def api_update_release(
+    request: Request,
+    release_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from fastapi import Form as _Form
+    form = await request.form()
+    kwargs: dict = {}
+    for key in [
+        "version", "build_number", "channel", "minimum_supported_version",
+        "download_url", "sha256_checksum", "installer_size", "release_notes",
+        "windows_version_support", "architecture", "status",
+        "storage_backend", "storage_path", "signature_fingerprint",
+    ]:
+        val = form.get(key)
+        if val is not None and val != "":
+            kwargs[key] = val
+    for key in ["force_upgrade", "critical_update"]:
+        val = form.get(key)
+        if val is not None:
+            kwargs[key] = val.lower() in ("true", "on", "1", "yes")
+    release_date = form.get("release_date")
+    if release_date:
+        try:
+            kwargs["release_date"] = datetime.fromisoformat(str(release_date))
+        except ValueError:
+            pass
+    try:
+        result = admin_service.update_release(db, release_id, **kwargs)
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=400, detail=msg)
+    return JSONResponse(result)
+
+
+@router.delete("/api/releases/{release_id}")
+async def api_delete_release(
+    request: Request,
+    release_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.delete_release(db, release_id)
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=409, detail=msg)
+    return JSONResponse(result)
+
+
+@router.post("/api/releases/{release_id}/publish")
+async def api_publish_release(
+    request: Request,
+    release_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.publish_release(db, release_id)
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=400, detail=msg)
+    return JSONResponse(result)
+
+
+@router.post("/api/releases/{release_id}/rollback")
+async def api_rollback_release(
+    request: Request,
+    release_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.rollback_release(db, release_id)
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=400, detail=msg)
+    return JSONResponse(result)
+
+
+@router.get("/api/releases/{release_id}/stats")
+async def api_release_stats(
+    request: Request,
+    release_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        return JSONResponse(admin_service.get_release_stats(db, release_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/api/products/{product_id}/release-stats")
+async def api_product_release_stats(
+    request: Request,
+    product_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        return JSONResponse(admin_service.get_product_release_stats(db, product_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+# ── Release HTML Pages ──────────────────────────────────────
+
+
+@router.get("/releases", response_class=HTMLResponse)
+async def releases_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="releases.html")
+
+
+@router.get("/releases/{release_id}", response_class=HTMLResponse)
+async def release_detail_page(request: Request, release_id: int):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(
+        request=request, name="release_detail.html", context={"release_id": release_id}
+    )

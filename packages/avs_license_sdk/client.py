@@ -35,6 +35,8 @@ from .models import (
     LicenseStatus,
     RefreshAPIResponse,
     StatusResult,
+    UpdateCheckResult,
+    UpdateMode,
     ValidateAPIResponse,
 )
 from .offline import OfflineManager
@@ -517,3 +519,149 @@ class LicenseClient:
         """Clean up resources (stop updater, close HTTP client)."""
         self.stop_auto_refresh()
         self._http_client.close()
+
+    # ── Update / Auto-Update ─────────────────────────────────
+
+    def check_for_updates(
+        self,
+        *,
+        channel: str = "stable",
+        architecture: str = "x64",
+    ) -> UpdateCheckResult:
+        """Check if a newer version is available on the server.
+
+        Args:
+            channel: Release channel (stable, beta, preview, internal).
+            architecture: Device architecture (x64, arm64, both).
+
+        Returns:
+            UpdateCheckResult with update information.
+
+        Raises:
+            NetworkUnavailableError: Cannot reach server.
+        """
+        if not self._product_code:
+            raise ValidationError("No product_code configured — set it in LicenseClient constructor")
+        if not self._app_version:
+            raise ValidationError("No app_version configured — set it in LicenseClient constructor")
+
+        params = {
+            "product_code": self._product_code,
+            "current_version": self._app_version,
+            "channel": channel,
+            "architecture": architecture,
+        }
+        if platform.system() == "Windows":
+            params["windows_version"] = platform.version()
+
+        data = self._get("update/check", params=params)
+        return UpdateCheckResult.model_validate(data)
+
+    def download_update(
+        self,
+        release_id: int,
+        *,
+        dest_path: str | None = None,
+        verify_sha256: bool = True,
+    ) -> str:
+        """Download an update installer to the local filesystem.
+
+        Args:
+            release_id: ID of the release to download.
+            dest_path: Destination file path. If None, uses temp dir.
+            verify_sha256: If True, verifies SHA256 checksum after download.
+
+        Returns:
+            Path to the downloaded file.
+
+        Raises:
+            NetworkUnavailableError: Cannot reach server.
+            LicenseError: Download failed or SHA256 mismatch.
+        """
+        import hashlib
+        import tempfile
+        from pathlib import Path as PathLib
+
+        url = f"{self._server_url}/api/update/download/{release_id}"
+        params = {
+            "device_fingerprint": self._fingerprint,
+            "app_version": self._app_version,
+        }
+        if platform.system() == "Windows":
+            params["windows_version"] = platform.version()
+
+        if dest_path is None:
+            dest_path = str(PathLib(tempfile.gettempdir()) / f"avs_update_{release_id}.exe")
+
+        try:
+            with httpx.stream(
+                "GET",
+                url,
+                params=params,
+                timeout=self._timeout * 10,
+                follow_redirects=True,
+            ) as resp:
+                resp.raise_for_status()
+                sha256 = hashlib.sha256()
+                with open(dest_path, "wb") as f:
+                    for chunk in resp.iter_bytes(chunk_size=65536):
+                        f.write(chunk)
+                        sha256.update(chunk)
+        except httpx.HTTPError as exc:
+            raise NetworkUnavailableError(f"Download failed: {exc}", error_code="DOWNLOAD_FAILED")
+
+        if verify_sha256:
+            result = self.check_for_updates()
+            if result.sha256 and result.sha256.lower() != sha256.hexdigest().lower():
+                PathLib(dest_path).unlink(missing_ok=True)
+                raise LicenseError(
+                    "SHA256 checksum mismatch — file may be corrupted or tampered with",
+                    error_code="SHA256_MISMATCH",
+                )
+
+        logger.info("Update downloaded to %s", dest_path)
+        return dest_path
+
+    def install_update(self, file_path: str, *, silent: bool = False) -> None:
+        """Launch the installer to install an update.
+
+        Args:
+            file_path: Path to the downloaded installer.
+            silent: If True, attempt silent installation (installer-dependent).
+
+        Raises:
+            LicenseError: If the installer cannot be launched.
+        """
+        import subprocess
+        from pathlib import Path as PathLib
+
+        p = PathLib(file_path)
+        if not p.exists():
+            raise LicenseError(f"Installer file not found: {file_path}", error_code="FILE_NOT_FOUND")
+
+        args = [str(p)]
+        if silent:
+            args.append("/S")
+
+        try:
+            subprocess.Popen(args)
+            logger.info("Installer launched: %s", file_path)
+        except Exception as exc:
+            raise LicenseError(f"Failed to launch installer: {exc}", error_code="INSTALL_FAILED")
+
+    def current_version(self) -> str | None:
+        """Return the current application version."""
+        return self._app_version
+
+    def latest_version(self) -> str | None:
+        """Check for updates and return the latest available version.
+
+        Returns None if no update is available or product is not found.
+        """
+        try:
+            result = self.check_for_updates()
+            if result.update_available:
+                return result.latest_version
+            return result.latest_version
+        except Exception:
+            return None

@@ -41,6 +41,27 @@ class Settings(BaseSettings):
     # ── Logging ──────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"
 
+    # ── File Storage ─────────────────────────────────────────
+    STORAGE_BACKEND: str = "local"
+    STORAGE_LOCAL_PATH: str = "./storage/releases"
+    STORAGE_BASE_URL: str | None = None
+
+    # S3 / Cloudflare R2
+    S3_ACCESS_KEY: str | None = None
+    S3_SECRET_KEY: str | None = None
+    S3_BUCKET: str | None = None
+    S3_REGION: str = "us-east-1"
+    S3_ENDPOINT_URL: str | None = None
+
+    # Azure Blob
+    AZURE_CONNECTION_STRING: str | None = None
+    AZURE_CONTAINER: str | None = None
+
+    # Google Cloud Storage
+    GCS_PROJECT_ID: str | None = None
+    GCS_BUCKET: str | None = None
+    GCS_CREDENTIALS_PATH: str | None = None
+
     @property
     def sqlalchemy_url(self) -> str:
         """Return the SQLAlchemy database URL.

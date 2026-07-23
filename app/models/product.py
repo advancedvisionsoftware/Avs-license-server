@@ -46,3 +46,6 @@ class Product(Base):
     licenses: Mapped[list["License"]] = relationship(
         "License", back_populates="product"
     )
+    releases: Mapped[list["Release"]] = relationship(
+        "Release", back_populates="product", cascade="all, delete-orphan"
+    )
