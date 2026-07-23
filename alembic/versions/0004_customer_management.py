@@ -29,7 +29,7 @@ def upgrade() -> None:
     op.add_column("users", sa.Column("city", sa.String(100), nullable=True))
     op.add_column("users", sa.Column("state", sa.String(100), nullable=True))
     op.add_column("users", sa.Column("postal_code", sa.String(20), nullable=True))
-    op.add_column("users", sa.Column("status", sa.String(20), nullable=False, server_default="active"))
+    op.add_column("users", sa.Column("status", sa.String(20), nullable=False, server_default=sa.text("'active'")))
     op.create_index("ix_users_status", "users", ["status"])
 
     # Create customer_notes table
@@ -37,7 +37,7 @@ def upgrade() -> None:
         "customer_notes",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
         sa.Column("customer_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True),
-        sa.Column("author", sa.String(100), nullable=False, server_default="admin"),
+        sa.Column("author", sa.String(100), nullable=False, server_default=sa.text("'admin'")),
         sa.Column("content", sa.Text(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),

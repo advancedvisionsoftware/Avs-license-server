@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.connection import Base
@@ -24,9 +24,9 @@ class LicensePlan(Base):
     duration_days: Mapped[int | None] = mapped_column(
         Integer, nullable=True, comment="Null or 0 means lifetime (no expiry)"
     )
-    max_devices: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    max_devices: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default=text("1"))
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
     product_id: Mapped[int | None] = mapped_column(
         ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True
     )

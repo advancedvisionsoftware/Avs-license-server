@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import DateTime, ForeignKey, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.connection import Base
@@ -32,7 +32,7 @@ class License(Base):
         ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True
     )
     status: Mapped[str] = mapped_column(
-        String(50), nullable=False, default="inactive", index=True
+        String(50), nullable=False, default="inactive", server_default=text("'inactive'"), index=True
     )
     activation_date: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

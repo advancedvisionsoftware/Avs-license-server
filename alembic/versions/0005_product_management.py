@@ -36,7 +36,7 @@ def upgrade() -> None:
         sa.Column("website", sa.String(500), nullable=True),
         sa.Column("support_email", sa.String(255), nullable=True),
         sa.Column("icon", sa.String(255), nullable=True),
-        sa.Column("status", sa.String(20), nullable=False, server_default="active", index=True),
+        sa.Column("status", sa.String(20), nullable=False, server_default=sa.text("'active'"), index=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
     )

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.connection import Base
@@ -25,7 +25,7 @@ class Release(Base):
     version: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     build_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
     channel: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="stable", index=True,
+        String(20), nullable=False, default="stable", server_default=text("'stable'"), index=True,
         comment="stable, beta, preview, internal"
     )
     release_date: Mapped[datetime | None] = mapped_column(
@@ -36,11 +36,11 @@ class Release(Base):
         comment="Minimum version that can upgrade to this release"
     )
     force_upgrade: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean, nullable=False, default=False, server_default=text("false"),
         comment="If true, clients must upgrade to this version"
     )
     critical_update: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean, nullable=False, default=False, server_default=text("false"),
         comment="If true, marks this as a critical/security update"
     )
     download_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
@@ -54,28 +54,28 @@ class Release(Base):
         comment="e.g. Windows 10+, Windows 11"
     )
     architecture: Mapped[str] = mapped_column(
-        String(10), nullable=False, default="x64",
+        String(10), nullable=False, default="x64", server_default=text("'x64'"),
         comment="x64, arm64, both"
     )
     status: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="draft", index=True,
+        String(20), nullable=False, default="draft", server_default=text("'draft'"), index=True,
         comment="draft, published, deprecated, archived"
     )
     download_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0
+        Integer, nullable=False, default=0, server_default=text("0")
     )
     unique_download_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0
+        Integer, nullable=False, default=0, server_default=text("0")
     )
     bandwidth_used: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
+        Integer, nullable=False, default=0, server_default=text("0"),
         comment="Total bytes transferred"
     )
     rollback_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0
+        Integer, nullable=False, default=0, server_default=text("0")
     )
     is_rolled_back: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False,
+        Boolean, nullable=False, default=False, server_default=text("false"),
         comment="If true, this release has been rolled back"
     )
     storage_backend: Mapped[str | None] = mapped_column(
@@ -122,7 +122,7 @@ class ReleaseDownload(Base):
     windows_version: Mapped[str | None] = mapped_column(String(100), nullable=True)
     architecture: Mapped[str | None] = mapped_column(String(10), nullable=True)
     download_status: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="completed",
+        String(20), nullable=False, default="completed", server_default=text("'completed'"),
         comment="started, completed, failed"
     )
     downloaded_at: Mapped[datetime] = mapped_column(
