@@ -17,8 +17,12 @@ class LicensePlan(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    edition: Mapped[str | None] = mapped_column(
+        String(50), nullable=True, index=True,
+        comment="Product edition e.g. Standard, Pro, Enterprise"
+    )
     duration_days: Mapped[int | None] = mapped_column(
-        Integer, nullable=True, comment="Null means lifetime (no expiry)"
+        Integer, nullable=True, comment="Null or 0 means lifetime (no expiry)"
     )
     max_devices: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)

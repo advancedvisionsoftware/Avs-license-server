@@ -768,9 +768,124 @@ def list_plans(session: Session) -> list[dict[str, Any]]:
         {
             "id": p.id,
             "name": p.name,
+            "edition": p.edition,
             "duration_days": p.duration_days,
             "max_devices": p.max_devices,
             "is_active": p.is_active,
+            "description": p.description,
         }
         for p in plans
     ]
+
+
+def create_plan(
+    session: Session,
+    *,
+    name: str,
+    edition: str | None = None,
+    duration_days: int | None = None,
+    max_devices: int = 1,
+    is_active: bool = True,
+    description: str | None = None,
+) -> dict[str, Any]:
+    existing = session.execute(
+        select(LicensePlan).where(LicensePlan.name == name)
+    ).scalar_one_or_none()
+    if existing:
+        raise ValueError(f"Plan with name '{name}' already exists")
+
+    if duration_days is not None and duration_days == 0:
+        duration_days = None
+
+    plan = LicensePlan(
+        name=name,
+        edition=edition,
+        duration_days=duration_days,
+        max_devices=max_devices,
+        is_active=is_active,
+        description=description,
+    )
+    session.add(plan)
+    session.commit()
+    session.refresh(plan)
+    return {
+        "id": plan.id,
+        "name": plan.name,
+        "edition": plan.edition,
+        "duration_days": plan.duration_days,
+        "max_devices": plan.max_devices,
+        "is_active": plan.is_active,
+        "description": plan.description,
+    }
+
+
+def update_plan(
+    session: Session,
+    plan_id: int,
+    *,
+    name: str | None = None,
+    edition: str | None = None,
+    duration_days: int | None = None,
+    max_devices: int | None = None,
+    is_active: bool | None = None,
+    description: str | None = None,
+) -> dict[str, Any]:
+    plan = session.get(LicensePlan, plan_id)
+    if plan is None:
+        raise ValueError("Plan not found")
+
+    if name is not None and name != plan.name:
+        existing = session.execute(
+            select(LicensePlan).where(LicensePlan.name == name, LicensePlan.id != plan_id)
+        ).scalar_one_or_none()
+        if existing:
+            raise ValueError(f"Plan with name '{name}' already exists")
+        plan.name = name
+
+    if edition is not None:
+        plan.edition = edition
+
+    if duration_days is not None:
+        plan.duration_days = None if duration_days == 0 else duration_days
+
+    if max_devices is not None:
+        plan.max_devices = max_devices
+
+    if is_active is not None:
+        plan.is_active = is_active
+
+    if description is not None:
+        plan.description = description
+
+    session.commit()
+    session.refresh(plan)
+    return {
+        "id": plan.id,
+        "name": plan.name,
+        "edition": plan.edition,
+        "duration_days": plan.duration_days,
+        "max_devices": plan.max_devices,
+        "is_active": plan.is_active,
+        "description": plan.description,
+    }
+
+
+def delete_plan(session: Session, plan_id: int) -> dict[str, Any]:
+    plan = session.get(LicensePlan, plan_id)
+    if plan is None:
+        raise ValueError("Plan not found")
+
+    license_count = session.execute(
+        select(sa_func.count())
+        .select_from(License)
+        .where(License.plan_id == plan_id)
+    ).scalar_one()
+
+    if license_count > 0:
+        raise ValueError(
+            f"Cannot delete plan '{plan.name}' — {license_count} license(s) are assigned to it"
+        )
+
+    session.delete(plan)
+    session.commit()
+    return {"success": True, "message": f"Plan '{plan.name}' deleted"}

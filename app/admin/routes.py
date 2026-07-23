@@ -287,6 +287,85 @@ async def api_list_plans(
     return JSONResponse(plans)
 
 
+@router.post("/api/plans")
+async def api_create_plan(
+    request: Request,
+    name: str = Form(...),
+    edition: str = Form(None),
+    duration_days: int = Form(0),
+    max_devices: int = Form(1),
+    is_active: bool = Form(True),
+    description: str = Form(None),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.create_plan(
+            db,
+            name=name,
+            edition=edition if edition else None,
+            duration_days=duration_days if duration_days else None,
+            max_devices=max_devices,
+            is_active=is_active,
+            description=description if description else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result, status_code=201)
+
+
+@router.put("/api/plans/{plan_id}")
+async def api_update_plan(
+    request: Request,
+    plan_id: int,
+    name: str = Form(None),
+    edition: str = Form(None),
+    duration_days: int = Form(None),
+    max_devices: int = Form(None),
+    is_active: bool = Form(None),
+    description: str = Form(None),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.update_plan(
+            db,
+            plan_id,
+            name=name,
+            edition=edition if edition else None,
+            duration_days=duration_days,
+            max_devices=max_devices,
+            is_active=is_active,
+            description=description if description else None,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=400, detail=msg)
+    return JSONResponse(result)
+
+
+@router.delete("/api/plans/{plan_id}")
+async def api_delete_plan(
+    request: Request,
+    plan_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.delete_plan(db, plan_id)
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=409, detail=msg)
+    return JSONResponse(result)
+
+
 # ── API: List All Licenses ─────────────────────────────────
 
 

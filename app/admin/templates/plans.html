@@ -3,42 +3,179 @@
 {% block content %}
 <h3 class="text-light mb-4"><i class="bi bi-tags"></i> Plans</h3>
 
+<div class="mb-3 text-end">
+    <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#planModal" onclick="openCreate()"><i class="bi bi-plus-circle"></i> Create Plan</button>
+</div>
+
 <div class="card p-3">
     <table class="table table-sm">
         <thead>
             <tr>
                 <th>ID</th>
                 <th>Name</th>
+                <th>Edition</th>
                 <th>Duration (days)</th>
                 <th>Max Devices</th>
                 <th>Active</th>
                 <th>Description</th>
+                <th>Actions</th>
             </tr>
         </thead>
         <tbody id="plansTable"></tbody>
     </table>
 </div>
+
+<!-- Create / Edit Plan Modal -->
+<div class="modal fade" id="planModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content" style="background:#16213e;">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title text-light" id="planModalTitle"><i class="bi bi-plus-circle"></i> Create Plan</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="planForm">
+                    <input type="hidden" id="planId" value="">
+                    <div class="mb-3">
+                        <label class="form-label text-light">Plan Name</label>
+                        <input type="text" id="planName" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">Edition</label>
+                        <input type="text" id="planEdition" class="form-control" placeholder="e.g. Standard, Pro, Enterprise">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">Duration (days, 0 = Lifetime)</label>
+                        <input type="number" id="planDuration" class="form-control" value="0" min="0">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">Maximum Devices</label>
+                        <input type="number" id="planMaxDevices" class="form-control" value="1" min="1" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">Status</label>
+                        <select id="planActive" class="form-select">
+                            <option value="true">Active</option>
+                            <option value="false">Inactive</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">Description (optional)</label>
+                        <textarea id="planDescription" class="form-control" rows="2"></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-success" onclick="submitPlan()"><i class="bi bi-check-circle"></i> Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="toastContainer" style="position:fixed;top:20px;right:20px;z-index:9999;"></div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-fetch('/admin/api/plans').then(r => r.json()).then(plans => {
-    const tbody = document.getElementById('plansTable');
-    if (plans.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-secondary">No plans found</td></tr>';
-        return;
-    }
-    plans.forEach(p => {
-        const badge = p.is_active ? '<span class="badge badge-active">Active</span>' : '<span class="badge badge-inactive">Inactive</span>';
-        tbody.innerHTML += `<tr>
-            <td>${p.id}</td>
-            <td>${p.name}</td>
-            <td>${p.duration_days !== null ? p.duration_days : 'Lifetime'}</td>
-            <td>${p.max_devices}</td>
-            <td>${badge}</td>
-            <td>${p.description || '—'}</td>
-        </tr>`;
+function showToast(msg, type) {
+    const bg = type === 'success' ? 'text-bg-success' : type === 'danger' ? 'text-bg-danger' : 'text-bg-primary';
+    const html = `<div class="toast ${bg} border-0 show" role="alert"><div class="d-flex"><div class="toast-body">${msg}</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div></div>`;
+    const container = document.getElementById('toastContainer');
+    container.innerHTML += html;
+    setTimeout(() => { container.innerHTML = ''; }, 4000);
+}
+
+function loadPlans() {
+    fetch('/admin/api/plans').then(r => r.json()).then(plans => {
+        const tbody = document.getElementById('plansTable');
+        tbody.innerHTML = '';
+        if (plans.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" class="text-secondary">No plans found</td></tr>';
+            return;
+        }
+        plans.forEach(p => {
+            const badge = p.is_active ? '<span class="badge badge-active">Active</span>' : '<span class="badge badge-inactive">Inactive</span>';
+            const duration = p.duration_days !== null ? p.duration_days : 'Lifetime';
+            const escaped = JSON.stringify(p).replace(/'/g, "&#39;");
+            tbody.innerHTML += `<tr>
+                <td>${p.id}</td>
+                <td>${p.name}</td>
+                <td>${p.edition || '—'}</td>
+                <td>${duration}</td>
+                <td>${p.max_devices}</td>
+                <td>${badge}</td>
+                <td>${p.description || '—'}</td>
+                <td>
+                    <button class="btn btn-sm btn-outline-primary me-1" title="Edit" onclick='openEdit(${escaped})'><i class="bi bi-pencil"></i></button>
+                    <button class="btn btn-sm btn-outline-danger" title="Delete" onclick="deletePlan(${p.id}, '${p.name}')"><i class="bi bi-trash"></i></button>
+                </td>
+            </tr>`;
+        });
     });
-});
+}
+
+function openCreate() {
+    document.getElementById('planModalTitle').innerHTML = '<i class="bi bi-plus-circle"></i> Create Plan';
+    document.getElementById('planId').value = '';
+    document.getElementById('planName').value = '';
+    document.getElementById('planEdition').value = '';
+    document.getElementById('planDuration').value = '0';
+    document.getElementById('planMaxDevices').value = '1';
+    document.getElementById('planActive').value = 'true';
+    document.getElementById('planDescription').value = '';
+}
+
+function openEdit(plan) {
+    document.getElementById('planModalTitle').innerHTML = '<i class="bi bi-pencil"></i> Edit Plan';
+    document.getElementById('planId').value = plan.id;
+    document.getElementById('planName').value = plan.name;
+    document.getElementById('planEdition').value = plan.edition || '';
+    document.getElementById('planDuration').value = plan.duration_days !== null ? plan.duration_days : 0;
+    document.getElementById('planMaxDevices').value = plan.max_devices;
+    document.getElementById('planActive').value = String(plan.is_active);
+    document.getElementById('planDescription').value = plan.description || '';
+    new bootstrap.Modal(document.getElementById('planModal')).show();
+}
+
+function submitPlan() {
+    const id = document.getElementById('planId').value;
+    const fd = new FormData();
+    fd.append('name', document.getElementById('planName').value);
+    fd.append('edition', document.getElementById('planEdition').value);
+    fd.append('duration_days', document.getElementById('planDuration').value);
+    fd.append('max_devices', document.getElementById('planMaxDevices').value);
+    fd.append('is_active', document.getElementById('planActive').value);
+    fd.append('description', document.getElementById('planDescription').value);
+
+    const url = id ? `/admin/api/plans/${id}` : '/admin/api/plans';
+    const method = id ? 'PUT' : 'POST';
+
+    fetch(url, { method, body: fd }).then(r => {
+        if (r.ok || r.status === 201) return r.json();
+        return r.json().then(d => { throw new Error(d.detail || 'Failed'); });
+    }).then(() => {
+        showToast(id ? 'Plan updated' : 'Plan created', 'success');
+        bootstrap.Modal.getInstance(document.getElementById('planModal')).hide();
+        loadPlans();
+    }).catch(err => {
+        showToast(err.message, 'danger');
+    });
+}
+
+function deletePlan(id, name) {
+    if (!confirm(`Delete plan "${name}"? This cannot be undone.`)) return;
+    fetch(`/admin/api/plans/${id}`, { method: 'DELETE' }).then(r => {
+        if (r.ok) return r.json();
+        return r.json().then(d => { throw new Error(d.detail || 'Failed'); });
+    }).then(() => {
+        showToast('Plan deleted', 'success');
+        loadPlans();
+    }).catch(err => {
+        showToast(err.message, 'danger');
+    });
+}
+
+loadPlans();
 </script>
 {% endblock %}

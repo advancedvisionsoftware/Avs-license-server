@@ -15,12 +15,12 @@ def test_database_connected() -> None:
 
 
 def test_migration_version_recorded() -> None:
-    """The alembic_version table should contain the initial revision."""
+    """The alembic_version table should contain the latest revision."""
     with engine.connect() as conn:
         result = conn.execute(text("SELECT version_num FROM alembic_version"))
         row = result.fetchone()
         assert row is not None
-        assert row[0] == "0001_initial"
+        assert row[0] == "0002_add_plan_edition"
 
 
 def test_all_tables_created() -> None:

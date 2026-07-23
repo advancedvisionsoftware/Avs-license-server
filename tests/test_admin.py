@@ -433,3 +433,130 @@ class TestPlans:
         data = response.json()
         assert len(data) >= 1
         assert data[0]["name"] == "Monthly"
+        assert "edition" in data[0]
+        assert "description" in data[0]
+
+    def test_create_plan(self, db_session: Session, api_client: TestClient) -> None:
+        _login(api_client)
+        response = api_client.post(
+            "/admin/api/plans",
+            data={
+                "name": "Annual",
+                "edition": "Pro",
+                "duration_days": "365",
+                "max_devices": "3",
+                "is_active": "true",
+                "description": "Annual subscription",
+            },
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["name"] == "Annual"
+        assert data["edition"] == "Pro"
+        assert data["duration_days"] == 365
+        assert data["max_devices"] == 3
+        assert data["is_active"] is True
+        assert data["description"] == "Annual subscription"
+
+    def test_create_plan_lifetime(self, db_session: Session, api_client: TestClient) -> None:
+        _login(api_client)
+        response = api_client.post(
+            "/admin/api/plans",
+            data={
+                "name": "Lifetime",
+                "edition": "Enterprise",
+                "duration_days": "0",
+                "max_devices": "5",
+                "is_active": "true",
+            },
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["duration_days"] is None
+
+    def test_create_plan_duplicate_name(self, db_session: Session, api_client: TestClient) -> None:
+        _seed_data(db_session)
+        _login(api_client)
+        response = api_client.post(
+            "/admin/api/plans",
+            data={
+                "name": "Monthly",
+                "duration_days": "30",
+                "max_devices": "2",
+            },
+        )
+        assert response.status_code == 400
+        assert "already exists" in response.json()["detail"]
+
+    def test_update_plan(self, db_session: Session, api_client: TestClient) -> None:
+        _, plan, _, _ = _seed_data(db_session)
+        _login(api_client)
+        response = api_client.put(
+            f"/admin/api/plans/{plan.id}",
+            data={
+                "name": "Monthly Pro",
+                "edition": "Pro",
+                "duration_days": "60",
+                "max_devices": "5",
+                "is_active": "false",
+                "description": "Updated plan",
+            },
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["name"] == "Monthly Pro"
+        assert data["edition"] == "Pro"
+        assert data["duration_days"] == 60
+        assert data["max_devices"] == 5
+        assert data["is_active"] is False
+        assert data["description"] == "Updated plan"
+
+    def test_update_plan_not_found(self, api_client: TestClient) -> None:
+        _login(api_client)
+        response = api_client.put(
+            "/admin/api/plans/9999",
+            data={"name": "Nonexistent"},
+        )
+        assert response.status_code == 404
+
+    def test_update_plan_duplicate_name(self, db_session: Session, api_client: TestClient) -> None:
+        _, plan, _, _ = _seed_data(db_session)
+        plan2 = LicensePlan(name="Annual", duration_days=365, max_devices=3, is_active=True)
+        db_session.add(plan2)
+        db_session.commit()
+        _login(api_client)
+        response = api_client.put(
+            f"/admin/api/plans/{plan.id}",
+            data={"name": "Annual"},
+        )
+        assert response.status_code == 400
+        assert "already exists" in response.json()["detail"]
+
+    def test_delete_plan_no_licenses(self, db_session: Session, api_client: TestClient) -> None:
+        _seed_data(db_session)
+        free_plan = LicensePlan(name="Free", duration_days=0, max_devices=1, is_active=True)
+        db_session.add(free_plan)
+        db_session.commit()
+        _login(api_client)
+        response = api_client.delete(f"/admin/api/plans/{free_plan.id}")
+        assert response.status_code == 200
+        assert response.json()["success"] is True
+
+    def test_delete_plan_with_licenses(self, db_session: Session, api_client: TestClient) -> None:
+        _, plan, _, _ = _seed_data(db_session)
+        _login(api_client)
+        response = api_client.delete(f"/admin/api/plans/{plan.id}")
+        assert response.status_code == 409
+        assert "license" in response.json()["detail"].lower()
+
+    def test_delete_plan_not_found(self, api_client: TestClient) -> None:
+        _login(api_client)
+        response = api_client.delete("/admin/api/plans/9999")
+        assert response.status_code == 404
+
+    def test_plans_page(self, api_client: TestClient) -> None:
+        _login(api_client)
+        response = api_client.get("/admin/plans")
+        assert response.status_code == 200
+        assert "Plans" in response.text
+        assert "Create Plan" in response.text
