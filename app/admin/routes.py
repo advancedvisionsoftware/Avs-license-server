@@ -1329,3 +1329,62 @@ async def release_detail_page(request: Request, release_id: int):
     return templates.TemplateResponse(
         request=request, name="release_detail.html", context={"release_id": release_id}
     )
+
+
+# ── Settings HTML Page & API ────────────────────────────────
+
+
+@router.get("/settings", response_class=HTMLResponse)
+async def settings_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="settings.html")
+
+
+@router.get("/api/settings")
+async def api_get_settings(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_settings_data(db))
+
+
+@router.put("/api/settings/app")
+async def api_update_app_settings(
+    request: Request,
+    db: Session = Depends(get_db),
+    app_name: str | None = Form(None),
+    log_level: str | None = Form(None),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        return JSONResponse(admin_service.update_app_settings(db, app_name=app_name, log_level=log_level))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.put("/api/settings/admin-credentials")
+async def api_update_admin_credentials(
+    request: Request,
+    db: Session = Depends(get_db),
+    username: str | None = Form(None),
+    password: str | None = Form(None),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        return JSONResponse(admin_service.update_admin_credentials(db, username=username, password=password))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/api/settings/storage/test")
+async def api_test_storage(
+    request: Request,
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.test_storage_connection())

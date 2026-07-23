@@ -1,0 +1,271 @@
+{% extends "base.html" %}
+{% block title %}Settings — AVS Admin{% endblock %}
+
+{% block content %}
+<h2 class="text-light mb-4"><i class="bi bi-gear"></i> Settings</h2>
+
+<div id="alertContainer"></div>
+
+<!-- Application Settings -->
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="bi bi-app-indicator"></i> Application</h5>
+        <button class="btn btn-sm btn-outline-primary" onclick="saveAppSettings()"><i class="bi bi-save"></i> Save</button>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-6 mb-3">
+                <label class="form-label text-light">App Name</label>
+                <input type="text" id="appName" class="form-control">
+            </div>
+            <div class="col-md-3 mb-3">
+                <label class="form-label text-light">Version</label>
+                <input type="text" id="appVersion" class="form-control" disabled>
+            </div>
+            <div class="col-md-3 mb-3">
+                <label class="form-label text-light">Environment</label>
+                <input type="text" id="appEnv" class="form-control" disabled>
+            </div>
+            <div class="col-md-3 mb-3">
+                <label class="form-label text-light">Host</label>
+                <input type="text" id="appHost" class="form-control" disabled>
+            </div>
+            <div class="col-md-3 mb-3">
+                <label class="form-label text-light">Port</label>
+                <input type="text" id="appPort" class="form-control" disabled>
+            </div>
+            <div class="col-md-3 mb-3">
+                <label class="form-label text-light">Debug Mode</label>
+                <input type="text" id="appDebug" class="form-control" disabled>
+            </div>
+            <div class="col-md-3 mb-3">
+                <label class="form-label text-light">Log Level</label>
+                <select id="logLevel" class="form-select">
+                    <option value="DEBUG">DEBUG</option>
+                    <option value="INFO">INFO</option>
+                    <option value="WARNING">WARNING</option>
+                    <option value="ERROR">ERROR</option>
+                    <option value="CRITICAL">CRITICAL</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Admin Credentials -->
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="bi bi-shield-lock"></i> Admin Credentials</h5>
+        <button class="btn btn-sm btn-outline-primary" onclick="saveAdminCredentials()"><i class="bi bi-save"></i> Update</button>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-6 mb-3">
+                <label class="form-label text-light">Admin Username</label>
+                <input type="text" id="adminUsername" class="form-control">
+            </div>
+            <div class="col-md-6 mb-3">
+                <label class="form-label text-light">New Password</label>
+                <input type="password" id="adminPassword" class="form-control" placeholder="Enter new password to change">
+            </div>
+        </div>
+        <div class="alert alert-warning py-2 small">
+            <i class="bi bi-exclamation-triangle"></i> Credentials are environment-based. Changes are logged and you must update <code>ADMIN_USERNAME</code> and <code>ADMIN_PASSWORD</code> in your <code>.env</code> file to apply them permanently.
+        </div>
+    </div>
+</div>
+
+<!-- Database Configuration -->
+<div class="card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0"><i class="bi bi-database"></i> Database</h5>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-4 mb-3">
+                <label class="form-label text-light">Host</label>
+                <input type="text" id="dbHost" class="form-control" disabled>
+            </div>
+            <div class="col-md-2 mb-3">
+                <label class="form-label text-light">Port</label>
+                <input type="text" id="dbPort" class="form-control" disabled>
+            </div>
+            <div class="col-md-3 mb-3">
+                <label class="form-label text-light">Database</label>
+                <input type="text" id="dbName" class="form-control" disabled>
+            </div>
+            <div class="col-md-3 mb-3">
+                <label class="form-label text-light">User</label>
+                <input type="text" id="dbUser" class="form-control" disabled>
+            </div>
+        </div>
+        <div id="dbUrlBadge" class="mt-2"></div>
+    </div>
+</div>
+
+<!-- File Storage -->
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="bi bi-cloud"></i> File Storage</h5>
+        <button class="btn btn-sm btn-outline-info" onclick="testStorage()"><i class="bi bi-plug"></i> Test Connection</button>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-4 mb-3">
+                <label class="form-label text-light">Backend</label>
+                <input type="text" id="storageBackend" class="form-control" disabled>
+            </div>
+            <div class="col-md-4 mb-3">
+                <label class="form-label text-light">Local Path</label>
+                <input type="text" id="storageLocalPath" class="form-control" disabled>
+            </div>
+            <div class="col-md-4 mb-3">
+                <label class="form-label text-light">Base URL</label>
+                <input type="text" id="storageBaseUrl" class="form-control" disabled>
+            </div>
+        </div>
+        <div class="row">
+            <div class="col-md-4 mb-3">
+                <label class="form-label text-light">S3 Bucket</label>
+                <input type="text" id="s3Bucket" class="form-control" disabled>
+            </div>
+            <div class="col-md-2 mb-3">
+                <label class="form-label text-light">S3 Region</label>
+                <input type="text" id="s3Region" class="form-control" disabled>
+            </div>
+            <div class="col-md-3 mb-3">
+                <label class="form-label text-light">Azure Container</label>
+                <input type="text" id="azureContainer" class="form-control" disabled>
+            </div>
+            <div class="col-md-3 mb-3">
+                <label class="form-label text-light">GCS Bucket</label>
+                <input type="text" id="gcsBucket" class="form-control" disabled>
+            </div>
+        </div>
+        <div id="storageTestResult"></div>
+    </div>
+</div>
+
+<!-- System Info -->
+<div class="card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0"><i class="bi bi-info-circle"></i> System Information</h5>
+    </div>
+    <div class="card-body">
+        <div class="row" id="dbCountsRow">
+            <div class="col-md-2"><div class="text-center"><div class="stat-number text-info" id="countUsers">—</div><small class="text-secondary">Users</small></div></div>
+            <div class="col-md-2"><div class="text-center"><div class="stat-number text-success" id="countLicenses">—</div><small class="text-secondary">Licenses</small></div></div>
+            <div class="col-md-2"><div class="text-center"><div class="stat-number text-primary" id="countProducts">—</div><small class="text-secondary">Products</small></div></div>
+            <div class="col-md-2"><div class="text-center"><div class="stat-number text-warning" id="countReleases">—</div><small class="text-secondary">Releases</small></div></div>
+            <div class="col-md-2"><div class="text-center"><div class="stat-number text-info" id="countDevices">—</div><small class="text-secondary">Devices</small></div></div>
+            <div class="col-md-2"><div class="text-center"><div class="stat-number text-success" id="countPlans">—</div><small class="text-secondary">Plans</small></div></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function showAlert(msg, type) {
+    const bg = type === 'success' ? 'text-bg-success' : 'text-bg-danger';
+    const html = `<div class="alert ${bg} alert-dismissible fade show" role="alert">${msg}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>`;
+    document.getElementById('alertContainer').innerHTML = html;
+}
+
+function loadSettings() {
+    fetch('/admin/api/settings').then(r => r.json()).then(d => {
+        const app = d.application;
+        document.getElementById('appName').value = app.app_name || '';
+        document.getElementById('appVersion').value = app.app_version || '';
+        document.getElementById('appEnv').value = app.app_env || '';
+        document.getElementById('appHost').value = app.app_host || '';
+        document.getElementById('appPort').value = app.app_port || '';
+        document.getElementById('appDebug').value = app.app_debug ? 'Enabled' : 'Disabled';
+        document.getElementById('logLevel').value = app.log_level || 'INFO';
+
+        document.getElementById('adminUsername').value = d.admin.username || '';
+
+        document.getElementById('dbHost').value = d.database.db_host || '';
+        document.getElementById('dbPort').value = d.database.db_port || '';
+        document.getElementById('dbName').value = d.database.db_name || '';
+        document.getElementById('dbUser').value = d.database.db_user || '';
+        const dbUrlBadge = document.getElementById('dbUrlBadge');
+        dbUrlBadge.innerHTML = d.database.database_url_configured
+            ? '<span class="badge text-bg-success">DATABASE_URL configured</span>'
+            : '<span class="badge text-bg-secondary">Using individual DB_* fields</span>';
+
+        const st = d.storage;
+        document.getElementById('storageBackend').value = st.backend || '';
+        document.getElementById('storageLocalPath').value = st.local_path || '';
+        document.getElementById('storageBaseUrl').value = st.base_url || '';
+        document.getElementById('s3Bucket').value = st.s3_bucket || '';
+        document.getElementById('s3Region').value = st.s3_region || '';
+        document.getElementById('azureContainer').value = st.azure_container || '';
+        document.getElementById('gcsBucket').value = st.gcs_bucket || '';
+
+        const sys = d.system;
+        const counts = sys.database_counts;
+        document.getElementById('countUsers').textContent = counts.users;
+        document.getElementById('countLicenses').textContent = counts.licenses;
+        document.getElementById('countProducts').textContent = counts.products;
+        document.getElementById('countReleases').textContent = counts.releases;
+        document.getElementById('countDevices').textContent = counts.devices;
+        document.getElementById('countPlans').textContent = counts.plans;
+    }).catch(() => showAlert('Failed to load settings', 'danger'));
+}
+
+function saveAppSettings() {
+    const formData = new FormData();
+    const appName = document.getElementById('appName').value.trim();
+    const logLevel = document.getElementById('logLevel').value;
+    if (appName) formData.append('app_name', appName);
+    if (logLevel) formData.append('log_level', logLevel);
+    fetch('/admin/api/settings/app', { method: 'PUT', body: formData })
+        .then(r => r.json().then(d => ({ status: r.status, data: d })))
+        .then(({ status, data }) => {
+            if (status === 200) {
+                showAlert(data.message || 'Settings updated', 'success');
+            } else {
+                showAlert(data.detail || 'Failed to update settings', 'danger');
+            }
+        }).catch(() => showAlert('Failed to update settings', 'danger'));
+}
+
+function saveAdminCredentials() {
+    const formData = new FormData();
+    const username = document.getElementById('adminUsername').value.trim();
+    const password = document.getElementById('adminPassword').value;
+    if (username) formData.append('username', username);
+    if (password) formData.append('password', password);
+    if (!username && !password) {
+        showAlert('No changes to save', 'danger');
+        return;
+    }
+    fetch('/admin/api/settings/admin-credentials', { method: 'PUT', body: formData })
+        .then(r => r.json().then(d => ({ status: r.status, data: d })))
+        .then(({ status, data }) => {
+            if (status === 200) {
+                showAlert(data.message || 'Credentials updated', 'success');
+                document.getElementById('adminPassword').value = '';
+            } else {
+                showAlert(data.detail || 'Failed to update credentials', 'danger');
+            }
+        }).catch(() => showAlert('Failed to update credentials', 'danger'));
+}
+
+function testStorage() {
+    const result = document.getElementById('storageTestResult');
+    result.innerHTML = '<span class="text-secondary">Testing...</span>';
+    fetch('/admin/api/settings/storage/test', { method: 'POST' })
+        .then(r => r.json())
+        .then(d => {
+            const cls = d.connected ? 'text-bg-success' : 'text-bg-danger';
+            result.innerHTML = `<div class="alert ${cls} py-2 small mt-2"><i class="bi ${d.connected ? 'bi-check-circle' : 'bi-x-circle'}"></i> ${d.message}</div>`;
+        }).catch(() => {
+            result.innerHTML = '<div class="alert text-bg-danger py-2 small mt-2">Failed to test storage connection</div>';
+        });
+}
+
+document.addEventListener('DOMContentLoaded', loadSettings);
+</script>
+{% endblock %}

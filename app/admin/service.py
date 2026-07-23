@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import func as sa_func, or_, select
 from sqlalchemy.orm import Session
 
+from app.config.settings import get_settings
 from app.models.activation import Activation
 from app.models.audit_log import AuditLog
 from app.models.customer_note import CustomerNote
@@ -3143,4 +3144,225 @@ def track_download(
         "release_id": release_id,
         "download_count": r.download_count,
         "unique_download_count": r.unique_download_count,
+    }
+
+
+# ── Settings ────────────────────────────────────────────────
+
+
+def get_system_info(session: Session) -> dict[str, Any]:
+    """Return system information for the settings page."""
+    s = get_settings()
+
+    db_counts = {
+        "users": session.execute(select(sa_func.count()).select_from(User)).scalar_one(),
+        "licenses": session.execute(select(sa_func.count()).select_from(License)).scalar_one(),
+        "products": session.execute(select(sa_func.count()).select_from(Product)).scalar_one(),
+        "releases": session.execute(select(sa_func.count()).select_from(Release)).scalar_one(),
+        "devices": session.execute(select(sa_func.count()).select_from(Device)).scalar_one(),
+        "plans": session.execute(select(sa_func.count()).select_from(LicensePlan)).scalar_one(),
+    }
+
+    return {
+        "app_name": s.APP_NAME,
+        "app_version": s.APP_VERSION,
+        "app_env": s.APP_ENV,
+        "app_debug": s.APP_DEBUG,
+        "app_host": s.APP_HOST,
+        "app_port": s.APP_PORT,
+        "log_level": s.LOG_LEVEL,
+        "database_counts": db_counts,
+    }
+
+
+def get_settings_data(session: Session) -> dict[str, Any]:
+    """Return all configurable settings for the settings page."""
+    s = get_settings()
+
+    return {
+        "application": {
+            "app_name": s.APP_NAME,
+            "app_version": s.APP_VERSION,
+            "app_env": s.APP_ENV,
+            "app_debug": s.APP_DEBUG,
+            "app_host": s.APP_HOST,
+            "app_port": s.APP_PORT,
+            "log_level": s.LOG_LEVEL,
+        },
+        "admin": {
+            "username": s.ADMIN_USERNAME,
+            "secret_key_configured": bool(s.ADMIN_SECRET_KEY),
+        },
+        "database": {
+            "db_host": s.DB_HOST,
+            "db_port": s.DB_PORT,
+            "db_name": s.DB_NAME,
+            "db_user": s.DB_USER,
+            "database_url_configured": bool(s.DATABASE_URL),
+        },
+        "storage": {
+            "backend": s.STORAGE_BACKEND,
+            "local_path": s.STORAGE_LOCAL_PATH,
+            "base_url": s.STORAGE_BASE_URL,
+            "s3_bucket": s.S3_BUCKET,
+            "s3_region": s.S3_REGION,
+            "s3_endpoint_configured": bool(s.S3_ENDPOINT_URL),
+            "azure_container": s.AZURE_CONTAINER,
+            "azure_configured": bool(s.AZURE_CONNECTION_STRING),
+            "gcs_bucket": s.GCS_BUCKET,
+            "gcs_project_id": s.GCS_PROJECT_ID,
+            "gcs_configured": bool(s.GCS_CREDENTIALS_PATH),
+        },
+        "system": get_system_info(session),
+    }
+
+
+def update_admin_credentials(
+    session: Session,
+    username: str | None = None,
+    password: str | None = None,
+) -> dict[str, Any]:
+    """Update admin credentials.
+
+    Since credentials are env-based, this writes an audit log entry
+    and returns guidance about updating environment variables.
+    """
+    changes: list[str] = []
+    if username:
+        changes.append(f"username → {username}")
+    if password:
+        changes.append("password → [updated]")
+
+    if not changes:
+        raise ValueError("No changes provided")
+
+    log = AuditLog(
+        action="settings.update_admin_credentials",
+        entity_type="settings",
+        entity_id="admin",
+        description="Admin credentials update requested: " + ", ".join(changes),
+    )
+    session.add(log)
+    session.commit()
+
+    return {
+        "success": True,
+        "message": "Admin credential update logged. Update ADMIN_USERNAME and ADMIN_PASSWORD environment variables to apply changes.",
+        "changes": changes,
+    }
+
+
+def update_app_settings(
+    session: Session,
+    app_name: str | None = None,
+    log_level: str | None = None,
+) -> dict[str, Any]:
+    """Update application-level settings.
+
+    Since settings are env-based, this logs the change request.
+    The actual values must be updated in the environment / .env file.
+    """
+    changes: list[str] = []
+    if app_name:
+        changes.append(f"app_name → {app_name}")
+    if log_level:
+        valid_levels = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+        if log_level.upper() not in valid_levels:
+            raise ValueError(f"Invalid log level. Must be one of: {', '.join(sorted(valid_levels))}")
+        changes.append(f"log_level → {log_level.upper()}")
+
+    if not changes:
+        raise ValueError("No changes provided")
+
+    log = AuditLog(
+        action="settings.update_app_settings",
+        entity_type="settings",
+        entity_id="app",
+        description="App settings update requested: " + ", ".join(changes),
+    )
+    session.add(log)
+    session.commit()
+
+    return {
+        "success": True,
+        "message": "Settings update logged. Update environment variables to apply changes permanently.",
+        "changes": changes,
+    }
+
+
+def test_storage_connection() -> dict[str, Any]:
+    """Test the configured storage backend connection."""
+    s = get_settings()
+    backend = s.STORAGE_BACKEND
+
+    if backend == "local":
+        import os
+        path = s.STORAGE_LOCAL_PATH
+        exists = os.path.isdir(path) if path else False
+        writable = False
+        if exists:
+            try:
+                test_file = os.path.join(path, ".avs_test")
+                with open(test_file, "w") as f:
+                    f.write("test")
+                os.remove(test_file)
+                writable = True
+            except (OSError, PermissionError):
+                writable = False
+        return {
+            "backend": "local",
+            "connected": exists,
+            "writable": writable,
+            "path": path,
+            "message": "Directory accessible and writable" if writable else "Directory not accessible or not writable",
+        }
+
+    if backend in ("s3", "r2"):
+        if not s.S3_ACCESS_KEY or not s.S3_SECRET_KEY or not s.S3_BUCKET:
+            return {
+                "backend": backend,
+                "connected": False,
+                "message": "S3/R2 not fully configured (missing access key, secret key, or bucket)",
+            }
+        return {
+            "backend": backend,
+            "connected": True,
+            "bucket": s.S3_BUCKET,
+            "region": s.S3_REGION,
+            "message": f"Configuration present for bucket '{s.S3_BUCKET}'",
+        }
+
+    if backend == "azure":
+        if not s.AZURE_CONNECTION_STRING or not s.AZURE_CONTAINER:
+            return {
+                "backend": "azure",
+                "connected": False,
+                "message": "Azure Blob not fully configured (missing connection string or container)",
+            }
+        return {
+            "backend": "azure",
+            "connected": True,
+            "container": s.AZURE_CONTAINER,
+            "message": f"Configuration present for container '{s.AZURE_CONTAINER}'",
+        }
+
+    if backend == "gcs":
+        if not s.GCS_BUCKET or not s.GCS_PROJECT_ID:
+            return {
+                "backend": "gcs",
+                "connected": False,
+                "message": "GCS not fully configured (missing bucket or project ID)",
+            }
+        return {
+            "backend": "gcs",
+            "connected": True,
+            "bucket": s.GCS_BUCKET,
+            "project": s.GCS_PROJECT_ID,
+            "message": f"Configuration present for bucket '{s.GCS_BUCKET}'",
+        }
+
+    return {
+        "backend": backend,
+        "connected": False,
+        "message": f"Unknown storage backend: {backend}",
     }
