@@ -229,6 +229,22 @@
                 <!-- Result Panel -->
                 <div id="testResult" class="mb-3"></div>
 
+                <!-- Debug / Connection Panel -->
+                <div class="card mb-3" style="background:#0f1929;">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h6 class="text-secondary mb-0"><i class="bi bi-bug"></i> Debug Panel</h6>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="debugToggle" checked>
+                                <label class="form-check-label text-secondary small" for="debugToggle">Show</label>
+                            </div>
+                        </div>
+                        <div id="debugPanel" style="font-size:0.8rem;">
+                            <div class="text-secondary">No requests yet. Click an action button to see debug info.</div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Device History -->
                 <div class="card mb-3" style="background:#0f1929;">
                     <div class="card-body">
@@ -444,14 +460,15 @@ function openTestModal(licenseId) {
         document.getElementById('testStatus').innerHTML = statusBadge;
         document.getElementById('testMaxDevices').textContent = data.max_devices;
 
-        // Reset device info to defaults
+        // Reset device info to defaults (only on open, not on every action)
         document.getElementById('testDeviceName').value = 'My Windows PC';
         document.getElementById('testDeviceFingerprint').value = 'TEST-PC-001';
         document.getElementById('testWindowsVersion').value = 'Windows 11';
         document.getElementById('testAppVersion').value = '1.0.0';
 
-        // Clear result
+        // Clear result and debug
         document.getElementById('testResult').innerHTML = '';
+        document.getElementById('debugPanel').innerHTML = '<div class="text-secondary">No requests yet. Click an action button to see debug info.</div>';
 
         // Load devices and audit
         loadTestDevices(data);
@@ -475,7 +492,82 @@ function getDeviceInfo() {
     };
 }
 
-function testActivate() {
+// ── Core API call wrapper with debug logging ────────────────
+
+async function testApiCall(endpoint, method, body) {
+    const url = `/api/licenses/${endpoint}`;
+    const t0 = performance.now();
+    let response, data;
+    try {
+        response = await fetch(url, {
+            method: method,
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(body),
+        });
+        data = await response.json();
+    } catch (err) {
+        const t1 = performance.now();
+        const elapsed = Math.round(t1 - t0);
+        logDebug(url, method, body, 0, {error: String(err)}, elapsed);
+        return {ok: false, status: 0, data: {error: String(err)}};
+    }
+    const t1 = performance.now();
+    const elapsed = Math.round(t1 - t0);
+    logDebug(url, method, body, response.status, data, elapsed);
+    console.log(`[LicenseTester] ${method} ${url} → ${response.status} (${elapsed}ms)`, {request: body, response: data});
+    return {ok: response.ok, status: response.status, data: data};
+}
+
+function logDebug(url, method, reqBody, status, respBody, elapsedMs) {
+    const panel = document.getElementById('debugPanel');
+    if (!panel) return;
+    const ts = new Date().toLocaleTimeString();
+    const statusColor = status >= 200 && status < 300 ? 'text-success' : status === 0 ? 'text-danger' : 'text-warning';
+    const reqStr = JSON.stringify(reqBody, null, 2);
+    const respStr = JSON.stringify(respBody, null, 2);
+    panel.innerHTML = `
+        <div class="mb-2 pb-2 border-bottom border-secondary">
+            <div class="row mb-1"><div class="col-3 text-secondary">Time</div><div class="col-9 text-light">${ts}</div></div>
+            <div class="row mb-1"><div class="col-3 text-secondary">Endpoint</div><div class="col-9 text-light">${method} ${url}</div></div>
+            <div class="row mb-1"><div class="col-3 text-secondary">HTTP Status</div><div class="col-9 ${statusColor} fw-bold">${status === 0 ? 'Network Error' : status}</div></div>
+            <div class="row mb-1"><div class="col-3 text-secondary">Time Taken</div><div class="col-9 text-light">${elapsedMs} ms</div></div>
+        </div>
+        <div class="mb-2">
+            <div class="text-secondary mb-1">Request Body:</div>
+            <pre class="text-light bg-dark p-2 rounded" style="font-size:0.75rem;max-height:150px;overflow:auto;">${reqStr}</pre>
+        </div>
+        <div>
+            <div class="text-secondary mb-1">Response Body:</div>
+            <pre class="text-light bg-dark p-2 rounded" style="font-size:0.75rem;max-height:150px;overflow:auto;">${respStr}</pre>
+        </div>`;
+}
+
+// ── Error extraction ────────────────────────────────────────
+// Backend raises HTTPException with detail as a dict:
+//   detail={"detail": "...", "error_code": "WRONG_DEVICE"}
+// FastAPI wraps as: {"detail": {"detail": "...", "error_code": "..."}}
+// Or sometimes detail is a plain string.
+
+function extractError(data) {
+    let message = 'Unknown error';
+    let errorCode = 'UNKNOWN';
+    let rawDetail = data.detail;
+
+    if (typeof rawDetail === 'string') {
+        message = rawDetail;
+    } else if (rawDetail && typeof rawDetail === 'object') {
+        message = rawDetail.detail || rawDetail.message || JSON.stringify(rawDetail);
+        errorCode = rawDetail.error_code || errorCode;
+    } else if (data.message) {
+        message = data.message;
+    }
+
+    return {message, errorCode};
+}
+
+// ── Action functions ────────────────────────────────────────
+
+async function testActivate() {
     if (!testLicenseData) return;
     const dev = getDeviceInfo();
     const body = {
@@ -486,117 +578,94 @@ function testActivate() {
         app_version: dev.app_version,
         windows_version: dev.windows_version,
     };
-    fetch('/api/licenses/activate', {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
-    }).then(r => r.json().then(d => ({status: r.status, data: d})))
-      .then(({status, data}) => {
-        if (status === 200) {
-            displayTestResult('success', 'Activation Successful', [
-                {label: 'License Status', value: data.license_status},
-                {label: 'Edition', value: data.edition},
-                {label: 'Expiry', value: data.expiry ? new Date(data.expiry).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : 'Lifetime'},
-                {label: 'Remaining Devices', value: data.remaining_devices},
-                {label: 'Device Registered', value: dev.device_fingerprint},
-            ]);
-            refreshTestModalData();
-        } else {
-            displayTestResult('danger', getFriendlyError(data.detail || 'Activation failed', data), []);
-        }
-    }).catch(() => displayTestResult('danger', 'Network error', []));
-}
-
-function testValidate() {
-    if (!testLicenseData) return;
-    const dev = getDeviceInfo();
-    const body = {
-        license_key: testLicenseData.license_key,
-        device_fingerprint: dev.device_fingerprint,
-    };
-    fetch('/api/licenses/validate', {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
-    }).then(r => r.json().then(d => ({status: r.status, data: d})))
-      .then(({status, data}) => {
-        if (status === 200 && data.valid) {
-            displayTestResult('success', 'Validation Successful', [
-                {label: 'License Status', value: data.status},
-                {label: 'Edition', value: data.edition},
-                {label: 'Expiry', value: data.expiry ? new Date(data.expiry).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : 'Lifetime'},
-                {label: 'Grace Period', value: data.grace ? new Date(data.grace).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : '—'},
-            ]);
-        } else if (status === 200 && !data.valid) {
-            displayTestResult('danger', 'License Not Valid', [
-                {label: 'Status', value: data.status},
-                {label: 'Edition', value: data.edition},
-            ]);
-        } else {
-            displayTestResult('danger', getFriendlyError(data.detail || 'Validation failed', data), []);
-        }
-    }).catch(() => displayTestResult('danger', 'Network error', []));
-}
-
-function testRefresh() {
-    if (!testLicenseData) return;
-    const dev = getDeviceInfo();
-    const body = {
-        license_key: testLicenseData.license_key,
-        device_fingerprint: dev.device_fingerprint,
-    };
-    fetch('/api/licenses/refresh', {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
-    }).then(r => r.json().then(d => ({status: r.status, data: d})))
-      .then(({status, data}) => {
-        if (status === 200) {
-            displayTestResult('success', 'Refresh Successful', [
-                {label: 'License Status', value: data.license_status},
-                {label: 'Edition', value: data.edition},
-                {label: 'Expiry', value: data.expiry ? new Date(data.expiry).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : 'Lifetime'},
-                {label: 'Max Devices', value: data.max_devices},
-                {label: 'Active Devices', value: data.active_devices},
-                {label: 'Remaining Devices', value: data.remaining_devices},
-            ]);
-        } else {
-            displayTestResult('danger', getFriendlyError(data.detail || 'Refresh failed', data), []);
-        }
-    }).catch(() => displayTestResult('danger', 'Network error', []));
-}
-
-function testDeactivate() {
-    if (!testLicenseData) return;
-    const dev = getDeviceInfo();
-    const body = {
-        license_key: testLicenseData.license_key,
-        device_fingerprint: dev.device_fingerprint,
-    };
-    fetch('/api/licenses/deactivate', {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
-    }).then(r => r.json().then(d => ({status: r.status, data: d})))
-      .then(({status, data}) => {
-        if (status === 200 && data.success) {
-            displayTestResult('success', 'Deactivation Successful', [
-                {label: 'Message', value: data.message},
-                {label: 'Device', value: dev.device_fingerprint},
-            ]);
-            refreshTestModalData();
-        } else {
-            displayTestResult('danger', getFriendlyError(data.detail || data.message || 'Deactivation failed', data), []);
-        }
-    }).catch(() => displayTestResult('danger', 'Network error', []));
-}
-
-function getFriendlyError(detail, data) {
-    if (!detail) return 'Unknown error';
-    const lower = detail.toLowerCase();
-    if (lower.includes('maximum devices') || lower.includes('max_devices')) {
-        const max = testLicenseData ? testLicenseData.max_devices : '?';
-        return `Maximum devices reached. Allowed: ${max}. Remove a device or reset activations before activating another device.`;
+    const {ok, status, data} = await testApiCall('activate', 'POST', body);
+    if (ok) {
+        displayTestResult('success', 'Activation Successful', [
+            {label: 'License Status', value: data.license_status},
+            {label: 'Edition', value: data.edition},
+            {label: 'Expiry', value: data.expiry ? new Date(data.expiry).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : 'Lifetime'},
+            {label: 'Remaining Devices', value: data.remaining_devices},
+            {label: 'Device Registered', value: dev.device_fingerprint},
+        ]);
+        await refreshTestModalData();
+    } else {
+        const err = extractError(data);
+        displayTestError('Activation Failed', status, err.errorCode, err.message);
     }
-    if (lower.includes('email mismatch')) return 'Email does not match the license owner.';
-    if (lower.includes('revoked')) return 'License has been revoked.';
-    if (lower.includes('expired')) return 'License has expired.';
-    if (lower.includes('not found')) return 'License or device not found.';
-    if (lower.includes('wrong device') || lower.includes('not registered')) return 'This device is not registered with the license.';
-    return detail;
 }
+
+async function testValidate() {
+    if (!testLicenseData) return;
+    const dev = getDeviceInfo();
+    const body = {
+        license_key: testLicenseData.license_key,
+        device_fingerprint: dev.device_fingerprint,
+    };
+    const {ok, status, data} = await testApiCall('validate', 'POST', body);
+    if (ok && data.valid) {
+        displayTestResult('success', 'Validation Successful', [
+            {label: 'License Status', value: data.status},
+            {label: 'Edition', value: data.edition},
+            {label: 'Expiry', value: data.expiry ? new Date(data.expiry).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : 'Lifetime'},
+            {label: 'Grace Period', value: data.grace ? new Date(data.grace).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : '—'},
+        ]);
+        await refreshTestModalData();
+    } else if (ok && !data.valid) {
+        displayTestResult('danger', 'License Not Valid', [
+            {label: 'Status', value: data.status},
+            {label: 'Edition', value: data.edition},
+        ]);
+    } else {
+        const err = extractError(data);
+        displayTestError('Validation Failed', status, err.errorCode, err.message);
+    }
+}
+
+async function testRefresh() {
+    if (!testLicenseData) return;
+    const dev = getDeviceInfo();
+    const body = {
+        license_key: testLicenseData.license_key,
+        device_fingerprint: dev.device_fingerprint,
+    };
+    const {ok, status, data} = await testApiCall('refresh', 'POST', body);
+    if (ok) {
+        displayTestResult('success', 'Refresh Successful', [
+            {label: 'License Status', value: data.license_status},
+            {label: 'Edition', value: data.edition},
+            {label: 'Expiry', value: data.expiry ? new Date(data.expiry).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : 'Lifetime'},
+            {label: 'Max Devices', value: data.max_devices},
+            {label: 'Active Devices', value: data.active_devices},
+            {label: 'Remaining Devices', value: data.remaining_devices},
+        ]);
+        await refreshTestModalData();
+    } else {
+        const err = extractError(data);
+        displayTestError('Refresh Failed', status, err.errorCode, err.message);
+    }
+}
+
+async function testDeactivate() {
+    if (!testLicenseData) return;
+    const dev = getDeviceInfo();
+    const body = {
+        license_key: testLicenseData.license_key,
+        device_fingerprint: dev.device_fingerprint,
+    };
+    const {ok, status, data} = await testApiCall('deactivate', 'POST', body);
+    if (ok && data.success) {
+        displayTestResult('success', 'Deactivation Successful', [
+            {label: 'Message', value: data.message},
+            {label: 'Device', value: dev.device_fingerprint},
+        ]);
+        await refreshTestModalData();
+    } else {
+        const err = extractError(data);
+        displayTestError('Deactivation Failed', status, err.errorCode, err.message);
+    }
+}
+
+// ── Result display ──────────────────────────────────────────
 
 function displayTestResult(type, title, fields) {
     const icon = type === 'success' ? '✓' : '❌';
@@ -608,12 +677,34 @@ function displayTestResult(type, title, fields) {
     document.getElementById('testResult').innerHTML = html;
 }
 
-function refreshTestModalData() {
+function displayTestError(title, httpStatus, errorCode, message) {
+    let html = `<div class="card" style="background:#2d0d0d;border:1px solid #dc3545;">
+        <div class="card-body">
+            <h6 class="text-danger mb-2">❌ ${title}</h6>
+            <div class="row mb-1"><div class="col-5 text-secondary small">HTTP Status:</div><div class="col-7 text-warning fw-bold">${httpStatus}</div></div>
+            <div class="row mb-1"><div class="col-5 text-secondary small">Error Code:</div><div class="col-7 text-warning fw-bold">${errorCode}</div></div>
+            <div class="row mb-1"><div class="col-5 text-secondary small">Message:</div><div class="col-7 text-light">${message}</div></div>
+        </div>
+    </div>`;
+    document.getElementById('testResult').innerHTML = html;
+}
+
+// ── Auto-refresh after each action ──────────────────────────
+
+async function refreshTestModalData() {
     if (!testLicenseData) return;
-    fetch(`/admin/api/licenses/${testLicenseData.id}`).then(r => r.json()).then(data => {
+    try {
+        const r = await fetch(`/admin/api/licenses/${testLicenseData.id}`);
+        const data = await r.json();
         testLicenseData = data;
+        // Update license info
+        const statusBadge = `<span class="badge badge-${data.status}">${data.status}</span>`;
+        document.getElementById('testStatus').innerHTML = statusBadge;
+        document.getElementById('testMaxDevices').textContent = data.max_devices;
+        // Refresh device and audit tables
         loadTestDevices(data);
-    });
+        loadTestAudit(data.license_key);
+    } catch (e) { /* ignore refresh errors */ }
 }
 
 function loadTestDevices(data) {
@@ -667,6 +758,12 @@ function loadTestAudit(licenseKey) {
         });
     });
 }
+
+// Debug toggle
+document.getElementById('debugToggle').addEventListener('change', function() {
+    const panel = document.getElementById('debugPanel');
+    panel.style.display = this.checked ? 'block' : 'none';
+});
 
 loadPlansIntoSelects();
 loadLicenses();

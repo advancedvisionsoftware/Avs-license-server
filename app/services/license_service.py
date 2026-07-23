@@ -512,6 +512,10 @@ def deactivate_license(
             activation.status = "inactive"
             activation.deactivated_at = datetime.now(timezone.utc)
 
+    # Flush so the device status change is visible to the count query below
+    # (SessionLocal has autoflush=False, so we must flush manually)
+    session.flush()
+
     # If no more active devices, set license to inactive
     if _count_active_devices(session, license_) == 0:
         license_.status = "inactive"

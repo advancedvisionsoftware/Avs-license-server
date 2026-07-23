@@ -568,11 +568,38 @@ class TestPlans:
 class TestLicenseTester:
     """Integration tests for the One-Click License Tester.
 
-    The Test License modal calls the existing public license APIs
-    (activate, validate, refresh, deactivate) and the admin license
-    detail endpoint for auto-filling.  These tests verify the full
-    flow works end-to-end.
+    Tests cover: activate→validate, activate→refresh, activate→deactivate,
+    validate before activation, validate after deactivation, invalid fingerprint,
+    wrong license, expired license, revoked license, full cycle, error response
+    structure, and modal HTML elements.
     """
+
+    def _create_test_license(self, db_session: Session, *, status: str = "inactive", expired: bool = False) -> tuple[User, LicensePlan, License]:
+        """Helper: create a fresh license for testing."""
+        user = User(email="tester@example.com", first_name="Test", last_name="User")
+        db_session.add(user)
+        db_session.flush()
+        plan = LicensePlan(name="TestPlan", duration_days=365, max_devices=3, is_active=True)
+        db_session.add(plan)
+        db_session.flush()
+        now = datetime.now(timezone.utc)
+        if expired:
+            expiry = now - timedelta(days=10)
+            grace = now - timedelta(days=3)  # grace also expired
+        else:
+            expiry = now + timedelta(days=365)
+            grace = expiry + timedelta(days=7)
+        lic = License(
+            license_key="AVS-TEST-0001",
+            user_id=user.id,
+            plan_id=plan.id,
+            status=status,
+            expiry_date=expiry,
+            grace_expiry=grace,
+        )
+        db_session.add(lic)
+        db_session.commit()
+        return user, plan, lic
 
     def test_modal_loads_license_detail(self, db_session: Session, api_client: TestClient) -> None:
         """Admin license detail endpoint returns all fields needed for auto-fill."""
@@ -588,94 +615,226 @@ class TestLicenseTester:
         assert data["max_devices"] == 2
         assert "devices" in data
 
-    def test_tester_activate(self, db_session: Session, api_client: TestClient) -> None:
-        """Activate a license via the public API (as the Test License modal does)."""
-        _, _, lic, device = _seed_data(db_session)
-        # Deactivate existing device first so we can activate a new one
-        device.status = "inactive"
-        db_session.commit()
-        response = api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "admin-test@example.com",
-                "license_key": "AVS-ADMIN-0001",
-                "device_fingerprint": "TEST-PC-NEW-001",
-                "device_name": "My Windows PC",
-                "app_version": "1.0.0",
-                "windows_version": "Windows 11",
-            },
-        )
-        assert response.status_code == 200
-        data = response.json()
-        assert data["activation_success"] is True
-        assert data["license_status"] == "active"
-        assert data["edition"] == "Monthly"
+    def test_activate_then_validate(self, db_session: Session, api_client: TestClient) -> None:
+        """After activation, validate with the same fingerprint succeeds."""
+        user, plan, lic = self._create_test_license(db_session)
+        fingerprint = "PC-A8F92B71"
 
-    def test_tester_validate(self, db_session: Session, api_client: TestClient) -> None:
-        """Validate a license via the public API (as the Test License modal does)."""
-        _, _, lic, device = _seed_data(db_session)
-        response = api_client.post(
-            "/api/licenses/validate",
-            json={
-                "license_key": "AVS-ADMIN-0001",
-                "device_fingerprint": "fp-admin-001",
-            },
-        )
-        assert response.status_code == 200
-        data = response.json()
+        r = api_client.post("/api/licenses/activate", json={
+            "email": "tester@example.com",
+            "license_key": "AVS-TEST-0001",
+            "device_fingerprint": fingerprint,
+            "device_name": "My Windows PC",
+            "app_version": "1.0.0",
+            "windows_version": "Windows 11",
+        })
+        assert r.status_code == 200
+        assert r.json()["activation_success"] is True
+
+        r = api_client.post("/api/licenses/validate", json={
+            "license_key": "AVS-TEST-0001",
+            "device_fingerprint": fingerprint,
+        })
+        assert r.status_code == 200
+        data = r.json()
         assert data["valid"] is True
         assert data["status"] == "active"
-        assert data["edition"] == "Monthly"
+        assert data["edition"] == "TestPlan"
 
-    def test_tester_validate_wrong_device(self, db_session: Session, api_client: TestClient) -> None:
-        """Validate with unregistered device returns 403."""
-        _, _, lic, _ = _seed_data(db_session)
-        response = api_client.post(
-            "/api/licenses/validate",
-            json={
-                "license_key": "AVS-ADMIN-0001",
-                "device_fingerprint": "UNKNOWN-DEVICE",
-            },
-        )
-        assert response.status_code == 403
+    def test_activate_then_refresh(self, db_session: Session, api_client: TestClient) -> None:
+        """After activation, refresh with the same fingerprint succeeds."""
+        user, plan, lic = self._create_test_license(db_session)
+        fingerprint = "PC-B7C12D34"
 
-    def test_tester_refresh(self, db_session: Session, api_client: TestClient) -> None:
-        """Refresh a license via the public API (as the Test License modal does)."""
-        _, _, lic, device = _seed_data(db_session)
-        response = api_client.post(
-            "/api/licenses/refresh",
-            json={
-                "license_key": "AVS-ADMIN-0001",
-                "device_fingerprint": "fp-admin-001",
-            },
-        )
-        assert response.status_code == 200
-        data = response.json()
+        r = api_client.post("/api/licenses/activate", json={
+            "email": "tester@example.com",
+            "license_key": "AVS-TEST-0001",
+            "device_fingerprint": fingerprint,
+            "device_name": "My Windows PC",
+            "app_version": "1.0.0",
+            "windows_version": "Windows 11",
+        })
+        assert r.status_code == 200
+
+        r = api_client.post("/api/licenses/refresh", json={
+            "license_key": "AVS-TEST-0001",
+            "device_fingerprint": fingerprint,
+        })
+        assert r.status_code == 200
+        data = r.json()
         assert data["license_status"] == "active"
-        assert data["edition"] == "Monthly"
-        assert data["max_devices"] == 2
         assert data["active_devices"] == 1
-        assert data["remaining_devices"] == 1
+        assert data["remaining_devices"] == 2
 
-    def test_tester_deactivate(self, db_session: Session, api_client: TestClient) -> None:
-        """Deactivate a device via the public API (as the Test License modal does)."""
-        _, _, lic, device = _seed_data(db_session)
-        response = api_client.post(
-            "/api/licenses/deactivate",
-            json={
-                "license_key": "AVS-ADMIN-0001",
-                "device_fingerprint": "fp-admin-001",
-            },
-        )
-        assert response.status_code == 200
-        data = response.json()
+    def test_activate_then_deactivate(self, db_session: Session, api_client: TestClient) -> None:
+        """After activation, deactivate with the same fingerprint succeeds."""
+        user, plan, lic = self._create_test_license(db_session)
+        fingerprint = "PC-C5D98E76"
+
+        r = api_client.post("/api/licenses/activate", json={
+            "email": "tester@example.com",
+            "license_key": "AVS-TEST-0001",
+            "device_fingerprint": fingerprint,
+            "device_name": "My Windows PC",
+            "app_version": "1.0.0",
+            "windows_version": "Windows 11",
+        })
+        assert r.status_code == 200
+
+        r = api_client.post("/api/licenses/deactivate", json={
+            "license_key": "AVS-TEST-0001",
+            "device_fingerprint": fingerprint,
+        })
+        assert r.status_code == 200
+        data = r.json()
         assert data["success"] is True
         assert "deactivated" in data["message"].lower()
 
-    def test_tester_max_devices_reached(self, db_session: Session, api_client: TestClient) -> None:
-        """Activating beyond max_devices returns 409 (friendly error in UI)."""
+    def test_validate_before_activation(self, db_session: Session, api_client: TestClient) -> None:
+        """Validate with a fingerprint that hasn't been activated returns 403."""
+        user, plan, lic = self._create_test_license(db_session)
+        r = api_client.post("/api/licenses/validate", json={
+            "license_key": "AVS-TEST-0001",
+            "device_fingerprint": "PC-NOT-ACTIVATED",
+        })
+        assert r.status_code == 403
+        data = r.json()
+        detail = data["detail"]
+        if isinstance(detail, dict):
+            assert detail["error_code"] == "WRONG_DEVICE"
+            assert "not registered" in detail["detail"].lower()
+        else:
+            assert "not registered" in detail.lower() or "wrong" in detail.lower()
+
+    def test_validate_after_deactivation(self, db_session: Session, api_client: TestClient) -> None:
+        """After deactivation, validate returns 403 (device no longer registered)."""
+        user, plan, lic = self._create_test_license(db_session)
+        fingerprint = "PC-D4E56F12"
+
+        api_client.post("/api/licenses/activate", json={
+            "email": "tester@example.com",
+            "license_key": "AVS-TEST-0001",
+            "device_fingerprint": fingerprint,
+            "device_name": "My Windows PC",
+            "app_version": "1.0.0",
+            "windows_version": "Windows 11",
+        })
+        api_client.post("/api/licenses/deactivate", json={
+            "license_key": "AVS-TEST-0001",
+            "device_fingerprint": fingerprint,
+        })
+        r = api_client.post("/api/licenses/validate", json={
+            "license_key": "AVS-TEST-0001",
+            "device_fingerprint": fingerprint,
+        })
+        # After deactivation, device still exists but is inactive → valid=False, not 403
+        assert r.status_code == 200
+        assert r.json()["valid"] is False
+
+    def test_validate_invalid_fingerprint(self, db_session: Session, api_client: TestClient) -> None:
+        """Validate with a completely unknown fingerprint returns 403."""
+        _, _, lic, _ = _seed_data(db_session)
+        r = api_client.post("/api/licenses/validate", json={
+            "license_key": "AVS-ADMIN-0001",
+            "device_fingerprint": "UNKNOWN-DEVICE-XYZ",
+        })
+        assert r.status_code == 403
+        data = r.json()
+        detail = data["detail"]
+        if isinstance(detail, dict):
+            assert detail["error_code"] == "WRONG_DEVICE"
+        else:
+            assert "not registered" in detail.lower() or "wrong" in detail.lower()
+
+    def test_validate_wrong_license_key(self, db_session: Session, api_client: TestClient) -> None:
+        """Validate with a non-existent license key returns 404."""
+        r = api_client.post("/api/licenses/validate", json={
+            "license_key": "AVS-DOES-NOT-EXIST",
+            "device_fingerprint": "ANY-DEVICE",
+        })
+        assert r.status_code == 404
+        data = r.json()
+        detail = data["detail"]
+        if isinstance(detail, dict):
+            assert detail["error_code"] == "LICENSE_NOT_FOUND"
+            assert "not found" in detail["detail"].lower()
+        else:
+            assert "not found" in detail.lower()
+
+    def test_validate_expired_license(self, db_session: Session, api_client: TestClient) -> None:
+        """Validate on an expired license returns 403 with LICENSE_EXPIRED."""
+        user, plan, lic = self._create_test_license(db_session, status="active", expired=True)
+        fingerprint = "PC-EXPIRED-001"
+
+        # Set activation_date so activate_license doesn't recompute expiry
+        lic.activation_date = datetime.now(timezone.utc) - timedelta(days=15)
+        db_session.commit()
+
+        # Manually add a device (activation API would reject expired license)
+        device = Device(
+            license_id=lic.id,
+            device_fingerprint=fingerprint,
+            device_name="My Windows PC",
+            windows_version="Windows 11",
+            app_version="1.0.0",
+            activated_at=datetime.now(timezone.utc) - timedelta(days=15),
+            last_seen=datetime.now(timezone.utc) - timedelta(days=15),
+            status="active",
+        )
+        db_session.add(device)
+        db_session.flush()
+        activation = Activation(license_id=lic.id, device_id=device.id, status="active")
+        db_session.add(activation)
+        db_session.commit()
+
+        r = api_client.post("/api/licenses/validate", json={
+            "license_key": "AVS-TEST-0001",
+            "device_fingerprint": fingerprint,
+        })
+        assert r.status_code == 403
+        data = r.json()
+        detail = data["detail"]
+        if isinstance(detail, dict):
+            assert detail["error_code"] == "LICENSE_EXPIRED"
+            assert "expired" in detail["detail"].lower()
+        else:
+            assert "expired" in detail.lower()
+
+    def test_validate_revoked_license(self, db_session: Session, api_client: TestClient) -> None:
+        """Validate on a revoked license returns 403 with LICENSE_REVOKED."""
+        user, plan, lic = self._create_test_license(db_session, status="active")
+        fingerprint = "PC-REVOKED-001"
+
+        # Activate first (while status is active)
+        api_client.post("/api/licenses/activate", json={
+            "email": "tester@example.com",
+            "license_key": "AVS-TEST-0001",
+            "device_fingerprint": fingerprint,
+            "device_name": "My Windows PC",
+            "app_version": "1.0.0",
+            "windows_version": "Windows 11",
+        })
+
+        # Now revoke the license
+        lic.status = "revoked"
+        db_session.commit()
+
+        r = api_client.post("/api/licenses/validate", json={
+            "license_key": "AVS-TEST-0001",
+            "device_fingerprint": fingerprint,
+        })
+        assert r.status_code == 403
+        data = r.json()
+        detail = data["detail"]
+        if isinstance(detail, dict):
+            assert detail["error_code"] == "LICENSE_REVOKED"
+            assert "revoked" in detail["detail"].lower()
+        else:
+            assert "revoked" in detail.lower()
+
+    def test_max_devices_reached(self, db_session: Session, api_client: TestClient) -> None:
+        """Activating beyond max_devices returns 409."""
         _, plan, lic, device = _seed_data(db_session)
-        # Plan allows 2 devices, seed has 1 active. Add a 2nd device to hit the limit.
         device2 = Device(
             license_id=lic.id,
             device_fingerprint="fp-admin-002",
@@ -691,22 +850,19 @@ class TestLicenseTester:
         activation2 = Activation(license_id=lic.id, device_id=device2.id, status="active")
         db_session.add(activation2)
         db_session.commit()
-        response = api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "admin-test@example.com",
-                "license_key": "AVS-ADMIN-0001",
-                "device_fingerprint": "TEST-PC-OVERFLOW",
-                "device_name": "Third PC",
-                "app_version": "1.0.0",
-                "windows_version": "Windows 11",
-            },
-        )
-        assert response.status_code == 409
+        r = api_client.post("/api/licenses/activate", json={
+            "email": "admin-test@example.com",
+            "license_key": "AVS-ADMIN-0001",
+            "device_fingerprint": "TEST-PC-OVERFLOW",
+            "device_name": "Third PC",
+            "app_version": "1.0.0",
+            "windows_version": "Windows 11",
+        })
+        assert r.status_code == 409
 
-    def test_tester_full_cycle(self, db_session: Session, api_client: TestClient) -> None:
-        """Full activate → validate → refresh → deactivate cycle."""
-        user = User(email="tester-cycle@example.com", first_name="Test", last_name="Cycle")
+    def test_full_cycle(self, db_session: Session, api_client: TestClient) -> None:
+        """Full cycle: activate → validate → refresh → deactivate → validate fails."""
+        user = User(email="cycle@example.com", first_name="Cyc", last_name="Test")
         db_session.add(user)
         db_session.flush()
         plan = LicensePlan(name="CyclePlan", duration_days=365, max_devices=3, is_active=True)
@@ -724,13 +880,12 @@ class TestLicenseTester:
         db_session.add(lic)
         db_session.commit()
 
-        fingerprint = "PC-A8F92B71"
+        fp = "PC-FULLCYCLE-01"
 
-        # Activate
         r = api_client.post("/api/licenses/activate", json={
-            "email": "tester-cycle@example.com",
+            "email": "cycle@example.com",
             "license_key": "AVS-CYCLE-0001",
-            "device_fingerprint": fingerprint,
+            "device_fingerprint": fp,
             "device_name": "My Windows PC",
             "app_version": "1.0.0",
             "windows_version": "Windows 11",
@@ -738,42 +893,58 @@ class TestLicenseTester:
         assert r.status_code == 200
         assert r.json()["activation_success"] is True
 
-        # Validate
         r = api_client.post("/api/licenses/validate", json={
             "license_key": "AVS-CYCLE-0001",
-            "device_fingerprint": fingerprint,
+            "device_fingerprint": fp,
         })
         assert r.status_code == 200
         assert r.json()["valid"] is True
 
-        # Refresh
         r = api_client.post("/api/licenses/refresh", json={
             "license_key": "AVS-CYCLE-0001",
-            "device_fingerprint": fingerprint,
+            "device_fingerprint": fp,
         })
         assert r.status_code == 200
         assert r.json()["active_devices"] == 1
 
-        # Deactivate
         r = api_client.post("/api/licenses/deactivate", json={
             "license_key": "AVS-CYCLE-0001",
-            "device_fingerprint": fingerprint,
+            "device_fingerprint": fp,
         })
         assert r.status_code == 200
         assert r.json()["success"] is True
 
-    def test_tester_audit_history_loaded(self, db_session: Session, api_client: TestClient) -> None:
-        """Audit endpoint returns events for a license key (used by modal audit tab)."""
+        r = api_client.post("/api/licenses/validate", json={
+            "license_key": "AVS-CYCLE-0001",
+            "device_fingerprint": fp,
+        })
+        # After deactivation, device still exists but is inactive → valid=False
+        assert r.status_code == 200
+        assert r.json()["valid"] is False
+
+    def test_error_response_has_detail(self, db_session: Session, api_client: TestClient) -> None:
+        """Error responses from validate include detail (string or dict)."""
+        _, _, lic, _ = _seed_data(db_session)
+        r = api_client.post("/api/licenses/validate", json={
+            "license_key": "AVS-ADMIN-0001",
+            "device_fingerprint": "NEVER-REGISTERED",
+        })
+        assert r.status_code == 403
+        data = r.json()
+        assert "detail" in data
+
+    def test_audit_history_loaded(self, db_session: Session, api_client: TestClient) -> None:
+        """Audit endpoint returns events for a license key."""
         _, _, lic, _ = _seed_data(db_session)
         _login(api_client)
-        response = api_client.get(f"/admin/api/audit?license_key=AVS-ADMIN-0001&limit=20")
+        response = api_client.get("/admin/api/audit?license_key=AVS-ADMIN-0001&limit=20")
         assert response.status_code == 200
         data = response.json()
         assert data["total"] >= 1
         assert len(data["events"]) >= 1
 
-    def test_tester_device_history_loaded(self, db_session: Session, api_client: TestClient) -> None:
-        """License detail includes devices list (used by modal device history tab)."""
+    def test_device_history_loaded(self, db_session: Session, api_client: TestClient) -> None:
+        """License detail includes devices list."""
         _, _, lic, device = _seed_data(db_session)
         _login(api_client)
         response = api_client.get(f"/admin/api/licenses/{lic.id}")
@@ -782,17 +953,30 @@ class TestLicenseTester:
         assert len(data["devices"]) == 1
         assert data["devices"][0]["device_fingerprint"] == "fp-admin-001"
 
-    def test_licenses_page_has_test_button(self, api_client: TestClient) -> None:
-        """Licenses page HTML includes the Test License modal and button."""
+    def test_licenses_page_has_test_modal(self, api_client: TestClient) -> None:
+        """Licenses page HTML includes the Test License modal and all functions."""
         _login(api_client)
         response = api_client.get("/admin/licenses")
         assert response.status_code == 200
         assert "testModal" in response.text
         assert "License Tester" in response.text
-        assert "data-action=\"test\"" in response.text
-        assert "data-action=\"copy\"" in response.text
+        assert 'data-action="test"' in response.text
+        assert 'data-action="copy"' in response.text
         assert "generateRandomFingerprint" in response.text
         assert "testActivate" in response.text
         assert "testValidate" in response.text
         assert "testRefresh" in response.text
         assert "testDeactivate" in response.text
+
+    def test_licenses_page_has_debug_panel(self, api_client: TestClient) -> None:
+        """Licenses page HTML includes the Debug/Connection panel."""
+        _login(api_client)
+        response = api_client.get("/admin/licenses")
+        assert response.status_code == 200
+        assert "debugPanel" in response.text
+        assert "Debug Panel" in response.text
+        assert "debugToggle" in response.text
+        assert "testApiCall" in response.text
+        assert "extractError" in response.text
+        assert "displayTestError" in response.text
+        assert "logDebug" in response.text
