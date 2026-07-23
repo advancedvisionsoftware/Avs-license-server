@@ -450,18 +450,51 @@ async def admin_customer_profile_page(request: Request, user_id: int):
 # ── API: Customer Management ────────────────────────────────
 
 
+@router.get("/api/customers/dashboard")
+async def api_customer_dashboard(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_customer_dashboard_stats(db))
+
+
 @router.get("/api/customers")
 async def api_list_customers(
     request: Request,
     search: str | None = None,
-    limit: int = 20,
+    status: str | None = None,
+    country: str | None = None,
+    plan_id: int | None = None,
+    has_active_license: str | None = None,
+    has_expired_license: str | None = None,
+    sort_by: str = "created_at",
+    sort_dir: str = "desc",
+    limit: int = 25,
     offset: int = 0,
     db: Session = Depends(get_db),
 ) -> JSONResponse:
     if not is_authenticated(request):
         raise HTTPException(status_code=401, detail="Not authenticated")
+
+    def _str_to_bool(val: str | None) -> bool | None:
+        if val is None:
+            return None
+        return val.lower() in ("true", "1", "yes")
+
     result = admin_service.list_customers(
-        db, search=search, limit=limit, offset=offset
+        db,
+        search=search,
+        status_filter=status if status else None,
+        country=country if country else None,
+        plan_id=plan_id,
+        has_active_license=_str_to_bool(has_active_license),
+        has_expired_license=_str_to_bool(has_expired_license),
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        limit=limit,
+        offset=offset,
     )
     return JSONResponse(result)
 
@@ -472,6 +505,13 @@ async def api_create_customer(
     email: str = Form(...),
     first_name: str = Form(...),
     last_name: str = Form(...),
+    company: str = Form(None),
+    phone: str = Form(None),
+    country: str = Form(None),
+    address: str = Form(None),
+    city: str = Form(None),
+    state: str = Form(None),
+    postal_code: str = Form(None),
     notes: str = Form(None),
     db: Session = Depends(get_db),
 ) -> JSONResponse:
@@ -483,6 +523,13 @@ async def api_create_customer(
             email=email,
             first_name=first_name,
             last_name=last_name,
+            company=company if company else None,
+            phone=phone if phone else None,
+            country=country if country else None,
+            address=address if address else None,
+            city=city if city else None,
+            state=state if state else None,
+            postal_code=postal_code if postal_code else None,
             notes=notes if notes else None,
         )
     except ValueError as exc:
@@ -497,6 +544,13 @@ async def api_update_customer(
     email: str = Form(None),
     first_name: str = Form(None),
     last_name: str = Form(None),
+    company: str = Form(None),
+    phone: str = Form(None),
+    country: str = Form(None),
+    address: str = Form(None),
+    city: str = Form(None),
+    state: str = Form(None),
+    postal_code: str = Form(None),
     notes: str = Form(None),
     db: Session = Depends(get_db),
 ) -> JSONResponse:
@@ -509,8 +563,34 @@ async def api_update_customer(
             email=email if email else None,
             first_name=first_name if first_name else None,
             last_name=last_name if last_name else None,
+            company=company if company else None,
+            phone=phone if phone else None,
+            country=country if country else None,
+            address=address if address else None,
+            city=city if city else None,
+            state=state if state else None,
+            postal_code=postal_code if postal_code else None,
             notes=notes if notes else None,
         )
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=400, detail=msg)
+    return JSONResponse(result)
+
+
+@router.put("/api/customers/{user_id}/status")
+async def api_update_customer_status(
+    request: Request,
+    user_id: int,
+    status: str = Form(...),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.update_customer_status(db, user_id, status)
     except ValueError as exc:
         msg = str(exc)
         if "not found" in msg.lower():
@@ -537,6 +617,21 @@ async def api_delete_customer(
     return JSONResponse(result)
 
 
+@router.get("/api/customers/export")
+async def api_export_customers(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> Response:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    csv_data = admin_service.export_customers_csv(db)
+    return Response(
+        content=csv_data,
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=customers.csv"},
+    )
+
+
 @router.get("/api/customers/{user_id}")
 async def api_get_customer_profile(
     request: Request,
@@ -549,3 +644,78 @@ async def api_get_customer_profile(
     if profile is None:
         raise HTTPException(status_code=404, detail="Customer not found")
     return JSONResponse(profile)
+
+
+@router.get("/api/customers/{user_id}/licenses")
+async def api_get_customer_licenses(
+    request: Request,
+    user_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    licenses = admin_service.get_customer_licenses(db, user_id)
+    if licenses is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return JSONResponse(licenses)
+
+
+@router.get("/api/customers/{user_id}/devices")
+async def api_get_customer_devices(
+    request: Request,
+    user_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    devices = admin_service.get_customer_devices(db, user_id)
+    if devices is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return JSONResponse(devices)
+
+
+# ── API: Customer Notes ─────────────────────────────────────
+
+
+@router.post("/api/customers/{user_id}/notes")
+async def api_add_customer_note(
+    request: Request,
+    user_id: int,
+    content: str = Form(...),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    note = admin_service.add_customer_note(db, user_id, content)
+    if note is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return JSONResponse(note, status_code=201)
+
+
+@router.put("/api/customers/notes/{note_id}")
+async def api_update_customer_note(
+    request: Request,
+    note_id: int,
+    content: str = Form(...),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    note = admin_service.update_customer_note(db, note_id, content)
+    if note is None:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return JSONResponse(note)
+
+
+@router.delete("/api/customers/notes/{note_id}")
+async def api_delete_customer_note(
+    request: Request,
+    note_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    success = admin_service.delete_customer_note(db, note_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return JSONResponse({"success": True, "message": "Note deleted"})

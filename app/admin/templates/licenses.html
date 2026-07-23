@@ -66,16 +66,25 @@
             <div class="modal-body">
                 <form id="genLicenseForm">
                     <div class="mb-3">
-                        <label class="form-label text-light">Customer Email</label>
-                        <input type="email" name="email" class="form-control" required>
+                        <label class="form-label text-light">Select Customer <span class="text-danger">*</span></label>
+                        <select id="genCustomerSelect" class="form-select" required>
+                            <option value="">— Choose a customer —</option>
+                        </select>
+                        <small class="text-secondary">Or enter new customer details below if not listed.</small>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label text-light">First Name</label>
-                        <input type="text" name="first_name" class="form-control" required>
+                        <label class="form-label text-light">Customer Email <span class="text-danger">*</span></label>
+                        <input type="email" name="email" id="genEmail" class="form-control" required>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label text-light">Last Name</label>
-                        <input type="text" name="last_name" class="form-control" required>
+                    <div class="row mb-3">
+                        <div class="col">
+                            <label class="form-label text-light">First Name</label>
+                            <input type="text" name="first_name" id="genFirstName" class="form-control" required>
+                        </div>
+                        <div class="col">
+                            <label class="form-label text-light">Last Name</label>
+                            <input type="text" name="last_name" id="genLastName" class="form-control" required>
+                        </div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label text-light">Plan</label>
@@ -306,6 +315,49 @@ function loadPlansIntoSelects() {
             changeSel.innerHTML += `<option value="${p.id}">${p.name}</option>`;
         });
     });
+}
+
+function loadCustomersIntoGenSelect() {
+    fetch('/admin/api/customers?limit=0').then(r => r.json()).then(data => {
+        const sel = document.getElementById('genCustomerSelect');
+        data.customers.forEach(c => {
+            sel.innerHTML += `<option value="${c.id}" data-email="${c.email}" data-first="${c.first_name}" data-last="${c.last_name}">${c.first_name} ${c.last_name} (${c.email})</option>`;
+        });
+    });
+}
+
+document.getElementById('genCustomerSelect').addEventListener('change', function() {
+    const opt = this.selectedOptions[0];
+    if (opt.value) {
+        document.getElementById('genEmail').value = opt.dataset.email || '';
+        document.getElementById('genFirstName').value = opt.dataset.first || '';
+        document.getElementById('genLastName').value = opt.dataset.last || '';
+    } else {
+        document.getElementById('genEmail').value = '';
+        document.getElementById('genFirstName').value = '';
+        document.getElementById('genLastName').value = '';
+    }
+});
+
+// Check URL params for pre-selected customer (from Customers page "Generate License" action)
+const urlParams = new URLSearchParams(window.location.search);
+if (urlParams.get('gen') === '1') {
+    const preUserId = urlParams.get('user_id');
+    if (preUserId) {
+        const checkAndSelect = setInterval(() => {
+            const sel = document.getElementById('genCustomerSelect');
+            const opt = sel.querySelector('option[value="' + preUserId + '"]');
+            if (opt) {
+                clearInterval(checkAndSelect);
+                sel.value = preUserId;
+                sel.dispatchEvent(new Event('change'));
+                new bootstrap.Modal(document.getElementById('genModal')).show();
+            }
+        }, 100);
+        setTimeout(() => clearInterval(checkAndSelect), 5000);
+    } else {
+        new bootstrap.Modal(document.getElementById('genModal')).show();
+    }
 }
 
 function loadLicenses() {
@@ -766,6 +818,7 @@ document.getElementById('debugToggle').addEventListener('change', function() {
 });
 
 loadPlansIntoSelects();
+loadCustomersIntoGenSelect();
 loadLicenses();
 </script>
 {% endblock %}

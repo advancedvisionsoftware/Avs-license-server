@@ -1263,3 +1263,379 @@ class TestCustomerManagement:
 
         r = api_client.get("/admin/api/customers?limit=2&offset=2")
         assert len(r.json()["customers"]) == 2
+
+
+# ── Customer Management: Enhanced Features ───────────────────
+
+
+class TestCustomerDashboard:
+    """Tests for customer dashboard stats endpoint."""
+
+    def test_dashboard_stats_empty(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/customers/dashboard")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total_customers"] == 0
+        assert data["active_customers"] == 0
+        assert data["suspended_customers"] == 0
+        assert data["new_this_month"] == 0
+
+    def test_dashboard_stats_with_data(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/customers/dashboard")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total_customers"] == 1
+        assert data["active_customers"] == 1
+        assert data["customers_with_active_licenses"] == 1
+
+    def test_dashboard_stats_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.get("/admin/api/customers/dashboard").status_code == 401
+
+
+class TestCustomerFilters:
+    """Tests for customer list filtering and sorting."""
+
+    def test_filter_by_status(self, db_session: Session, api_client: TestClient) -> None:
+        u1 = User(email="active@example.com", first_name="Active", last_name="User", status="active")
+        u2 = User(email="suspended@example.com", first_name="Suspended", last_name="User", status="suspended")
+        db_session.add_all([u1, u2])
+        db_session.commit()
+        _login(api_client)
+        r = api_client.get("/admin/api/customers?status=suspended")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total"] == 1
+        assert data["customers"][0]["email"] == "suspended@example.com"
+
+    def test_filter_by_country(self, db_session: Session, api_client: TestClient) -> None:
+        u1 = User(email="us@example.com", first_name="US", last_name="User", country="United States")
+        u2 = User(email="uk@example.com", first_name="UK", last_name="User", country="United Kingdom")
+        db_session.add_all([u1, u2])
+        db_session.commit()
+        _login(api_client)
+        r = api_client.get("/admin/api/customers?country=United+States")
+        assert r.status_code == 200
+        assert r.json()["total"] == 1
+        assert r.json()["customers"][0]["email"] == "us@example.com"
+
+    def test_filter_has_active_license(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        u2 = User(email="nolic@example.com", first_name="No", last_name="Lic")
+        db_session.add(u2)
+        db_session.commit()
+        _login(api_client)
+        r = api_client.get("/admin/api/customers?has_active_license=true")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total"] == 1
+        assert data["customers"][0]["email"] == "admin-test@example.com"
+
+    def test_filter_has_active_license_false(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        u2 = User(email="nolic@example.com", first_name="No", last_name="Lic")
+        db_session.add(u2)
+        db_session.commit()
+        _login(api_client)
+        r = api_client.get("/admin/api/customers?has_active_license=false")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total"] == 1
+        assert data["customers"][0]["email"] == "nolic@example.com"
+
+    def test_sort_by_name_asc(self, db_session: Session, api_client: TestClient) -> None:
+        db_session.add_all([
+            User(email="z@example.com", first_name="Zebra", last_name="Z"),
+            User(email="a@example.com", first_name="Apple", last_name="A"),
+        ])
+        db_session.commit()
+        _login(api_client)
+        r = api_client.get("/admin/api/customers?sort_by=name&sort_dir=asc")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["customers"][0]["first_name"] == "Apple"
+
+    def test_sort_by_name_desc(self, db_session: Session, api_client: TestClient) -> None:
+        db_session.add_all([
+            User(email="z@example.com", first_name="Zebra", last_name="Z"),
+            User(email="a@example.com", first_name="Apple", last_name="A"),
+        ])
+        db_session.commit()
+        _login(api_client)
+        r = api_client.get("/admin/api/customers?sort_by=name&sort_dir=desc")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["customers"][0]["first_name"] == "Zebra"
+
+    def test_search_by_company(self, db_session: Session, api_client: TestClient) -> None:
+        u1 = User(email="co1@example.com", first_name="Co", last_name="One", company="Acme Corp")
+        u2 = User(email="co2@example.com", first_name="Co", last_name="Two", company="Other Inc")
+        db_session.add_all([u1, u2])
+        db_session.commit()
+        _login(api_client)
+        r = api_client.get("/admin/api/customers?search=Acme")
+        assert r.status_code == 200
+        assert r.json()["total"] == 1
+        assert r.json()["customers"][0]["email"] == "co1@example.com"
+
+
+class TestCustomerCreateUpdateFull:
+    """Tests for create/update with all new fields."""
+
+    def test_create_customer_all_fields(self, db_session: Session, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.post("/admin/api/customers", data={
+            "email": "full@example.com",
+            "first_name": "Full",
+            "last_name": "Customer",
+            "company": "Acme Corp",
+            "phone": "+1234567890",
+            "country": "United States",
+            "address": "123 Main St",
+            "city": "New York",
+            "state": "NY",
+            "postal_code": "10001",
+            "notes": "VIP customer",
+        })
+        assert r.status_code == 201
+        data = r.json()
+        assert data["email"] == "full@example.com"
+        assert data["company"] == "Acme Corp"
+        assert data["phone"] == "+1234567890"
+        assert data["country"] == "United States"
+        assert data["address"] == "123 Main St"
+        assert data["city"] == "New York"
+        assert data["state"] == "NY"
+        assert data["postal_code"] == "10001"
+        assert data["status"] == "active"
+
+    def test_update_customer_all_fields(self, db_session: Session, api_client: TestClient) -> None:
+        user, _, _, _ = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.put(f"/admin/api/customers/{user.id}", data={
+            "company": "Updated Corp",
+            "phone": "+9999999999",
+            "country": "Canada",
+            "address": "456 Oak Ave",
+            "city": "Toronto",
+            "state": "ON",
+            "postal_code": "M5H2N2",
+        })
+        assert r.status_code == 200
+        data = r.json()
+        assert data["company"] == "Updated Corp"
+        assert data["phone"] == "+9999999999"
+        assert data["country"] == "Canada"
+        assert data["city"] == "Toronto"
+
+
+class TestCustomerStatus:
+    """Tests for customer status management."""
+
+    def test_suspend_customer(self, db_session: Session, api_client: TestClient) -> None:
+        user, _, _, _ = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.put(f"/admin/api/customers/{user.id}/status", data={"status": "suspended"})
+        assert r.status_code == 200
+        assert r.json()["status"] == "suspended"
+
+    def test_activate_customer(self, db_session: Session, api_client: TestClient) -> None:
+        user, _, _, _ = _seed_data(db_session)
+        user.status = "suspended"
+        db_session.commit()
+        _login(api_client)
+        r = api_client.put(f"/admin/api/customers/{user.id}/status", data={"status": "active"})
+        assert r.status_code == 200
+        assert r.json()["status"] == "active"
+
+    def test_status_invalid_value(self, db_session: Session, api_client: TestClient) -> None:
+        user, _, _, _ = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.put(f"/admin/api/customers/{user.id}/status", data={"status": "banned"})
+        assert r.status_code == 400
+
+    def test_status_not_found(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.put("/admin/api/customers/99999/status", data={"status": "active"})
+        assert r.status_code == 404
+
+    def test_status_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.put("/admin/api/customers/1/status", data={"status": "active"}).status_code == 401
+
+
+class TestCustomerLicensesDevices:
+    """Tests for customer licenses and devices endpoints."""
+
+    def test_get_customer_licenses(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get(f"/admin/api/customers/{user.id}/licenses")
+        assert r.status_code == 200
+        data = r.json()
+        assert len(data) == 1
+        assert data[0]["license_key"] == "AVS-ADMIN-0001"
+
+    def test_get_customer_licenses_not_found(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/customers/99999/licenses")
+        assert r.status_code == 404
+
+    def test_get_customer_devices(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get(f"/admin/api/customers/{user.id}/devices")
+        assert r.status_code == 200
+        data = r.json()
+        assert len(data) == 1
+        assert data[0]["device_fingerprint"] == "fp-admin-001"
+
+    def test_get_customer_devices_not_found(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/customers/99999/devices")
+        assert r.status_code == 404
+
+    def test_licenses_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.get("/admin/api/customers/1/licenses").status_code == 401
+
+    def test_devices_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.get("/admin/api/customers/1/devices").status_code == 401
+
+
+class TestCustomerExport:
+    """Tests for CSV export."""
+
+    def test_export_csv_empty(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/customers/export")
+        assert r.status_code == 200
+        assert "text/csv" in r.headers.get("content-type", "")
+        assert "attachment" in r.headers.get("content-disposition", "")
+
+    def test_export_csv_with_data(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/customers/export")
+        assert r.status_code == 200
+        lines = r.text.strip().split("\n")
+        assert len(lines) >= 2  # header + at least one row
+        assert "email" in lines[0].lower()
+        assert "admin-test@example.com" in r.text
+
+    def test_export_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.get("/admin/api/customers/export").status_code == 401
+
+
+class TestCustomerNotes:
+    """Tests for customer notes CRUD."""
+
+    def test_add_note(self, db_session: Session, api_client: TestClient) -> None:
+        user, _, _, _ = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.post(f"/admin/api/customers/{user.id}/notes", data={"content": "Test note"})
+        assert r.status_code == 201
+        data = r.json()
+        assert data["content"] == "Test note"
+        assert "id" in data
+
+    def test_add_note_customer_not_found(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.post("/admin/api/customers/99999/notes", data={"content": "Test"})
+        assert r.status_code == 404
+
+    def test_update_note(self, db_session: Session, api_client: TestClient) -> None:
+        from app.models.customer_note import CustomerNote
+        user, _, _, _ = _seed_data(db_session)
+        note = CustomerNote(customer_id=user.id, content="Original", author="admin")
+        db_session.add(note)
+        db_session.commit()
+        _login(api_client)
+        r = api_client.put(f"/admin/api/customers/notes/{note.id}", data={"content": "Updated"})
+        assert r.status_code == 200
+        assert r.json()["content"] == "Updated"
+
+    def test_update_note_not_found(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.put("/admin/api/customers/notes/99999", data={"content": "X"})
+        assert r.status_code == 404
+
+    def test_delete_note(self, db_session: Session, api_client: TestClient) -> None:
+        from app.models.customer_note import CustomerNote
+        user, _, _, _ = _seed_data(db_session)
+        note = CustomerNote(customer_id=user.id, content="To delete", author="admin")
+        db_session.add(note)
+        db_session.commit()
+        _login(api_client)
+        r = api_client.delete(f"/admin/api/customers/notes/{note.id}")
+        assert r.status_code == 200
+        assert r.json()["success"] is True
+
+    def test_delete_note_not_found(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.delete("/admin/api/customers/notes/99999")
+        assert r.status_code == 404
+
+    def test_notes_require_auth(self, api_client: TestClient) -> None:
+        assert api_client.post("/admin/api/customers/1/notes", data={"content": "X"}).status_code == 401
+        assert api_client.put("/admin/api/customers/notes/1", data={"content": "X"}).status_code == 401
+        assert api_client.delete("/admin/api/customers/notes/1").status_code == 401
+
+    def test_notes_in_profile(self, db_session: Session, api_client: TestClient) -> None:
+        from app.models.customer_note import CustomerNote
+        user, _, _, _ = _seed_data(db_session)
+        note = CustomerNote(customer_id=user.id, content="Profile note", author="admin")
+        db_session.add(note)
+        db_session.commit()
+        _login(api_client)
+        r = api_client.get(f"/admin/api/customers/{user.id}")
+        assert r.status_code == 200
+        data = r.json()
+        assert "notes_list" in data
+        assert len(data["notes_list"]) == 1
+        assert data["notes_list"][0]["content"] == "Profile note"
+
+
+class TestCustomerProfileEnhanced:
+    """Tests for enhanced profile fields."""
+
+    def test_profile_includes_new_fields(self, db_session: Session, api_client: TestClient) -> None:
+        user = User(
+            email="enhanced@example.com",
+            first_name="Enhanced",
+            last_name="Profile",
+            company="Test Corp",
+            phone="+1234567890",
+            country="United States",
+            address="123 Test St",
+            city="Test City",
+            state="TS",
+            postal_code="12345",
+        )
+        db_session.add(user)
+        db_session.commit()
+        _login(api_client)
+        r = api_client.get(f"/admin/api/customers/{user.id}")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["company"] == "Test Corp"
+        assert data["phone"] == "+1234567890"
+        assert data["country"] == "United States"
+        assert data["address"] == "123 Test St"
+        assert data["city"] == "Test City"
+        assert data["state"] == "TS"
+        assert data["postal_code"] == "12345"
+        assert data["status"] == "active"
+
+    def test_profile_includes_stats(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get(f"/admin/api/customers/{user.id}")
+        assert r.status_code == 200
+        data = r.json()
+        assert "total_licenses" in data
+        assert "active_licenses" in data
+        assert "expired_licenses" in data
+        assert "suspended_licenses" in data
+        assert "total_active_devices" in data
+        assert "lifetime_activations" in data

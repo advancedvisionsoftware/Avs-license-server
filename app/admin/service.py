@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.models.activation import Activation
 from app.models.audit_log import AuditLog
+from app.models.customer_note import CustomerNote
 from app.models.device import Device
 from app.models.license import License
 from app.models.license_plan import LicensePlan
@@ -894,35 +895,169 @@ def delete_plan(session: Session, plan_id: int) -> dict[str, Any]:
 # ── Customer Management ─────────────────────────────────────
 
 
+def _user_to_dict(user: User) -> dict[str, Any]:
+    """Serialize a User to a dict with all customer fields."""
+    return {
+        "id": user.id,
+        "email": user.email,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "company": user.company,
+        "phone": user.phone,
+        "country": user.country,
+        "address": user.address,
+        "city": user.city,
+        "state": user.state,
+        "postal_code": user.postal_code,
+        "notes": user.notes,
+        "status": user.status,
+        "created_at": _ensure_aware(user.created_at).isoformat() if user.created_at else None,
+        "updated_at": _ensure_aware(user.updated_at).isoformat() if user.updated_at else None,
+    }
+
+
+def get_customer_dashboard_stats(session: Session) -> dict[str, Any]:
+    """Return summary statistics for the customer dashboard."""
+    now = datetime.now(timezone.utc)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    total_customers = session.execute(
+        select(sa_func.count()).select_from(User)
+    ).scalar_one()
+
+    active_customers = session.execute(
+        select(sa_func.count()).select_from(User).where(User.status == "active")
+    ).scalar_one()
+
+    suspended_customers = session.execute(
+        select(sa_func.count()).select_from(User).where(User.status == "suspended")
+    ).scalar_one()
+
+    inactive_customers = session.execute(
+        select(sa_func.count()).select_from(User).where(User.status == "inactive")
+    ).scalar_one()
+
+    customers_with_active = session.execute(
+        select(sa_func.count(sa_func.distinct(License.user_id)))
+        .select_from(License).where(License.status == "active")
+    ).scalar_one()
+
+    customers_with_expired = session.execute(
+        select(sa_func.count(sa_func.distinct(License.user_id)))
+        .select_from(License).where(License.status == "expired")
+    ).scalar_one()
+
+    customers_with_suspended = session.execute(
+        select(sa_func.count(sa_func.distinct(License.user_id)))
+        .select_from(License).where(License.status == "revoked")
+    ).scalar_one()
+
+    new_this_month = session.execute(
+        select(sa_func.count()).select_from(User)
+        .where(User.created_at >= month_start)
+    ).scalar_one()
+
+    return {
+        "total_customers": total_customers,
+        "active_customers": active_customers,
+        "inactive_customers": inactive_customers,
+        "suspended_customers": suspended_customers,
+        "customers_with_active_licenses": customers_with_active,
+        "customers_with_expired_licenses": customers_with_expired,
+        "customers_with_suspended_licenses": customers_with_suspended,
+        "new_this_month": new_this_month,
+    }
+
+
 def list_customers(
     session: Session,
     *,
     search: str | None = None,
-    limit: int = 20,
+    status_filter: str | None = None,
+    country: str | None = None,
+    plan_id: int | None = None,
+    has_active_license: bool | None = None,
+    has_expired_license: bool | None = None,
+    sort_by: str = "created_at",
+    sort_dir: str = "desc",
+    limit: int = 25,
     offset: int = 0,
 ) -> dict[str, Any]:
-    """List all customers with optional search, pagination, and summary stats."""
+    """List customers with search, filters, sorting, and pagination."""
     base_q = select(User)
 
     if search:
         search_term = f"%{search}%"
+        lic_user_ids = select(License.user_id).where(
+            License.license_key.ilike(search_term)
+        )
+        dev_user_ids = (
+            select(License.user_id)
+            .join(Device, Device.license_id == License.id)
+            .where(Device.device_fingerprint.ilike(search_term))
+        )
         base_q = base_q.where(
             or_(
                 User.email.ilike(search_term),
                 User.first_name.ilike(search_term),
                 User.last_name.ilike(search_term),
+                User.company.ilike(search_term),
+                User.id.in_(lic_user_ids),
+                User.id.in_(dev_user_ids),
             )
         )
+
+    if status_filter:
+        base_q = base_q.where(User.status == status_filter)
+
+    if country:
+        base_q = base_q.where(User.country.ilike(f"%{country}%"))
+
+    if plan_id:
+        base_q = base_q.where(
+            User.id.in_(select(License.user_id).where(License.plan_id == plan_id))
+        )
+
+    if has_active_license is True:
+        base_q = base_q.where(
+            User.id.in_(select(License.user_id).where(License.status == "active"))
+        )
+    elif has_active_license is False:
+        base_q = base_q.where(
+            ~User.id.in_(select(License.user_id).where(License.status == "active"))
+        )
+
+    if has_expired_license is True:
+        base_q = base_q.where(
+            User.id.in_(select(License.user_id).where(License.status == "expired"))
+        )
+    elif has_expired_license is False:
+        base_q = base_q.where(
+            ~User.id.in_(select(License.user_id).where(License.status == "expired"))
+        )
+
+    sort_map = {
+        "name": (User.first_name, User.last_name),
+        "email": (User.email,),
+        "created_at": (User.created_at,),
+        "updated_at": (User.updated_at,),
+    }
+    sort_cols = sort_map.get(sort_by, (User.created_at,))
+    if sort_dir == "asc":
+        for col in reversed(sort_cols):
+            base_q = base_q.order_by(col.asc())
+    else:
+        for col in reversed(sort_cols):
+            base_q = base_q.order_by(col.desc())
 
     total = session.execute(
         select(sa_func.count()).select_from(base_q.subquery())
     ).scalar_one()
 
-    users = session.execute(
-        base_q.order_by(User.created_at.desc())
-        .offset(offset)
-        .limit(limit)
-    ).scalars().all()
+    if limit > 0:
+        users = session.execute(base_q.offset(offset).limit(limit)).scalars().all()
+    else:
+        users = session.execute(base_q.offset(offset)).scalars().all()
 
     customers = []
     for user in users:
@@ -931,6 +1066,8 @@ def list_customers(
         ).scalars().all()
 
         active_count = sum(1 for l in user_licenses if l.status == "active")
+        expired_count = sum(1 for l in user_licenses if l.status == "expired")
+        suspended_count = sum(1 for l in user_licenses if l.status == "revoked")
         total_count = len(user_licenses)
 
         device_count = session.execute(
@@ -940,17 +1077,21 @@ def list_customers(
             .where(License.user_id == user.id, Device.status == "active")
         ).scalar_one()
 
-        customers.append({
-            "id": user.id,
-            "email": user.email,
-            "first_name": user.first_name,
-            "last_name": user.last_name,
-            "notes": user.notes,
-            "created_at": _ensure_aware(user.created_at).isoformat() if user.created_at else None,
-            "license_count": total_count,
-            "active_licenses": active_count,
-            "active_devices": device_count,
-        })
+        last_audit = session.execute(
+            select(AuditLog.timestamp)
+            .where(AuditLog.performed_by == user.id)
+            .order_by(AuditLog.timestamp.desc()).limit(1)
+        ).first()
+        last_activity = last_audit[0] if last_audit else None
+
+        d = _user_to_dict(user)
+        d["license_count"] = total_count
+        d["active_licenses"] = active_count
+        d["expired_licenses"] = expired_count
+        d["suspended_licenses"] = suspended_count
+        d["active_devices"] = device_count
+        d["last_activity"] = _ensure_aware(last_activity).isoformat() if last_activity else None
+        customers.append(d)
 
     return {"customers": customers, "total": total, "limit": limit, "offset": offset}
 
@@ -961,6 +1102,13 @@ def create_customer(
     email: str,
     first_name: str,
     last_name: str,
+    company: str | None = None,
+    phone: str | None = None,
+    country: str | None = None,
+    address: str | None = None,
+    city: str | None = None,
+    state: str | None = None,
+    postal_code: str | None = None,
     notes: str | None = None,
 ) -> dict[str, Any]:
     """Create a new customer. Raises ValueError if email already exists."""
@@ -971,7 +1119,11 @@ def create_customer(
     if existing is not None:
         raise ValueError(f"Customer with email '{email}' already exists")
 
-    user = User(email=email, first_name=first_name, last_name=last_name, notes=notes)
+    user = User(
+        email=email, first_name=first_name, last_name=last_name,
+        company=company, phone=phone, country=country, address=address,
+        city=city, state=state, postal_code=postal_code, notes=notes,
+    )
     session.add(user)
     session.flush()
 
@@ -983,14 +1135,7 @@ def create_customer(
     )
     session.commit()
 
-    return {
-        "id": user.id,
-        "email": user.email,
-        "first_name": user.first_name,
-        "last_name": user.last_name,
-        "notes": user.notes,
-        "created_at": _ensure_aware(user.created_at).isoformat() if user.created_at else None,
-    }
+    return _user_to_dict(user)
 
 
 def update_customer(
@@ -1000,6 +1145,13 @@ def update_customer(
     email: str | None = None,
     first_name: str | None = None,
     last_name: str | None = None,
+    company: str | None = None,
+    phone: str | None = None,
+    country: str | None = None,
+    address: str | None = None,
+    city: str | None = None,
+    state: str | None = None,
+    postal_code: str | None = None,
     notes: str | None = None,
 ) -> dict[str, Any]:
     """Update an existing customer. Raises ValueError if not found or email taken."""
@@ -1019,6 +1171,20 @@ def update_customer(
         user.first_name = first_name
     if last_name is not None:
         user.last_name = last_name
+    if company is not None:
+        user.company = company
+    if phone is not None:
+        user.phone = phone
+    if country is not None:
+        user.country = country
+    if address is not None:
+        user.address = address
+    if city is not None:
+        user.city = city
+    if state is not None:
+        user.state = state
+    if postal_code is not None:
+        user.postal_code = postal_code
     if notes is not None:
         user.notes = notes
 
@@ -1031,18 +1197,36 @@ def update_customer(
     session.commit()
     session.refresh(user)
 
-    return {
-        "id": user.id,
-        "email": user.email,
-        "first_name": user.first_name,
-        "last_name": user.last_name,
-        "notes": user.notes,
-        "created_at": _ensure_aware(user.created_at).isoformat() if user.created_at else None,
-    }
+    return _user_to_dict(user)
+
+
+def update_customer_status(session: Session, user_id: int, status: str) -> dict[str, Any]:
+    """Update customer status (active, inactive, suspended). Raises ValueError if invalid."""
+    valid_statuses = {"active", "inactive", "suspended"}
+    if status not in valid_statuses:
+        raise ValueError(f"Invalid status '{status}'. Must be one of: {', '.join(valid_statuses)}")
+
+    user = session.get(User, user_id)
+    if user is None:
+        raise ValueError("Customer not found")
+
+    old_status = user.status
+    user.status = status
+
+    _create_admin_audit_log(
+        session,
+        action=f"admin.customer.status_{status}",
+        description=f"Admin changed customer {user.email} status from {old_status} to {status}",
+        metadata={"user_id": user_id, "old_status": old_status, "new_status": status},
+    )
+    session.commit()
+    session.refresh(user)
+
+    return _user_to_dict(user)
 
 
 def delete_customer(session: Session, user_id: int) -> dict[str, Any]:
-    """Delete a customer. Raises ValueError if not found or has active licenses."""
+    """Delete a customer. Raises ValueError if not found or has active licenses/devices."""
     user = session.get(User, user_id)
     if user is None:
         raise ValueError("Customer not found")
@@ -1053,10 +1237,22 @@ def delete_customer(session: Session, user_id: int) -> dict[str, Any]:
         .where(License.user_id == user_id, License.status == "active")
     ).scalar_one()
 
-    if active_licenses > 0:
+    active_devices = session.execute(
+        select(sa_func.count())
+        .select_from(Device)
+        .join(License, Device.license_id == License.id)
+        .where(License.user_id == user_id, Device.status == "active")
+    ).scalar_one()
+
+    if active_licenses > 0 or active_devices > 0:
+        parts = []
+        if active_licenses > 0:
+            parts.append(f"{active_licenses} active license(s)")
+        if active_devices > 0:
+            parts.append(f"{active_devices} active device(s)")
         raise ValueError(
-            f"Cannot delete customer — {active_licenses} active license(s) found. "
-            "Revoke or deactivate all licenses first."
+            f"Cannot delete customer — {' and '.join(parts)} found. "
+            "Deactivate or transfer licenses before deleting."
         )
 
     total_licenses = session.execute(
@@ -1073,7 +1269,7 @@ def delete_customer(session: Session, user_id: int) -> dict[str, Any]:
 
 
 def get_customer_profile(session: Session, user_id: int) -> dict[str, Any] | None:
-    """Get full customer profile: info, licenses with devices, and recent audit logs."""
+    """Get full customer profile: info, stats, licenses, devices, notes, activity timeline."""
     user = session.get(User, user_id)
     if user is None:
         return None
@@ -1112,6 +1308,8 @@ def get_customer_profile(session: Session, user_id: int) -> dict[str, Any] | Non
                     "id": str(d.id),
                     "device_fingerprint": d.device_fingerprint,
                     "device_name": d.device_name,
+                    "windows_version": d.windows_version,
+                    "app_version": d.app_version,
                     "status": d.status,
                     "activated_at": _ensure_aware(d.activated_at).isoformat() if d.activated_at else None,
                     "last_seen": _ensure_aware(d.last_seen).isoformat() if d.last_seen else None,
@@ -1120,11 +1318,39 @@ def get_customer_profile(session: Session, user_id: int) -> dict[str, Any] | Non
             ],
         })
 
+    # Customer notes
+    notes = session.execute(
+        select(CustomerNote)
+        .where(CustomerNote.customer_id == user.id)
+        .order_by(CustomerNote.created_at.desc())
+    ).scalars().all()
+
+    notes_data = [
+        {
+            "id": n.id,
+            "author": n.author,
+            "content": n.content,
+            "created_at": _ensure_aware(n.created_at).isoformat() if n.created_at else None,
+            "updated_at": _ensure_aware(n.updated_at).isoformat() if n.updated_at else None,
+        }
+        for n in notes
+    ]
+
+    # Activity timeline
+    license_ids = [l.id for l in user_licenses]
+    audit_q = select(AuditLog)
+    if license_ids:
+        audit_q = audit_q.where(
+            or_(
+                AuditLog.performed_by == user.id,
+                AuditLog.license_id.in_(license_ids),
+            )
+        )
+    else:
+        audit_q = audit_q.where(AuditLog.performed_by == user.id)
+
     recent_audit = session.execute(
-        select(AuditLog)
-        .where(AuditLog.performed_by == user.id)
-        .order_by(AuditLog.timestamp.desc())
-        .limit(20)
+        audit_q.order_by(AuditLog.timestamp.desc()).limit(30)
     ).scalars().all()
 
     audit_data = [
@@ -1133,21 +1359,208 @@ def get_customer_profile(session: Session, user_id: int) -> dict[str, Any] | Non
             "timestamp": _ensure_aware(log.timestamp).isoformat() if log.timestamp else None,
             "action": log.action,
             "description": log.description or "",
+            "license_id": str(log.license_id) if log.license_id else None,
+            "device_id": str(log.device_id) if log.device_id else None,
         }
         for log in recent_audit
     ]
 
+    # Last validation
+    last_val = session.execute(
+        select(AuditLog.timestamp)
+        .where(AuditLog.action == "license.validate.success")
+        .order_by(AuditLog.timestamp.desc()).limit(1)
+    ).first()
+    last_validation = last_val[0] if last_val else None
+
+    # Lifetime activations
+    lifetime_activations = session.execute(
+        select(sa_func.count())
+        .select_from(Activation)
+        .join(License, Activation.license_id == License.id)
+        .where(License.user_id == user.id)
+    ).scalar_one()
+
+    d = _user_to_dict(user)
+    d["total_licenses"] = len(user_licenses)
+    d["active_licenses"] = sum(1 for l in user_licenses if l.status == "active")
+    d["expired_licenses"] = sum(1 for l in user_licenses if l.status == "expired")
+    d["suspended_licenses"] = sum(1 for l in user_licenses if l.status == "revoked")
+    d["total_active_devices"] = total_active_devices
+    d["lifetime_activations"] = lifetime_activations
+    d["last_validation"] = _ensure_aware(last_validation).isoformat() if last_validation else None
+    d["licenses"] = licenses_data
+    d["notes_list"] = notes_data
+    d["activity_timeline"] = audit_data
+    return d
+
+
+def get_customer_licenses(session: Session, user_id: int) -> list[dict[str, Any]] | None:
+    """Get all licenses for a customer."""
+    user = session.get(User, user_id)
+    if user is None:
+        return None
+
+    user_licenses = session.execute(
+        select(License).where(License.user_id == user_id)
+    ).scalars().all()
+
+    result = []
+    for lic in user_licenses:
+        active_devs = session.execute(
+            select(sa_func.count())
+            .select_from(Device)
+            .where(Device.license_id == lic.id, Device.status == "active")
+        ).scalar_one()
+
+        result.append({
+            "id": str(lic.id),
+            "license_key": lic.license_key,
+            "status": lic.status,
+            "plan_name": lic.plan.name,
+            "edition": lic.plan.edition or lic.plan.name,
+            "expiry": _ensure_aware(lic.expiry_date).isoformat() if lic.expiry_date else None,
+            "activation_date": _ensure_aware(lic.activation_date).isoformat() if lic.activation_date else None,
+            "max_devices": lic.plan.max_devices,
+            "active_devices": active_devs,
+        })
+
+    return result
+
+
+def get_customer_devices(session: Session, user_id: int) -> list[dict[str, Any]] | None:
+    """Get all devices for a customer across all their licenses."""
+    user = session.get(User, user_id)
+    if user is None:
+        return None
+
+    devices = session.execute(
+        select(Device)
+        .join(License, Device.license_id == License.id)
+        .where(License.user_id == user_id)
+        .order_by(Device.last_seen.desc())
+    ).scalars().all()
+
+    return [
+        {
+            "id": str(d.id),
+            "device_fingerprint": d.device_fingerprint,
+            "device_name": d.device_name,
+            "windows_version": d.windows_version,
+            "app_version": d.app_version,
+            "status": d.status,
+            "activated_at": _ensure_aware(d.activated_at).isoformat() if d.activated_at else None,
+            "last_seen": _ensure_aware(d.last_seen).isoformat() if d.last_seen else None,
+            "license_key": d.license.license_key if d.license else None,
+        }
+        for d in devices
+    ]
+
+
+def export_customers_csv(session: Session) -> str:
+    """Export all customers with license/device summary as CSV."""
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "ID", "Name", "Email", "Company", "Country", "Status",
+        "Total Licenses", "Active Licenses", "Expired Licenses",
+        "Active Devices", "Created At",
+    ])
+
+    users = session.execute(
+        select(User).order_by(User.created_at.desc())
+    ).scalars().all()
+
+    for user in users:
+        user_licenses = session.execute(
+            select(License).where(License.user_id == user.id)
+        ).scalars().all()
+
+        active_count = sum(1 for l in user_licenses if l.status == "active")
+        expired_count = sum(1 for l in user_licenses if l.status == "expired")
+        device_count = session.execute(
+            select(sa_func.count())
+            .select_from(Device)
+            .join(License, Device.license_id == License.id)
+            .where(License.user_id == user.id, Device.status == "active")
+        ).scalar_one()
+
+        writer.writerow([
+            user.id,
+            f"{user.first_name} {user.last_name}",
+            user.email,
+            user.company or "",
+            user.country or "",
+            user.status,
+            len(user_licenses),
+            active_count,
+            expired_count,
+            device_count,
+            _ensure_aware(user.created_at).isoformat() if user.created_at else "",
+        ])
+
+    return output.getvalue()
+
+
+# ── Customer Notes CRUD ─────────────────────────────────────
+
+
+def add_customer_note(
+    session: Session, user_id: int, content: str, author: str = "admin"
+) -> dict[str, Any] | None:
+    """Add a note to a customer. Returns None if customer not found."""
+    user = session.get(User, user_id)
+    if user is None:
+        return None
+
+    note = CustomerNote(customer_id=user_id, author=author, content=content)
+    session.add(note)
+    session.flush()
+
+    _create_admin_audit_log(
+        session,
+        action="admin.customer.note_add",
+        description=f"Admin added note to customer {user.email}",
+        metadata={"user_id": user_id, "note_id": note.id},
+    )
+    session.commit()
+
     return {
-        "id": user.id,
-        "email": user.email,
-        "first_name": user.first_name,
-        "last_name": user.last_name,
-        "notes": user.notes,
-        "created_at": _ensure_aware(user.created_at).isoformat() if user.created_at else None,
-        "updated_at": _ensure_aware(user.updated_at).isoformat() if user.updated_at else None,
-        "total_licenses": len(user_licenses),
-        "active_licenses": sum(1 for l in user_licenses if l.status == "active"),
-        "total_active_devices": total_active_devices,
-        "licenses": licenses_data,
-        "audit_history": audit_data,
+        "id": note.id,
+        "author": note.author,
+        "content": note.content,
+        "created_at": _ensure_aware(note.created_at).isoformat() if note.created_at else None,
+        "updated_at": _ensure_aware(note.updated_at).isoformat() if note.updated_at else None,
     }
+
+
+def update_customer_note(
+    session: Session, note_id: int, content: str
+) -> dict[str, Any] | None:
+    """Update a customer note. Returns None if note not found."""
+    note = session.get(CustomerNote, note_id)
+    if note is None:
+        return None
+
+    note.content = content
+    session.commit()
+    session.refresh(note)
+
+    return {
+        "id": note.id,
+        "author": note.author,
+        "content": note.content,
+        "created_at": _ensure_aware(note.created_at).isoformat() if note.created_at else None,
+        "updated_at": _ensure_aware(note.updated_at).isoformat() if note.updated_at else None,
+    }
+
+
+def delete_customer_note(session: Session, note_id: int) -> bool:
+    """Delete a customer note. Returns False if note not found."""
+    note = session.get(CustomerNote, note_id)
+    if note is None:
+        return False
+
+    session.delete(note)
+    session.commit()
+    return True

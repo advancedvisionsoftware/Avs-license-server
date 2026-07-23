@@ -3,72 +3,55 @@
 {% block content %}
 <h3 class="text-light mb-4"><i class="bi bi-people"></i> Customers</h3>
 
+<div class="row mb-4">
+    <div class="col-md-2"><div class="card p-3 text-center stat-card"><div class="stat-number text-primary" id="statTotal">—</div><div class="text-secondary small">Total Customers</div></div></div>
+    <div class="col-md-2"><div class="card p-3 text-center stat-card"><div class="stat-number text-success" id="statActive">—</div><div class="text-secondary small">Active</div></div></div>
+    <div class="col-md-2"><div class="card p-3 text-center stat-card"><div class="stat-number text-info" id="statWithActive">—</div><div class="text-secondary small">With Active Licenses</div></div></div>
+    <div class="col-md-2"><div class="card p-3 text-center stat-card"><div class="stat-number text-danger" id="statWithExpired">—</div><div class="text-secondary small">With Expired Licenses</div></div></div>
+    <div class="col-md-2"><div class="card p-3 text-center stat-card"><div class="stat-number text-warning" id="statSuspended">—</div><div class="text-secondary small">Suspended</div></div></div>
+    <div class="col-md-2"><div class="card p-3 text-center stat-card"><div class="stat-number text-light" id="statNewMonth">—</div><div class="text-secondary small">New This Month</div></div></div>
+</div>
+
 <div class="card p-3 mb-3">
-    <div class="input-group">
-        <input type="text" id="searchInput" class="form-control" placeholder="Search by email or name...">
-        <button class="btn btn-primary" onclick="loadCustomers()"><i class="bi bi-search"></i> Search</button>
-        <button class="btn btn-outline-secondary" onclick="clearSearch()">Clear</button>
+    <div class="row g-2 align-items-end">
+        <div class="col-md-4"><label class="form-label text-secondary small mb-1">Search</label><input type="text" id="searchInput" class="form-control" placeholder="Name, email, company, license key, device fingerprint..."></div>
+        <div class="col-md-2"><label class="form-label text-secondary small mb-1">Status</label><select id="filterStatus" class="form-select"><option value="">All</option><option value="active">Active</option><option value="inactive">Inactive</option><option value="suspended">Suspended</option></select></div>
+        <div class="col-md-2"><label class="form-label text-secondary small mb-1">Country</label><input type="text" id="filterCountry" class="form-control" placeholder="Any"></div>
+        <div class="col-md-2"><label class="form-label text-secondary small mb-1">Plan</label><select id="filterPlan" class="form-select"><option value="">All</option></select></div>
+        <div class="col-md-2"><label class="form-label text-secondary small mb-1">Has Active License</label><select id="filterHasActive" class="form-select"><option value="">Any</option><option value="true">Yes</option><option value="false">No</option></select></div>
+    </div>
+    <div class="row g-2 mt-1">
+        <div class="col-md-2"><label class="form-label text-secondary small mb-1">Has Expired License</label><select id="filterHasExpired" class="form-select"><option value="">Any</option><option value="true">Yes</option><option value="false">No</option></select></div>
+        <div class="col-md-2"><label class="form-label text-secondary small mb-1">Sort By</label><select id="sortBy" class="form-select"><option value="created_at">Created Date</option><option value="name">Customer Name</option><option value="email">Email</option><option value="updated_at">Last Updated</option></select></div>
+        <div class="col-md-2"><label class="form-label text-secondary small mb-1">Direction</label><select id="sortDir" class="form-select"><option value="desc">Descending</option><option value="asc">Ascending</option></select></div>
+        <div class="col-md-2"><label class="form-label text-secondary small mb-1">Per Page</label><select id="pageLimit" class="form-select"><option value="25">25</option><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="0">All</option></select></div>
+        <div class="col-md-4 d-flex align-items-end gap-2"><button class="btn btn-primary" onclick="resetFilters()"><i class="bi bi-arrow-clockwise"></i> Reset</button><button class="btn btn-outline-success" onclick="exportCSV()"><i class="bi bi-download"></i> Export CSV</button></div>
     </div>
 </div>
 
-<div class="mb-3 text-end">
-    <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#customerModal" onclick="openCreate()"><i class="bi bi-plus-circle"></i> Create Customer</button>
-</div>
+<div class="mb-3 text-end"><button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#customerModal" onclick="openCreate()"><i class="bi bi-plus-circle"></i> New Customer</button></div>
 
 <div class="card p-3">
     <table class="table table-sm">
-        <thead>
-            <tr>
-                <th>ID</th>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Licenses</th>
-                <th>Active</th>
-                <th>Devices</th>
-                <th>Joined</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
+        <thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Country</th><th>Licenses</th><th>Devices</th><th>Status</th><th>Created</th><th>Last Activity</th><th>Actions</th></tr></thead>
         <tbody id="customersTable"></tbody>
     </table>
     <div id="pagination" class="d-flex justify-content-between align-items-center mt-2"></div>
 </div>
 
-<!-- Create / Edit Customer Modal -->
 <div class="modal fade" id="customerModal" tabindex="-1">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-lg">
         <div class="modal-content" style="background:#16213e;">
-            <div class="modal-header border-secondary">
-                <h5 class="modal-title text-light" id="customerModalTitle"><i class="bi bi-plus-circle"></i> Create Customer</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <form id="customerForm">
-                    <input type="hidden" id="customerId" value="">
-                    <div class="mb-3">
-                        <label class="form-label text-light">Email</label>
-                        <input type="email" id="customerEmail" class="form-control" required>
-                    </div>
-                    <div class="row mb-3">
-                        <div class="col">
-                            <label class="form-label text-light">First Name</label>
-                            <input type="text" id="customerFirstName" class="form-control" required>
-                        </div>
-                        <div class="col">
-                            <label class="form-label text-light">Last Name</label>
-                            <input type="text" id="customerLastName" class="form-control" required>
-                        </div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label text-light">Notes (optional)</label>
-                        <textarea id="customerNotes" class="form-control" rows="3" placeholder="Internal notes about this customer..."></textarea>
-                    </div>
-                </form>
-            </div>
-            <div class="modal-footer border-secondary">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                <button type="button" class="btn btn-success" onclick="submitCustomer()"><i class="bi bi-check-circle"></i> Save</button>
-            </div>
+            <div class="modal-header border-secondary"><h5 class="modal-title text-light" id="customerModalTitle"><i class="bi bi-plus-circle"></i> New Customer</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body"><form id="customerForm"><input type="hidden" id="customerId" value="">
+                <div class="row mb-3"><div class="col"><label class="form-label text-light">First Name <span class="text-danger">*</span></label><input type="text" id="customerFirstName" class="form-control" required></div><div class="col"><label class="form-label text-light">Last Name <span class="text-danger">*</span></label><input type="text" id="customerLastName" class="form-control" required></div></div>
+                <div class="row mb-3"><div class="col"><label class="form-label text-light">Email <span class="text-danger">*</span></label><input type="email" id="customerEmail" class="form-control" required></div><div class="col"><label class="form-label text-light">Company</label><input type="text" id="customerCompany" class="form-control"></div></div>
+                <div class="row mb-3"><div class="col"><label class="form-label text-light">Phone</label><input type="text" id="customerPhone" class="form-control"></div><div class="col"><label class="form-label text-light">Country</label><input type="text" id="customerCountry" class="form-control"></div></div>
+                <div class="mb-3"><label class="form-label text-light">Address</label><input type="text" id="customerAddress" class="form-control"></div>
+                <div class="row mb-3"><div class="col"><label class="form-label text-light">City</label><input type="text" id="customerCity" class="form-control"></div><div class="col"><label class="form-label text-light">State</label><input type="text" id="customerState" class="form-control"></div><div class="col"><label class="form-label text-light">Postal Code</label><input type="text" id="customerPostalCode" class="form-control"></div></div>
+                <div class="mb-3"><label class="form-label text-light">Notes</label><textarea id="customerNotes" class="form-control" rows="3" placeholder="Internal notes about this customer..."></textarea></div>
+            </form></div>
+            <div class="modal-footer border-secondary"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-success" onclick="submitCustomer()"><i class="bi bi-check-circle"></i> Save</button></div>
         </div>
     </div>
 </div>
@@ -79,86 +62,118 @@
 {% block scripts %}
 <script>
 function showToast(msg, type) {
-    const bg = type === 'success' ? 'text-bg-success' : type === 'danger' ? 'text-bg-danger' : 'text-bg-primary';
-    const html = `<div class="toast ${bg} border-0 show" role="alert"><div class="d-flex"><div class="toast-body">${msg}</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div></div>`;
-    const container = document.getElementById('toastContainer');
+    var bg = type === 'success' ? 'text-bg-success' : type === 'danger' ? 'text-bg-danger' : 'text-bg-primary';
+    var html = '<div class="toast ' + bg + ' border-0 show" role="alert"><div class="d-flex"><div class="toast-body">' + msg + '</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div></div>';
+    var container = document.getElementById('toastContainer');
     container.innerHTML += html;
-    setTimeout(() => { container.innerHTML = ''; }, 4000);
+    setTimeout(function() { container.innerHTML = ''; }, 4000);
 }
 
-let currentOffset = 0;
-const pageLimit = 20;
+var currentOffset = 0;
+
+function getParams() {
+    var params = new URLSearchParams();
+    var search = document.getElementById('searchInput').value.trim();
+    var status = document.getElementById('filterStatus').value;
+    var country = document.getElementById('filterCountry').value.trim();
+    var planId = document.getElementById('filterPlan').value;
+    var hasActive = document.getElementById('filterHasActive').value;
+    var hasExpired = document.getElementById('filterHasExpired').value;
+    var sortBy = document.getElementById('sortBy').value;
+    var sortDir = document.getElementById('sortDir').value;
+    var limit = document.getElementById('pageLimit').value;
+    if (search) params.set('search', search);
+    if (status) params.set('status', status);
+    if (country) params.set('country', country);
+    if (planId) params.set('plan_id', planId);
+    if (hasActive) params.set('has_active_license', hasActive);
+    if (hasExpired) params.set('has_expired_license', hasExpired);
+    params.set('sort_by', sortBy);
+    params.set('sort_dir', sortDir);
+    params.set('limit', limit);
+    params.set('offset', currentOffset);
+    return params;
+}
+
+function loadDashboard() {
+    fetch('/admin/api/customers/dashboard').then(function(r) { return r.json(); }).then(function(d) {
+        document.getElementById('statTotal').textContent = d.total_customers;
+        document.getElementById('statActive').textContent = d.active_customers;
+        document.getElementById('statWithActive').textContent = d.customers_with_active_licenses;
+        document.getElementById('statWithExpired').textContent = d.customers_with_expired_licenses;
+        document.getElementById('statSuspended').textContent = d.suspended_customers;
+        document.getElementById('statNewMonth').textContent = d.new_this_month;
+    });
+}
 
 function loadCustomers() {
-    const search = document.getElementById('searchInput').value.trim();
-    const params = new URLSearchParams();
-    if (search) params.set('search', search);
-    params.set('limit', pageLimit);
-    params.set('offset', currentOffset);
-
-    fetch('/admin/api/customers?' + params.toString()).then(r => r.json()).then(data => {
-        const tbody = document.getElementById('customersTable');
+    var params = getParams();
+    fetch('/admin/api/customers?' + params.toString()).then(function(r) { return r.json(); }).then(function(data) {
+        var tbody = document.getElementById('customersTable');
         tbody.innerHTML = '';
         if (data.customers.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="8" class="text-secondary">No customers found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="10" class="text-secondary text-center py-3">No customers found</td></tr>';
         }
-        data.customers.forEach(c => {
-            const joined = c.created_at ? new Date(c.created_at).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : '—';
-            tbody.innerHTML += `<tr>
-                <td>${c.id}</td>
-                <td>${c.first_name} ${c.last_name}</td>
-                <td>${c.email}</td>
-                <td>${c.license_count}</td>
-                <td>${c.active_licenses}</td>
-                <td>${c.active_devices}</td>
-                <td>${joined}</td>
-                <td>
-                    <a href="/admin/customers/${c.id}" class="btn btn-sm btn-outline-primary me-1" title="View Profile"><i class="bi bi-person"></i></a>
-                    <button class="btn btn-sm btn-outline-warning me-1" title="Edit" onclick='openEdit(${JSON.stringify(c)})'><i class="bi bi-pencil"></i></button>
-                    <button class="btn btn-sm btn-outline-danger" title="Delete" onclick="deleteCustomer(${c.id}, '${c.email}')"><i class="bi bi-trash"></i></button>
-                </td>
-            </tr>`;
+        data.customers.forEach(function(c) {
+            var statusBadge = c.status === 'active' ? '<span class="badge badge-active-customer">Active</span>' : c.status === 'suspended' ? '<span class="badge badge-suspended-customer">Suspended</span>' : '<span class="badge badge-inactive-customer">Inactive</span>';
+            var joined = c.created_at ? new Date(c.created_at).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : '\u2014';
+            var lastAct = c.last_activity ? new Date(c.last_activity).toLocaleDateString('en-GB', {day:'2-digit',month:'short'}) : '\u2014';
+            var escaped = JSON.stringify(c).replace(/'/g, "&#39;");
+            tbody.innerHTML += '<tr><td>' + c.first_name + ' ' + c.last_name + '</td><td>' + c.email + '</td><td>' + (c.company || '\u2014') + '</td><td>' + (c.country || '\u2014') + '</td><td>' + (c.license_count || 0) + '</td><td>' + (c.active_devices || 0) + '</td><td>' + statusBadge + '</td><td>' + joined + '</td><td>' + lastAct + '</td><td><div class="btn-group btn-group-sm"><a href="/admin/customers/' + c.id + '" class="btn btn-outline-primary" title="View"><i class="bi bi-eye"></i></a><button class="btn btn-outline-warning" title="Edit" onclick="openEdit(' + escaped + ')"><i class="bi bi-pencil"></i></button><a href="/admin/licenses?gen=1&user_id=' + c.id + '" class="btn btn-outline-success" title="Generate License"><i class="bi bi-plus-circle"></i></a><button class="btn btn-outline-danger" title="Delete" onclick="deleteCustomer(' + c.id + ', \'' + c.email + '\')"><i class="bi bi-trash"></i></button></div></td></tr>';
         });
-
-        // Pagination
-        const pagDiv = document.getElementById('pagination');
-        const total = data.total;
-        const showing = data.customers.length;
-        const from = currentOffset + 1;
-        const to = currentOffset + showing;
-        pagDiv.innerHTML = `
-            <span class="text-secondary small">Showing ${from}-${to} of ${total}</span>
-            <div class="btn-group btn-group-sm">
-                <button class="btn btn-outline-secondary" ${currentOffset === 0 ? 'disabled' : ''} onclick="prevPage()"><i class="bi bi-chevron-left"></i> Prev</button>
-                <button class="btn btn-outline-secondary" ${to >= total ? 'disabled' : ''} onclick="nextPage(${total})">Next <i class="bi bi-chevron-right"></i></button>
-            </div>`;
+        var pagDiv = document.getElementById('pagination');
+        var total = data.total;
+        var limit = data.limit;
+        if (limit === 0) {
+            pagDiv.innerHTML = '<span class="text-secondary small">Showing all ' + total + ' customer(s)</span>';
+        } else {
+            var showing = data.customers.length;
+            var from = currentOffset + 1;
+            var to = currentOffset + showing;
+            pagDiv.innerHTML = '<span class="text-secondary small">Showing ' + from + '-' + to + ' of ' + total + '</span><div class="btn-group btn-group-sm"><button class="btn btn-outline-secondary" ' + (currentOffset === 0 ? 'disabled' : '') + ' onclick="prevPage()"><i class="bi bi-chevron-left"></i> Prev</button><button class="btn btn-outline-secondary" ' + (to >= total ? 'disabled' : '') + ' onclick="nextPage(' + total + ', ' + limit + ')">Next <i class="bi bi-chevron-right"></i></button></div>';
+        }
     });
 }
 
 function prevPage() {
-    currentOffset = Math.max(0, currentOffset - pageLimit);
+    var limit = parseInt(document.getElementById('pageLimit').value) || 25;
+    currentOffset = Math.max(0, currentOffset - limit);
     loadCustomers();
 }
 
-function nextPage(total) {
-    if (currentOffset + pageLimit < total) {
-        currentOffset += pageLimit;
-        loadCustomers();
-    }
+function nextPage(total, limit) {
+    if (currentOffset + limit < total) { currentOffset += limit; loadCustomers(); }
 }
 
-function clearSearch() {
+function resetFilters() {
     document.getElementById('searchInput').value = '';
+    document.getElementById('filterStatus').value = '';
+    document.getElementById('filterCountry').value = '';
+    document.getElementById('filterPlan').value = '';
+    document.getElementById('filterHasActive').value = '';
+    document.getElementById('filterHasExpired').value = '';
+    document.getElementById('sortBy').value = 'created_at';
+    document.getElementById('sortDir').value = 'desc';
+    document.getElementById('pageLimit').value = '25';
     currentOffset = 0;
     loadCustomers();
 }
 
+function exportCSV() { window.location.href = '/admin/api/customers/export'; }
+
 function openCreate() {
-    document.getElementById('customerModalTitle').innerHTML = '<i class="bi bi-plus-circle"></i> Create Customer';
+    document.getElementById('customerModalTitle').innerHTML = '<i class="bi bi-plus-circle"></i> New Customer';
     document.getElementById('customerId').value = '';
     document.getElementById('customerEmail').value = '';
     document.getElementById('customerFirstName').value = '';
     document.getElementById('customerLastName').value = '';
+    document.getElementById('customerCompany').value = '';
+    document.getElementById('customerPhone').value = '';
+    document.getElementById('customerCountry').value = '';
+    document.getElementById('customerAddress').value = '';
+    document.getElementById('customerCity').value = '';
+    document.getElementById('customerState').value = '';
+    document.getElementById('customerPostalCode').value = '';
     document.getElementById('customerNotes').value = '';
 }
 
@@ -168,48 +183,67 @@ function openEdit(customer) {
     document.getElementById('customerEmail').value = customer.email;
     document.getElementById('customerFirstName').value = customer.first_name;
     document.getElementById('customerLastName').value = customer.last_name;
+    document.getElementById('customerCompany').value = customer.company || '';
+    document.getElementById('customerPhone').value = customer.phone || '';
+    document.getElementById('customerCountry').value = customer.country || '';
+    document.getElementById('customerAddress').value = customer.address || '';
+    document.getElementById('customerCity').value = customer.city || '';
+    document.getElementById('customerState').value = customer.state || '';
+    document.getElementById('customerPostalCode').value = customer.postal_code || '';
     document.getElementById('customerNotes').value = customer.notes || '';
     new bootstrap.Modal(document.getElementById('customerModal')).show();
 }
 
 function submitCustomer() {
-    const id = document.getElementById('customerId').value;
-    const fd = new FormData();
+    var id = document.getElementById('customerId').value;
+    var fd = new FormData();
     fd.append('email', document.getElementById('customerEmail').value);
     fd.append('first_name', document.getElementById('customerFirstName').value);
     fd.append('last_name', document.getElementById('customerLastName').value);
+    fd.append('company', document.getElementById('customerCompany').value);
+    fd.append('phone', document.getElementById('customerPhone').value);
+    fd.append('country', document.getElementById('customerCountry').value);
+    fd.append('address', document.getElementById('customerAddress').value);
+    fd.append('city', document.getElementById('customerCity').value);
+    fd.append('state', document.getElementById('customerState').value);
+    fd.append('postal_code', document.getElementById('customerPostalCode').value);
     fd.append('notes', document.getElementById('customerNotes').value);
-
-    const url = id ? `/admin/api/customers/${id}` : '/admin/api/customers';
-    const method = id ? 'PUT' : 'POST';
-
-    fetch(url, { method, body: fd }).then(r => {
+    var url = id ? '/admin/api/customers/' + id : '/admin/api/customers';
+    var method = id ? 'PUT' : 'POST';
+    fetch(url, { method: method, body: fd }).then(function(r) {
         if (r.ok || r.status === 201) return r.json();
-        return r.json().then(d => { throw new Error(d.detail || 'Failed'); });
-    }).then(() => {
+        return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() {
         showToast(id ? 'Customer updated' : 'Customer created', 'success');
         bootstrap.Modal.getInstance(document.getElementById('customerModal')).hide();
         loadCustomers();
-    }).catch(err => {
-        showToast(err.message, 'danger');
-    });
+        loadDashboard();
+    }).catch(function(err) { showToast(err.message, 'danger'); });
 }
 
 function deleteCustomer(id, email) {
-    if (!confirm(`Delete customer "${email}"?\n\nThis will also delete all their licenses and devices.\nThis cannot be undone.`)) return;
-    fetch(`/admin/api/customers/${id}`, { method: 'DELETE' }).then(r => {
+    if (!confirm('Delete customer "' + email + '"?\n\nThis will also delete all their licenses and devices.\nThis cannot be undone.')) return;
+    fetch('/admin/api/customers/' + id, { method: 'DELETE' }).then(function(r) {
         if (r.ok) return r.json();
-        return r.json().then(d => { throw new Error(d.detail || 'Failed'); });
-    }).then(() => {
+        return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() {
         showToast('Customer deleted', 'success');
         loadCustomers();
-    }).catch(err => {
-        showToast(err.message, 'danger');
-    });
+        loadDashboard();
+    }).catch(function(err) { showToast(err.message, 'danger'); });
 }
 
-document.getElementById('searchInput').addEventListener('keydown', e => { if (e.key === 'Enter') { currentOffset = 0; loadCustomers(); } });
+fetch('/admin/api/plans').then(function(r) { return r.json(); }).then(function(plans) {
+    var sel = document.getElementById('filterPlan');
+    plans.forEach(function(p) { sel.innerHTML += '<option value="' + p.id + '">' + p.name + '</option>'; });
+});
 
+document.getElementById('searchInput').addEventListener('keydown', function(e) { if (e.key === 'Enter') { currentOffset = 0; loadCustomers(); } });
+['filterStatus','filterCountry','filterPlan','filterHasActive','filterHasExpired','sortBy','sortDir','pageLimit'].forEach(function(id) {
+    document.getElementById(id).addEventListener('change', function() { currentOffset = 0; loadCustomers(); });
+});
+
+loadDashboard();
 loadCustomers();
 </script>
 {% endblock %}
