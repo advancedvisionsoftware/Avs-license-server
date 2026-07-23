@@ -17,3 +17,6 @@ class HealthStatus(BaseModel):
     """Response model for the health endpoint."""
 
     status: str
+    database_connected: bool = False
+    migration_version: str | None = None
+    version: str = "1.0.0"

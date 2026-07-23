@@ -21,4 +21,9 @@ def test_root() -> None:
 def test_health() -> None:
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "healthy"}
+    body = response.json()
+    assert body["status"] in ("healthy", "degraded")
+    assert "database_connected" in body
+    assert "migration_version" in body
+    assert "version" in body
+    assert body["version"] == "1.0.0"
