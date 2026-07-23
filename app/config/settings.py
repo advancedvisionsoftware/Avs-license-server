@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     DB_NAME: str = "avs_license"
     DATABASE_URL: str | None = None
 
+    # ── Admin Portal ─────────────────────────────────────────
+    ADMIN_USERNAME: str = "admin"
+    ADMIN_PASSWORD: str = "admin123"
+    ADMIN_SECRET_KEY: str = "avs-admin-secret-change-in-production"
+
     # ── Logging ──────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"
 

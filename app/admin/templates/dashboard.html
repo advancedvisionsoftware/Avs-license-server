@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — AVS Admin{% endblock %}
+{% block content %}
+<h3 class="text-light mb-4"><i class="bi bi-speedometer2"></i> Dashboard</h3>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number text-info">—</div>
+            <div class="text-secondary">Total Users</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number text-primary">—</div>
+            <div class="text-secondary">Total Licenses</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number text-success">—</div>
+            <div class="text-secondary">Active Licenses</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number text-warning">—</div>
+            <div class="text-secondary">Devices Activated</div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number text-danger">—</div>
+            <div class="text-secondary">Expired Licenses</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number" style="color:#8b0000">—</div>
+            <div class="text-secondary">Revoked Licenses</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number text-secondary">—</div>
+            <div class="text-secondary">Inactive Licenses</div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6 class="text-light mb-3"><i class="bi bi-clock-history"></i> Recent Activations</h6>
+            <table class="table table-sm">
+                <thead><tr><th>License Key</th><th>Device</th><th>Status</th><th>Date</th></tr></thead>
+                <tbody id="recentActivations"></tbody>
+            </table>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6 class="text-light mb-3"><i class="bi bi-list-check"></i> Recent Audit Events</h6>
+            <table class="table table-sm">
+                <thead><tr><th>Action</th><th>Description</th><th>Time</th></tr></thead>
+                <tbody id="recentAudit"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+fetch('/admin/api/dashboard').then(r => r.json()).then(data => {
+    document.querySelectorAll('.stat-number')[0].textContent = data.total_users;
+    document.querySelectorAll('.stat-number')[1].textContent = data.total_licenses;
+    document.querySelectorAll('.stat-number')[2].textContent = data.active_licenses;
+    document.querySelectorAll('.stat-number')[3].textContent = data.devices_activated;
+    document.querySelectorAll('.stat-number')[4].textContent = data.expired_licenses;
+    document.querySelectorAll('.stat-number')[5].textContent = data.revoked_licenses;
+    document.querySelectorAll('.stat-number')[6].textContent = data.inactive_licenses;
+
+    const ra = document.getElementById('recentActivations');
+    if (data.recent_activations.length === 0) ra.innerHTML = '<tr><td colspan="4" class="text-secondary">No activations</td></tr>';
+    data.recent_activations.forEach(a => {
+        ra.innerHTML += `<tr><td>${a.license_key}</td><td>${a.device_fingerprint}</td><td>${a.status}</td><td>${a.activated_at || '—'}</td></tr>`;
+    });
+
+    const au = document.getElementById('recentAudit');
+    if (data.recent_audit_events.length === 0) au.innerHTML = '<tr><td colspan="3" class="text-secondary">No events</td></tr>';
+    data.recent_audit_events.forEach(e => {
+        au.innerHTML += `<tr><td>${e.action}</td><td>${e.description}</td><td>${e.timestamp || '—'}</td></tr>`;
+    });
+});
+</script>
+{% endblock %}

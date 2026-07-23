@@ -33,6 +33,7 @@ from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 
 import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -57,16 +58,42 @@ def _run_migrations() -> None:
         TEST_DB_PATH.unlink()
 
 
+@pytest.fixture(autouse=True)
+def _cleanup_tables():
+    """Clean all table data after every test (autouse)."""
+    yield
+    with engine.connect() as conn:
+        for table in reversed(Base.metadata.sorted_tables):
+            conn.execute(table.delete())
+        conn.commit()
+
+
 @pytest.fixture()
 def db_session():
-    """Provide a clean database session for each test."""
+    """Provide a database session for tests that need direct ORM access."""
     session = SessionLocal()
     try:
         yield session
     finally:
         session.close()
-        # Clean all data after each test
-        with engine.connect() as conn:
-            for table in reversed(Base.metadata.sorted_tables):
-                conn.execute(table.delete())
-            conn.commit()
+
+
+@pytest.fixture()
+def api_client(db_session: SessionLocal):
+    """Provide a TestClient with get_db overridden to use the test session.
+
+    This ensures that data seeded via ``db_session`` is visible to the API
+    and that both the test and the API share the same transaction.
+    """
+    from app.database.dependencies import get_db
+    from app.main import app
+
+    def _override_get_db():
+        try:
+            yield db_session
+        finally:
+            pass
+
+    app.dependency_overrides[get_db] = _override_get_db
+    yield TestClient(app)
+    app.dependency_overrides.clear()

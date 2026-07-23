@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}License Detail — AVS Admin{% endblock %}
+{% block content %}
+<h3 class="text-light mb-4"><i class="bi bi-key"></i> License Detail</h3>
+
+<div id="licenseInfo" class="mb-4"></div>
+
+<div class="card p-3 mb-4">
+    <h6 class="text-light mb-3"><i class="bi bi-gear"></i> License Actions</h6>
+    <div class="row g-2">
+        <div class="col-md-2">
+            <button class="btn btn-success w-100" onclick="updateStatus('active')"><i class="bi bi-check-circle"></i> Activate</button>
+        </div>
+        <div class="col-md-2">
+            <button class="btn btn-secondary w-100" onclick="updateStatus('inactive')"><i class="bi bi-pause-circle"></i> Deactivate</button>
+        </div>
+        <div class="col-md-2">
+            <button class="btn btn-danger w-100" onclick="updateStatus('revoked')"><i class="bi bi-x-circle"></i> Revoke</button>
+        </div>
+        <div class="col-md-2">
+            <button class="btn btn-warning w-100" onclick="updateStatus('expired')"><i class="bi bi-exclamation-circle"></i> Mark Expired</button>
+        </div>
+        <div class="col-md-2">
+            <button class="btn btn-outline-danger w-100" onclick="resetDevices()"><i class="bi bi-arrow-counterclockwise"></i> Reset Devices</button>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6 class="text-light mb-3"><i class="bi bi-calendar-plus"></i> Extend Expiry</h6>
+            <form id="extendForm" class="d-flex gap-2">
+                <input type="datetime-local" name="expiry_date" class="form-control" required>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-save"></i> Extend</button>
+            </form>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6 class="text-light mb-3"><i class="bi bi-arrow-repeat"></i> Change Plan</h6>
+            <form id="planForm" class="d-flex gap-2">
+                <select name="plan_id" id="planChangeSelect" class="form-select" required></select>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-save"></i> Change</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="card p-3">
+    <h6 class="text-light mb-3"><i class="bi bi-hdd"></i> Devices</h6>
+    <table class="table table-sm">
+        <thead><tr><th>Name</th><th>Fingerprint</th><th>Windows</th><th>App Version</th><th>Status</th><th>Activated</th><th>Last Seen</th><th></th></tr></thead>
+        <tbody id="devicesTable"></tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const licenseId = '{{ license_id }}';
+
+function loadLicense() {
+    fetch('/admin/api/licenses/' + licenseId).then(r => r.json()).then(data => {
+        const info = document.getElementById('licenseInfo');
+        const badge = `badge-${data.status}`;
+        info.innerHTML = `
+        <div class="card p-3">
+            <div class="row">
+                <div class="col-md-6">
+                    <p class="text-light mb-1"><strong>License Key:</strong> ${data.license_key}</p>
+                    <p class="text-light mb-1"><strong>Status:</strong> <span class="badge ${badge}">${data.status}</span></p>
+                    <p class="text-light mb-1"><strong>Plan:</strong> ${data.plan_name}</p>
+                    <p class="text-light mb-1"><strong>Expiry:</strong> ${data.expiry || 'Lifetime'}</p>
+                    <p class="text-light mb-1"><strong>Grace Expiry:</strong> ${data.grace_expiry || 'N/A'}</p>
+                </div>
+                <div class="col-md-6">
+                    <p class="text-light mb-1"><strong>Customer:</strong> ${data.user.first_name} ${data.user.last_name} (${data.user.email})</p>
+                    <p class="text-light mb-1"><strong>Max Devices:</strong> ${data.max_devices}</p>
+                    <p class="text-light mb-1"><strong>Active Devices:</strong> ${data.active_devices}</p>
+                    <p class="text-light mb-1"><strong>Activation Date:</strong> ${data.activation_date || 'Not activated'}</p>
+                </div>
+            </div>
+        </div>`;
+
+        const dt = document.getElementById('devicesTable');
+        if (data.devices.length === 0) dt.innerHTML = '<tr><td colspan="8" class="text-secondary">No devices</td></tr>';
+        data.devices.forEach(d => {
+            const badge = `badge-${d.status}`;
+            const btn = d.status === 'active'
+                ? `<button class="btn btn-sm btn-outline-danger" data-device-id="${d.id}">Deactivate</button>`
+                : '';
+            dt.innerHTML += `<tr><td>${d.device_name || '—'}</td><td>${d.device_fingerprint}</td><td>${d.windows_version || '—'}</td><td>${d.app_version || '—'}</td><td><span class="badge ${badge}">${d.status}</span></td><td>${d.activated_at || '—'}</td><td>${d.last_seen || '—'}</td><td>${btn}</td></tr>`;
+        });
+        dt.querySelectorAll('button[data-device-id]').forEach(btn => {
+            btn.addEventListener('click', () => deactivateDevice(btn.dataset.deviceId));
+        });
+    });
+}
+
+function loadPlans() {
+    fetch('/admin/api/plans').then(r => r.json()).then(plans => {
+        const sel = document.getElementById('planChangeSelect');
+        plans.forEach(p => sel.innerHTML += `<option value="${p.id}">${p.name}</option>`);
+    });
+}
+
+function updateStatus(status) {
+    const fd = new FormData(); fd.append('status', status);
+    fetch('/admin/api/licenses/' + licenseId + '/status', { method: 'PUT', body: fd }).then(() => loadLicense());
+}
+
+function resetDevices() {
+    if (!confirm('Deactivate all devices for this license?')) return;
+    fetch('/admin/api/licenses/' + licenseId + '/reset-devices', { method: 'POST' }).then(() => loadLicense());
+}
+
+function deactivateDevice(deviceId) {
+    fetch('/admin/api/devices/' + deviceId, { method: 'DELETE' }).then(() => loadLicense());
+}
+
+document.getElementById('extendForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    fetch('/admin/api/licenses/' + licenseId + '/expiry', { method: 'PUT', body: fd }).then(() => { loadLicense(); e.target.reset(); });
+});
+
+document.getElementById('planForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    fetch('/admin/api/licenses/' + licenseId + '/plan', { method: 'PUT', body: fd }).then(() => loadLicense());
+});
+
+loadLicense();
+loadPlans();
+</script>
+{% endblock %}

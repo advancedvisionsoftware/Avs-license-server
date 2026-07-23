@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from fastapi import FastAPI
+from starlette.middleware.sessions import SessionMiddleware
 
 from app import __version__
+from app.admin.routes import router as admin_router
+from app.api.license_routes import router as license_router
 from app.api.routes import router
 from app.config.logging import setup_logging
 from app.config.settings import get_settings
@@ -24,7 +27,11 @@ def create_app() -> FastAPI:
         openapi_url="/openapi.json",
     )
 
+    app.add_middleware(SessionMiddleware, secret_key=settings.ADMIN_SECRET_KEY)
+
     app.include_router(router)
+    app.include_router(license_router)
+    app.include_router(admin_router)
 
     return app
 

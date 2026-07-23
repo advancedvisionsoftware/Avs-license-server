@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Audit Viewer — AVS Admin{% endblock %}
+{% block content %}
+<h3 class="text-light mb-4"><i class="bi bi-list-check"></i> Audit Viewer</h3>
+
+<div class="card p-3 mb-4">
+    <div class="row g-2">
+        <div class="col-md-2"><input type="date" id="filterDateFrom" class="form-control"></div>
+        <div class="col-md-2"><input type="date" id="filterDateTo" class="form-control"></div>
+        <div class="col-md-2"><input type="text" id="filterAction" class="form-control" placeholder="Action"></div>
+        <div class="col-md-2"><input type="text" id="filterCustomer" class="form-control" placeholder="Customer email"></div>
+        <div class="col-md-2"><input type="text" id="filterLicenseKey" class="form-control" placeholder="License key"></div>
+        <div class="col-md-1"><button class="btn btn-primary w-100" onclick="searchAudit()"><i class="bi bi-search"></i></button></div>
+        <div class="col-md-1"><button class="btn btn-success w-100" onclick="exportCSV()"><i class="bi bi-download"></i></button></div>
+    </div>
+</div>
+
+<div class="card p-3">
+    <table class="table table-sm">
+        <thead><tr><th>ID</th><th>Timestamp</th><th>Action</th><th>Description</th><th>Entity ID</th><th>Performed By</th></tr></thead>
+        <tbody id="auditTable"></tbody>
+    </table>
+    <p class="text-secondary" id="auditCount"></p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function searchAudit() {
+    const params = new URLSearchParams();
+    const df = document.getElementById('filterDateFrom').value;
+    const dt = document.getElementById('filterDateTo').value;
+    const action = document.getElementById('filterAction').value;
+    const customer = document.getElementById('filterCustomer').value;
+    const licKey = document.getElementById('filterLicenseKey').value;
+    if (df) params.set('date_from', df);
+    if (dt) params.set('date_to', dt);
+    if (action) params.set('action', action);
+    if (customer) params.set('customer', customer);
+    if (licKey) params.set('license_key', licKey);
+
+    fetch('/admin/api/audit?' + params.toString()).then(r => r.json()).then(data => {
+        const t = document.getElementById('auditTable');
+        t.innerHTML = '';
+        if (data.events.length === 0) t.innerHTML = '<tr><td colspan="6" class="text-secondary">No events found</td></tr>';
+        data.events.forEach(e => {
+            t.innerHTML += `<tr><td>${e.id}</td><td>${e.timestamp || '—'}</td><td>${e.action}</td><td>${e.description}</td><td>${e.entity_id || '—'}</td><td>${e.performed_by || '—'}</td></tr>`;
+        });
+        document.getElementById('auditCount').textContent = `${data.total} total events`;
+    });
+}
+
+function exportCSV() {
+    const params = new URLSearchParams();
+    const df = document.getElementById('filterDateFrom').value;
+    const dt = document.getElementById('filterDateTo').value;
+    const action = document.getElementById('filterAction').value;
+    const customer = document.getElementById('filterCustomer').value;
+    const licKey = document.getElementById('filterLicenseKey').value;
+    if (df) params.set('date_from', df);
+    if (dt) params.set('date_to', dt);
+    if (action) params.set('action', action);
+    if (customer) params.set('customer', customer);
+    if (licKey) params.set('license_key', licKey);
+    window.location.href = '/admin/api/audit/export?' + params.toString();
+}
+
+searchAudit();
+</script>
+{% endblock %}

@@ -1,0 +1,287 @@
+"""Admin Portal routes — API endpoints and HTML pages."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
+
+from app.admin import service as admin_service
+from app.admin.auth import is_authenticated, verify_credentials
+from app.database.dependencies import get_db
+
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+router = APIRouter(prefix="/admin", tags=["Admin Portal"])
+
+# ── Auth pages ──────────────────────────────────────────────
+
+
+@router.get("/login", response_class=HTMLResponse)
+async def admin_login_page(request: Request) -> HTMLResponse:
+    if is_authenticated(request):
+        return RedirectResponse(url="/admin/", status_code=302)
+    return templates.TemplateResponse(request=request, name="login.html", context={"error": None})
+
+
+@router.post("/login")
+async def admin_login_submit(
+    request: Request,
+    username: str = Form(...),
+    password: str = Form(...),
+):
+    if verify_credentials(username, password):
+        request.session["admin_authed"] = True
+        return RedirectResponse(url="/admin/", status_code=302)
+    return templates.TemplateResponse(
+        request=request,
+        name="login.html",
+        context={"error": "Invalid credentials"},
+        status_code=401,
+    )
+
+
+@router.post("/logout")
+async def admin_logout(request: Request) -> RedirectResponse:
+    request.session.clear()
+    return RedirectResponse(url="/admin/login", status_code=302)
+
+
+# ── HTML pages ──────────────────────────────────────────────
+
+
+@router.get("/", response_class=HTMLResponse)
+async def admin_dashboard_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="dashboard.html")
+
+
+@router.get("/search", response_class=HTMLResponse)
+async def admin_search_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="search.html")
+
+
+@router.get("/licenses/{license_id}", response_class=HTMLResponse)
+async def admin_license_detail_page(request: Request, license_id: str):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="license_detail.html", context={"license_id": license_id})
+
+
+@router.get("/audit", response_class=HTMLResponse)
+async def admin_audit_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="audit.html")
+
+
+# ── API: Dashboard ──────────────────────────────────────────
+
+
+@router.get("/api/dashboard")
+async def api_dashboard(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    stats = admin_service.get_dashboard_stats(db)
+    return JSONResponse(stats)
+
+
+# ── API: Customer Search ────────────────────────────────────
+
+
+@router.get("/api/search")
+async def api_search(
+    request: Request,
+    q: str = "",
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    if not q.strip():
+        return JSONResponse([])
+    results = admin_service.search_customers(db, q.strip())
+    return JSONResponse(results)
+
+
+# ── API: License Management ─────────────────────────────────
+
+
+@router.get("/api/licenses/{license_id}")
+async def api_get_license(
+    request: Request,
+    license_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    detail = admin_service.get_license_detail(db, license_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="License not found")
+    return JSONResponse(detail)
+
+
+@router.put("/api/licenses/{license_id}/status")
+async def api_update_status(
+    request: Request,
+    license_id: str,
+    status: str = Form(...),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.update_license_status(db, license_id, status)
+    return JSONResponse(result)
+
+
+@router.put("/api/licenses/{license_id}/expiry")
+async def api_extend_expiry(
+    request: Request,
+    license_id: str,
+    expiry_date: str = Form(...),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    dt = datetime.fromisoformat(expiry_date)
+    result = admin_service.extend_license_expiry(db, license_id, dt)
+    return JSONResponse(result)
+
+
+@router.put("/api/licenses/{license_id}/plan")
+async def api_change_plan(
+    request: Request,
+    license_id: str,
+    plan_id: int = Form(...),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.change_license_plan(db, license_id, plan_id)
+    return JSONResponse(result)
+
+
+@router.post("/api/licenses/{license_id}/reset-devices")
+async def api_reset_devices(
+    request: Request,
+    license_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.reset_device_count(db, license_id)
+    return JSONResponse(result)
+
+
+@router.post("/api/licenses")
+async def api_generate_license(
+    request: Request,
+    email: str = Form(...),
+    first_name: str = Form(...),
+    last_name: str = Form(...),
+    plan_id: int = Form(...),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.generate_license(db, email, first_name, last_name, plan_id)
+    return JSONResponse(result, status_code=201)
+
+
+# ── API: Device Management ──────────────────────────────────
+
+
+@router.delete("/api/devices/{device_id}")
+async def api_deactivate_device(
+    request: Request,
+    device_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.deactivate_device(db, device_id)
+    return JSONResponse(result)
+
+
+# ── API: Audit Viewer ───────────────────────────────────────
+
+
+@router.get("/api/audit")
+async def api_audit_search(
+    request: Request,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    action: str | None = None,
+    customer: str | None = None,
+    license_key: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    df = datetime.fromisoformat(date_from) if date_from else None
+    dt = datetime.fromisoformat(date_to) if date_to else None
+    result = admin_service.search_audit_logs(
+        db,
+        date_from=df,
+        date_to=dt,
+        action=action,
+        customer=customer,
+        license_key=license_key,
+        limit=limit,
+        offset=offset,
+    )
+    return JSONResponse(result)
+
+
+@router.get("/api/audit/export")
+async def api_audit_export(
+    request: Request,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    action: str | None = None,
+    customer: str | None = None,
+    license_key: str | None = None,
+    db: Session = Depends(get_db),
+) -> Response:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    df = datetime.fromisoformat(date_from) if date_from else None
+    dt = datetime.fromisoformat(date_to) if date_to else None
+    csv_data = admin_service.export_audit_csv(
+        db,
+        date_from=df,
+        date_to=dt,
+        action=action,
+        customer=customer,
+        license_key=license_key,
+    )
+    return Response(
+        content=csv_data,
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=audit_logs.csv"},
+    )
+
+
+# ── API: Plans ──────────────────────────────────────────────
+
+
+@router.get("/api/plans")
+async def api_list_plans(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    plans = admin_service.list_plans(db)
+    return JSONResponse(plans)
