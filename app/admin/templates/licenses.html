@@ -148,6 +148,120 @@
     </div>
 </div>
 
+<!-- Test License Modal -->
+<div class="modal fade" id="testModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content" style="background:#16213e;">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title text-light"><i class="bi bi-beaker"></i> License Tester</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <!-- License Info (read-only) -->
+                <div class="card mb-3" style="background:#0f1929;">
+                    <div class="card-body">
+                        <h6 class="text-secondary mb-3"><i class="bi bi-info-circle"></i> License</h6>
+                        <div class="row">
+                            <div class="col-md-6 mb-2">
+                                <label class="form-label text-secondary small mb-0">License Key</label>
+                                <div class="text-light fw-bold" id="testLicenseKey">—</div>
+                            </div>
+                            <div class="col-md-6 mb-2">
+                                <label class="form-label text-secondary small mb-0">Email</label>
+                                <div class="text-light" id="testEmail">—</div>
+                            </div>
+                            <div class="col-md-6 mb-2">
+                                <label class="form-label text-secondary small mb-0">Edition</label>
+                                <div class="text-light" id="testEdition">—</div>
+                            </div>
+                            <div class="col-md-6 mb-2">
+                                <label class="form-label text-secondary small mb-0">Plan</label>
+                                <div class="text-light" id="testPlan">—</div>
+                            </div>
+                            <div class="col-md-6 mb-2">
+                                <label class="form-label text-secondary small mb-0">Status</label>
+                                <div id="testStatus">—</div>
+                            </div>
+                            <div class="col-md-6 mb-2">
+                                <label class="form-label text-secondary small mb-0">Max Devices</label>
+                                <div class="text-light" id="testMaxDevices">—</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Device Info (editable) -->
+                <div class="card mb-3" style="background:#0f1929;">
+                    <div class="card-body">
+                        <h6 class="text-secondary mb-3"><i class="bi bi-pc-display"></i> Device Information</h6>
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <label class="form-label text-light small">Device Name</label>
+                                <input type="text" id="testDeviceName" class="form-control" value="My Windows PC">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-light small">Device Fingerprint</label>
+                                <div class="input-group">
+                                    <input type="text" id="testDeviceFingerprint" class="form-control" value="TEST-PC-001">
+                                    <button class="btn btn-outline-secondary" type="button" onclick="generateRandomFingerprint()" title="Generate Random"><i class="bi bi-shuffle"></i></button>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-light small">Windows Version</label>
+                                <input type="text" id="testWindowsVersion" class="form-control" value="Windows 11">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-light small">App Version</label>
+                                <input type="text" id="testAppVersion" class="form-control" value="1.0.0">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="d-flex gap-2 mb-3">
+                    <button class="btn btn-success" onclick="testActivate()"><i class="bi bi-toggle-on"></i> Activate</button>
+                    <button class="btn btn-primary" onclick="testValidate()"><i class="bi bi-check2-circle"></i> Validate</button>
+                    <button class="btn btn-info" onclick="testRefresh()"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+                    <button class="btn btn-warning" onclick="testDeactivate()"><i class="bi bi-toggle-off"></i> Deactivate</button>
+                </div>
+
+                <!-- Result Panel -->
+                <div id="testResult" class="mb-3"></div>
+
+                <!-- Device History -->
+                <div class="card mb-3" style="background:#0f1929;">
+                    <div class="card-body">
+                        <h6 class="text-secondary mb-2"><i class="bi bi-hdd-stack"></i> Activated Devices</h6>
+                        <table class="table table-sm mb-0">
+                            <thead>
+                                <tr><th>Device</th><th>Fingerprint</th><th>Last Seen</th><th>Status</th><th>Actions</th></tr>
+                            </thead>
+                            <tbody id="testDeviceTable"><tr><td colspan="5" class="text-secondary">No devices</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Audit History -->
+                <div class="card" style="background:#0f1929;">
+                    <div class="card-body">
+                        <h6 class="text-secondary mb-2"><i class="bi bi-clock-history"></i> Recent Actions (Last 20)</h6>
+                        <table class="table table-sm mb-0">
+                            <thead>
+                                <tr><th>Timestamp</th><th>Action</th><th>Description</th></tr>
+                            </thead>
+                            <tbody id="testAuditTable"><tr><td colspan="3" class="text-secondary">No actions</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div id="toastContainer" style="position:fixed;top:20px;right:20px;z-index:9999;"></div>
 {% endblock %}
 
@@ -199,6 +313,8 @@ function loadLicenses() {
         data.licenses.forEach(l => {
             const badge = `badge-${l.status}`;
             let actions = `<a href="/admin/licenses/${l.id}" class="btn btn-sm btn-outline-primary" title="View"><i class="bi bi-eye"></i></a> `;
+            actions += `<button class="btn btn-sm btn-outline-secondary ms-1" title="Copy License Key" data-action="copy" data-key="${l.license_key}"><i class="bi bi-clipboard"></i></button> `;
+            actions += `<button class="btn btn-sm btn-outline-success ms-1" title="Test License" data-action="test" data-id="${l.id}"><i class="bi bi-beaker"></i></button> `;
             if (l.status !== 'revoked') {
                 actions += `<button class="btn btn-sm btn-outline-danger ms-1" title="Revoke" data-action="revoke" data-id="${l.id}"><i class="bi bi-x-circle"></i></button> `;
             } else {
@@ -221,7 +337,7 @@ function loadLicenses() {
 
         // Bind action buttons
         tbody.querySelectorAll('button[data-action]').forEach(btn => {
-            btn.addEventListener('click', () => handleAction(btn.dataset.action, btn.dataset.id));
+            btn.addEventListener('click', () => handleAction(btn.dataset.action, btn.dataset.id, btn.dataset.key));
         });
 
         document.getElementById('licCount').textContent = `${data.total} total licenses`;
@@ -246,8 +362,12 @@ function goPage(p) {
     loadLicenses();
 }
 
-function handleAction(action, id) {
-    if (action === 'revoke') {
+function handleAction(action, id, key) {
+    if (action === 'copy') {
+        navigator.clipboard.writeText(key).then(() => showToast('License key copied', 'primary'));
+    } else if (action === 'test') {
+        openTestModal(id);
+    } else if (action === 'revoke') {
         if (!confirm('Revoke this license?')) return;
         const fd = new FormData(); fd.append('status', 'revoked');
         fetch(`/admin/api/licenses/${id}/status`, { method: 'PUT', body: fd }).then(() => { showToast('License revoked', 'danger'); loadLicenses(); });
@@ -309,6 +429,244 @@ function submitGenerate() {
 }
 
 document.getElementById('licSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { currentPage = 0; loadLicenses(); } });
+
+// ── Test License Modal ──────────────────────────────────────
+let testLicenseData = null;
+
+function openTestModal(licenseId) {
+    fetch(`/admin/api/licenses/${licenseId}`).then(r => r.json()).then(data => {
+        testLicenseData = data;
+        document.getElementById('testLicenseKey').textContent = data.license_key;
+        document.getElementById('testEmail').textContent = data.user.email;
+        document.getElementById('testEdition').textContent = data.plan_name;
+        document.getElementById('testPlan').textContent = data.plan_name;
+        const statusBadge = `<span class="badge badge-${data.status}">${data.status}</span>`;
+        document.getElementById('testStatus').innerHTML = statusBadge;
+        document.getElementById('testMaxDevices').textContent = data.max_devices;
+
+        // Reset device info to defaults
+        document.getElementById('testDeviceName').value = 'My Windows PC';
+        document.getElementById('testDeviceFingerprint').value = 'TEST-PC-001';
+        document.getElementById('testWindowsVersion').value = 'Windows 11';
+        document.getElementById('testAppVersion').value = '1.0.0';
+
+        // Clear result
+        document.getElementById('testResult').innerHTML = '';
+
+        // Load devices and audit
+        loadTestDevices(data);
+        loadTestAudit(data.license_key);
+
+        new bootstrap.Modal(document.getElementById('testModal')).show();
+    });
+}
+
+function generateRandomFingerprint() {
+    const hex = Math.floor(Math.random() * 0xFFFFFFFF).toString(16).toUpperCase().padStart(8, '0');
+    document.getElementById('testDeviceFingerprint').value = `PC-${hex}`;
+}
+
+function getDeviceInfo() {
+    return {
+        device_name: document.getElementById('testDeviceName').value,
+        device_fingerprint: document.getElementById('testDeviceFingerprint').value,
+        windows_version: document.getElementById('testWindowsVersion').value,
+        app_version: document.getElementById('testAppVersion').value,
+    };
+}
+
+function testActivate() {
+    if (!testLicenseData) return;
+    const dev = getDeviceInfo();
+    const body = {
+        email: testLicenseData.user.email,
+        license_key: testLicenseData.license_key,
+        device_fingerprint: dev.device_fingerprint,
+        device_name: dev.device_name,
+        app_version: dev.app_version,
+        windows_version: dev.windows_version,
+    };
+    fetch('/api/licenses/activate', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+    }).then(r => r.json().then(d => ({status: r.status, data: d})))
+      .then(({status, data}) => {
+        if (status === 200) {
+            displayTestResult('success', 'Activation Successful', [
+                {label: 'License Status', value: data.license_status},
+                {label: 'Edition', value: data.edition},
+                {label: 'Expiry', value: data.expiry ? new Date(data.expiry).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : 'Lifetime'},
+                {label: 'Remaining Devices', value: data.remaining_devices},
+                {label: 'Device Registered', value: dev.device_fingerprint},
+            ]);
+            refreshTestModalData();
+        } else {
+            displayTestResult('danger', getFriendlyError(data.detail || 'Activation failed', data), []);
+        }
+    }).catch(() => displayTestResult('danger', 'Network error', []));
+}
+
+function testValidate() {
+    if (!testLicenseData) return;
+    const dev = getDeviceInfo();
+    const body = {
+        license_key: testLicenseData.license_key,
+        device_fingerprint: dev.device_fingerprint,
+    };
+    fetch('/api/licenses/validate', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+    }).then(r => r.json().then(d => ({status: r.status, data: d})))
+      .then(({status, data}) => {
+        if (status === 200 && data.valid) {
+            displayTestResult('success', 'Validation Successful', [
+                {label: 'License Status', value: data.status},
+                {label: 'Edition', value: data.edition},
+                {label: 'Expiry', value: data.expiry ? new Date(data.expiry).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : 'Lifetime'},
+                {label: 'Grace Period', value: data.grace ? new Date(data.grace).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : '—'},
+            ]);
+        } else if (status === 200 && !data.valid) {
+            displayTestResult('danger', 'License Not Valid', [
+                {label: 'Status', value: data.status},
+                {label: 'Edition', value: data.edition},
+            ]);
+        } else {
+            displayTestResult('danger', getFriendlyError(data.detail || 'Validation failed', data), []);
+        }
+    }).catch(() => displayTestResult('danger', 'Network error', []));
+}
+
+function testRefresh() {
+    if (!testLicenseData) return;
+    const dev = getDeviceInfo();
+    const body = {
+        license_key: testLicenseData.license_key,
+        device_fingerprint: dev.device_fingerprint,
+    };
+    fetch('/api/licenses/refresh', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+    }).then(r => r.json().then(d => ({status: r.status, data: d})))
+      .then(({status, data}) => {
+        if (status === 200) {
+            displayTestResult('success', 'Refresh Successful', [
+                {label: 'License Status', value: data.license_status},
+                {label: 'Edition', value: data.edition},
+                {label: 'Expiry', value: data.expiry ? new Date(data.expiry).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : 'Lifetime'},
+                {label: 'Max Devices', value: data.max_devices},
+                {label: 'Active Devices', value: data.active_devices},
+                {label: 'Remaining Devices', value: data.remaining_devices},
+            ]);
+        } else {
+            displayTestResult('danger', getFriendlyError(data.detail || 'Refresh failed', data), []);
+        }
+    }).catch(() => displayTestResult('danger', 'Network error', []));
+}
+
+function testDeactivate() {
+    if (!testLicenseData) return;
+    const dev = getDeviceInfo();
+    const body = {
+        license_key: testLicenseData.license_key,
+        device_fingerprint: dev.device_fingerprint,
+    };
+    fetch('/api/licenses/deactivate', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+    }).then(r => r.json().then(d => ({status: r.status, data: d})))
+      .then(({status, data}) => {
+        if (status === 200 && data.success) {
+            displayTestResult('success', 'Deactivation Successful', [
+                {label: 'Message', value: data.message},
+                {label: 'Device', value: dev.device_fingerprint},
+            ]);
+            refreshTestModalData();
+        } else {
+            displayTestResult('danger', getFriendlyError(data.detail || data.message || 'Deactivation failed', data), []);
+        }
+    }).catch(() => displayTestResult('danger', 'Network error', []));
+}
+
+function getFriendlyError(detail, data) {
+    if (!detail) return 'Unknown error';
+    const lower = detail.toLowerCase();
+    if (lower.includes('maximum devices') || lower.includes('max_devices')) {
+        const max = testLicenseData ? testLicenseData.max_devices : '?';
+        return `Maximum devices reached. Allowed: ${max}. Remove a device or reset activations before activating another device.`;
+    }
+    if (lower.includes('email mismatch')) return 'Email does not match the license owner.';
+    if (lower.includes('revoked')) return 'License has been revoked.';
+    if (lower.includes('expired')) return 'License has expired.';
+    if (lower.includes('not found')) return 'License or device not found.';
+    if (lower.includes('wrong device') || lower.includes('not registered')) return 'This device is not registered with the license.';
+    return detail;
+}
+
+function displayTestResult(type, title, fields) {
+    const icon = type === 'success' ? '✓' : '❌';
+    let html = `<div class="card" style="background:${type === 'success' ? '#0d2818' : '#2d0d0d'};border:1px solid ${type === 'success' ? '#198754' : '#dc3545'};">
+        <div class="card-body">
+            <h6 class="${type === 'success' ? 'text-success' : 'text-danger'} mb-2">${icon} ${title}</h6>`;
+    fields.forEach(f => { html += `<div class="row mb-1"><div class="col-5 text-secondary small">${f.label}:</div><div class="col-7 text-light">${f.value}</div></div>`; });
+    html += '</div></div>';
+    document.getElementById('testResult').innerHTML = html;
+}
+
+function refreshTestModalData() {
+    if (!testLicenseData) return;
+    fetch(`/admin/api/licenses/${testLicenseData.id}`).then(r => r.json()).then(data => {
+        testLicenseData = data;
+        loadTestDevices(data);
+    });
+}
+
+function loadTestDevices(data) {
+    const tbody = document.getElementById('testDeviceTable');
+    tbody.innerHTML = '';
+    if (!data.devices || data.devices.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-secondary">No devices</td></tr>';
+        return;
+    }
+    data.devices.forEach(d => {
+        const lastSeen = d.last_seen ? new Date(d.last_seen).toLocaleString() : '—';
+        const statusBadge = d.status === 'active' ? '<span class="badge badge-active">Active</span>' : '<span class="badge badge-inactive">Inactive</span>';
+        let actions = `<button class="btn btn-sm btn-outline-danger" title="Remove" onclick="testRemoveDevice('${d.id}')"><i class="bi bi-x-circle"></i></button> `;
+        actions += `<button class="btn btn-sm btn-outline-secondary" title="Copy Fingerprint" onclick="navigator.clipboard.writeText('${d.device_fingerprint}').then(() => showToast('Fingerprint copied','primary'))"><i class="bi bi-clipboard"></i></button>`;
+        tbody.innerHTML += `<tr>
+            <td>${d.device_name || '—'}</td>
+            <td>${d.device_fingerprint}</td>
+            <td>${lastSeen}</td>
+            <td>${statusBadge}</td>
+            <td>${actions}</td>
+        </tr>`;
+    });
+}
+
+function testRemoveDevice(deviceId) {
+    if (!confirm('Remove this device?')) return;
+    fetch(`/admin/api/devices/${deviceId}`, { method: 'DELETE' }).then(r => r.json()).then(() => {
+        showToast('Device removed', 'danger');
+        refreshTestModalData();
+    });
+}
+
+function loadTestAudit(licenseKey) {
+    const params = new URLSearchParams();
+    params.set('license_key', licenseKey);
+    params.set('limit', '20');
+    fetch(`/admin/api/audit?${params.toString()}`).then(r => r.json()).then(data => {
+        const tbody = document.getElementById('testAuditTable');
+        tbody.innerHTML = '';
+        if (!data.events || data.events.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="3" class="text-secondary">No actions</td></tr>';
+            return;
+        }
+        data.events.forEach(e => {
+            const ts = e.timestamp ? new Date(e.timestamp).toLocaleString() : '—';
+            tbody.innerHTML += `<tr>
+                <td>${ts}</td>
+                <td><span class="badge bg-secondary">${e.action}</span></td>
+                <td class="text-secondary small">${e.description}</td>
+            </tr>`;
+        });
+    });
+}
 
 loadPlansIntoSelects();
 loadLicenses();
