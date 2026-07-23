@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.config.settings import get_settings
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
 
 _db_url = make_url(settings.sqlalchemy_url)
@@ -19,6 +22,10 @@ _connect_args: dict = {}
 _sslmode = _db_url.query.get("sslmode")
 if _sslmode:
     _connect_args["sslmode"] = _sslmode
+
+# Log the redacted URL at startup for debugging
+_redacted = f"{_db_url.drivername}://{_db_url.username}:***@{_db_url.host}:{_db_url.port}/{_db_url.database}"
+logger.info("Database engine: %s | connect_args=%s", _redacted, _connect_args)
 
 engine = create_engine(
     _db_url,

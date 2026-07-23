@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy import text
 
 from app.database.connection import engine
+
+logger = logging.getLogger(__name__)
 
 
 def check_database_connected() -> bool:
@@ -13,7 +17,8 @@ def check_database_connected() -> bool:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return True
-    except Exception:
+    except Exception as exc:
+        logger.error("Database connection failed: %s", exc)
         return False
 
 
@@ -24,5 +29,6 @@ def get_migration_version() -> str | None:
             result = conn.execute(text("SELECT version_num FROM alembic_version"))
             row = result.fetchone()
             return row[0] if row else None
-    except Exception:
+    except Exception as exc:
+        logger.error("Failed to get migration version: %s", exc)
         return None
