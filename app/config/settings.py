@@ -47,9 +47,16 @@ class Settings(BaseSettings):
 
         Falls back to building one from individual DB_* fields
         when DATABASE_URL is not explicitly set.
+
+        Accepts both ``postgresql://`` and ``postgresql+psycopg2://``
+        prefixes — the former is normalised to the latter so that
+        SQLAlchemy always uses the psycopg2 driver.
         """
         if self.DATABASE_URL:
-            return self.DATABASE_URL
+            url = self.DATABASE_URL
+            if url.startswith("postgresql://"):
+                url = "postgresql+psycopg2://" + url[len("postgresql://"):]
+            return url
         return (
             f"postgresql+psycopg2://{self.DB_USER}:{self.DB_PASSWORD}"
             f"@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"

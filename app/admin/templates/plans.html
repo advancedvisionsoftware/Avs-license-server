@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Plans — AVS Admin{% endblock %}
+{% block content %}
+<h3 class="text-light mb-4"><i class="bi bi-tags"></i> Plans</h3>
+
+<div class="card p-3">
+    <table class="table table-sm">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Duration (days)</th>
+                <th>Max Devices</th>
+                <th>Active</th>
+                <th>Description</th>
+            </tr>
+        </thead>
+        <tbody id="plansTable"></tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+fetch('/admin/api/plans').then(r => r.json()).then(plans => {
+    const tbody = document.getElementById('plansTable');
+    if (plans.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-secondary">No plans found</td></tr>';
+        return;
+    }
+    plans.forEach(p => {
+        const badge = p.is_active ? '<span class="badge badge-active">Active</span>' : '<span class="badge badge-inactive">Inactive</span>';
+        tbody.innerHTML += `<tr>
+            <td>${p.id}</td>
+            <td>${p.name}</td>
+            <td>${p.duration_days !== null ? p.duration_days : 'Lifetime'}</td>
+            <td>${p.max_devices}</td>
+            <td>${badge}</td>
+            <td>${p.description || '—'}</td>
+        </tr>`;
+    });
+});
+</script>
+{% endblock %}

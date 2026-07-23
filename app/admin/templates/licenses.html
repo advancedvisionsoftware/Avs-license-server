@@ -1,0 +1,316 @@
+{% extends "base.html" %}
+{% block title %}Licenses — AVS Admin{% endblock %}
+{% block content %}
+<h3 class="text-light mb-4"><i class="bi bi-key"></i> Licenses</h3>
+
+<div class="card p-3 mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label text-secondary small">Search</label>
+            <input type="text" id="licSearch" class="form-control" placeholder="Key, email, UUID...">
+        </div>
+        <div class="col-md-2">
+            <label class="form-label text-secondary small">Status</label>
+            <select id="licStatus" class="form-select">
+                <option value="all">All</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+                <option value="expired">Expired</option>
+                <option value="revoked">Revoked</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label text-secondary small">Plan</label>
+            <select id="licPlan" class="form-select">
+                <option value="">All Plans</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <button class="btn btn-primary w-100" onclick="loadLicenses()"><i class="bi bi-funnel"></i> Filter</button>
+        </div>
+        <div class="col-md-3 text-end">
+            <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#genModal"><i class="bi bi-plus-circle"></i> Generate License</button>
+        </div>
+    </div>
+</div>
+
+<div class="card p-3">
+    <table class="table table-sm">
+        <thead>
+            <tr>
+                <th>License Key</th>
+                <th>Customer</th>
+                <th>Plan</th>
+                <th>Status</th>
+                <th>Expiry</th>
+                <th>Devices</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="licTableBody"></tbody>
+    </table>
+    <div class="d-flex justify-content-between align-items-center mt-2">
+        <span class="text-secondary small" id="licCount"></span>
+        <div id="licPagination"></div>
+    </div>
+</div>
+
+<!-- Generate License Modal -->
+<div class="modal fade" id="genModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content" style="background:#16213e;">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title text-light"><i class="bi bi-plus-circle"></i> Generate License</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="genLicenseForm">
+                    <div class="mb-3">
+                        <label class="form-label text-light">Customer Email</label>
+                        <input type="email" name="email" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">First Name</label>
+                        <input type="text" name="first_name" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">Last Name</label>
+                        <input type="text" name="last_name" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">Plan</label>
+                        <select name="plan_id" id="genPlanSelect" class="form-select" required></select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">Maximum Devices</label>
+                        <input type="number" name="max_devices" class="form-control" placeholder="Plan default" min="1">
+                        <small class="text-secondary">Leave blank to use plan default.</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">Notes (optional)</label>
+                        <textarea name="notes" class="form-control" rows="2"></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-success" onclick="submitGenerate()"><i class="bi bi-check-circle"></i> Generate</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Extend Expiry Modal -->
+<div class="modal fade" id="extendModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content" style="background:#16213e;">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title text-light"><i class="bi bi-calendar-plus"></i> Extend Expiry</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="extendForm">
+                    <div class="mb-3">
+                        <label class="form-label text-light">New Expiry Date</label>
+                        <input type="datetime-local" name="expiry_date" class="form-control" required>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="submitExtend()"><i class="bi bi-save"></i> Extend</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Change Plan Modal -->
+<div class="modal fade" id="planModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content" style="background:#16213e;">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title text-light"><i class="bi bi-arrow-repeat"></i> Change Plan</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="planForm">
+                    <div class="mb-3">
+                        <label class="form-label text-light">New Plan</label>
+                        <select name="plan_id" id="changePlanSelect" class="form-select" required></select>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="submitChangePlan()"><i class="bi bi-save"></i> Change</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="toastContainer" style="position:fixed;top:20px;right:20px;z-index:9999;"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentPage = 0;
+const pageSize = 20;
+let actionLicenseId = null;
+
+function showToast(msg, type) {
+    const bg = type === 'success' ? 'text-bg-success' : type === 'danger' ? 'text-bg-danger' : 'text-bg-primary';
+    const html = `<div class="toast ${bg} border-0 show" role="alert"><div class="d-flex"><div class="toast-body">${msg}</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div></div>`;
+    const container = document.getElementById('toastContainer');
+    container.innerHTML += html;
+    setTimeout(() => { container.innerHTML = ''; }, 4000);
+}
+
+function loadPlansIntoSelects() {
+    fetch('/admin/api/plans').then(r => r.json()).then(plans => {
+        const filterSel = document.getElementById('licPlan');
+        const genSel = document.getElementById('genPlanSelect');
+        const changeSel = document.getElementById('changePlanSelect');
+        plans.forEach(p => {
+            filterSel.innerHTML += `<option value="${p.id}">${p.name}</option>`;
+            genSel.innerHTML += `<option value="${p.id}">${p.name} (${p.max_devices} devices)</option>`;
+            changeSel.innerHTML += `<option value="${p.id}">${p.name}</option>`;
+        });
+    });
+}
+
+function loadLicenses() {
+    const search = document.getElementById('licSearch').value.trim();
+    const status = document.getElementById('licStatus').value;
+    const planId = document.getElementById('licPlan').value;
+    const offset = currentPage * pageSize;
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    if (status && status !== 'all') params.set('status', status);
+    if (planId) params.set('plan_id', planId);
+    params.set('limit', pageSize);
+    params.set('offset', offset);
+
+    fetch('/admin/api/licenses?' + params.toString()).then(r => r.json()).then(data => {
+        const tbody = document.getElementById('licTableBody');
+        tbody.innerHTML = '';
+        if (data.licenses.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" class="text-secondary">No licenses found</td></tr>';
+        }
+        data.licenses.forEach(l => {
+            const badge = `badge-${l.status}`;
+            let actions = `<a href="/admin/licenses/${l.id}" class="btn btn-sm btn-outline-primary" title="View"><i class="bi bi-eye"></i></a> `;
+            if (l.status !== 'revoked') {
+                actions += `<button class="btn btn-sm btn-outline-danger ms-1" title="Revoke" data-action="revoke" data-id="${l.id}"><i class="bi bi-x-circle"></i></button> `;
+            } else {
+                actions += `<button class="btn btn-sm btn-outline-success ms-1" title="Restore" data-action="restore" data-id="${l.id}"><i class="bi bi-arrow-counterclockwise"></i></button> `;
+            }
+            actions += `<button class="btn btn-sm btn-outline-warning ms-1" title="Extend Expiry" data-action="extend" data-id="${l.id}"><i class="bi bi-calendar-plus"></i></button> `;
+            actions += `<button class="btn btn-sm btn-outline-info ms-1" title="Change Plan" data-action="changeplan" data-id="${l.id}"><i class="bi bi-arrow-repeat"></i></button> `;
+            actions += `<button class="btn btn-sm btn-outline-secondary ms-1" title="Reset Devices" data-action="reset" data-id="${l.id}"><i class="bi bi-hdd-stack"></i></button>`;
+
+            tbody.innerHTML += `<tr>
+                <td>${l.license_key}</td>
+                <td>${l.user_name}<br><small class="text-secondary">${l.user_email}</small></td>
+                <td>${l.plan_name}</td>
+                <td><span class="badge ${badge}">${l.status}</span></td>
+                <td>${l.expiry ? l.expiry.substring(0,10) : 'Lifetime'}</td>
+                <td>${l.active_devices}/${l.max_devices}</td>
+                <td>${actions}</td>
+            </tr>`;
+        });
+
+        // Bind action buttons
+        tbody.querySelectorAll('button[data-action]').forEach(btn => {
+            btn.addEventListener('click', () => handleAction(btn.dataset.action, btn.dataset.id));
+        });
+
+        document.getElementById('licCount').textContent = `${data.total} total licenses`;
+
+        // Pagination
+        const pag = document.getElementById('licPagination');
+        const totalPages = Math.ceil(data.total / pageSize);
+        if (totalPages <= 1) {
+            pag.innerHTML = '';
+        } else {
+            let html = '';
+            if (currentPage > 0) html += `<button class="btn btn-sm btn-outline-secondary me-1" onclick="goPage(${currentPage - 1})">Prev</button>`;
+            html += `<span class="text-secondary mx-2">Page ${currentPage + 1} of ${totalPages}</span>`;
+            if (currentPage < totalPages - 1) html += `<button class="btn btn-sm btn-outline-secondary ms-1" onclick="goPage(${currentPage + 1})">Next</button>`;
+            pag.innerHTML = html;
+        }
+    });
+}
+
+function goPage(p) {
+    currentPage = p;
+    loadLicenses();
+}
+
+function handleAction(action, id) {
+    if (action === 'revoke') {
+        if (!confirm('Revoke this license?')) return;
+        const fd = new FormData(); fd.append('status', 'revoked');
+        fetch(`/admin/api/licenses/${id}/status`, { method: 'PUT', body: fd }).then(() => { showToast('License revoked', 'danger'); loadLicenses(); });
+    } else if (action === 'restore') {
+        if (!confirm('Restore this license?')) return;
+        const fd = new FormData(); fd.append('status', 'active');
+        fetch(`/admin/api/licenses/${id}/status`, { method: 'PUT', body: fd }).then(() => { showToast('License restored', 'success'); loadLicenses(); });
+    } else if (action === 'extend') {
+        actionLicenseId = id;
+        new bootstrap.Modal(document.getElementById('extendModal')).show();
+    } else if (action === 'changeplan') {
+        actionLicenseId = id;
+        new bootstrap.Modal(document.getElementById('planModal')).show();
+    } else if (action === 'reset') {
+        if (!confirm('Deactivate all devices on this license?')) return;
+        fetch(`/admin/api/licenses/${id}/reset-devices`, { method: 'POST' }).then(() => { showToast('Devices reset', 'primary'); loadLicenses(); });
+    }
+}
+
+function submitExtend() {
+    const form = document.getElementById('extendForm');
+    const fd = new FormData(form);
+    fetch(`/admin/api/licenses/${actionLicenseId}/expiry`, { method: 'PUT', body: fd }).then(r => r.json()).then(data => {
+        if (data.success) {
+            showToast('Expiry extended', 'success');
+            bootstrap.Modal.getInstance(document.getElementById('extendModal')).hide();
+            form.reset();
+            loadLicenses();
+        }
+    });
+}
+
+function submitChangePlan() {
+    const form = document.getElementById('planForm');
+    const fd = new FormData(form);
+    fetch(`/admin/api/licenses/${actionLicenseId}/plan`, { method: 'PUT', body: fd }).then(r => r.json()).then(data => {
+        if (data.success) {
+            showToast('Plan changed', 'success');
+            bootstrap.Modal.getInstance(document.getElementById('planModal')).hide();
+            loadLicenses();
+        }
+    });
+}
+
+function submitGenerate() {
+    const form = document.getElementById('genLicenseForm');
+    const fd = new FormData(form);
+    fetch('/admin/api/licenses', { method: 'POST', body: fd }).then(r => {
+        if (r.status === 201) return r.json();
+        throw new Error('Failed');
+    }).then(data => {
+        showToast(`License generated: ${data.license_key}`, 'success');
+        bootstrap.Modal.getInstance(document.getElementById('genModal')).hide();
+        form.reset();
+        loadLicenses();
+    }).catch(() => {
+        showToast('Failed to generate license', 'danger');
+    });
+}
+
+document.getElementById('licSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { currentPage = 0; loadLicenses(); } });
+
+loadPlansIntoSelects();
+loadLicenses();
+</script>
+{% endblock %}

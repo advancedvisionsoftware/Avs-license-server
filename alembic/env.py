@@ -6,6 +6,7 @@ from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
+from sqlalchemy.engine import make_url
 
 # Ensure the project root is on sys.path so `app` is importable
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -17,7 +18,15 @@ import app.models  # noqa: E402, F401  – ensure all models are registered on B
 config = context.config
 
 # Override sqlalchemy.url with the value from our settings
-config.set_main_option("sqlalchemy.url", get_settings().sqlalchemy_url)
+_settings = get_settings()
+config.set_main_option("sqlalchemy.url", _settings.sqlalchemy_url)
+
+# Extract sslmode for connect_args (Supabase compatibility)
+_alembic_url = make_url(_settings.sqlalchemy_url)
+_alembic_connect_args: dict = {}
+_sslmode = _alembic_url.query.get("sslmode")
+if _sslmode:
+    _alembic_connect_args["sslmode"] = _sslmode
 
 target_metadata = Base.metadata
 
@@ -39,6 +48,7 @@ def run_migrations_online() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=_alembic_connect_args,
     )
     with connectable.connect() as connection:
         context.configure(

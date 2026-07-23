@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Devices — AVS Admin{% endblock %}
+{% block content %}
+<h3 class="text-light mb-4"><i class="bi bi-hdd"></i> Devices</h3>
+
+<div class="card p-3 mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-4">
+            <label class="form-label text-secondary small">Search</label>
+            <input type="text" id="devSearch" class="form-control" placeholder="Fingerprint, device name...">
+        </div>
+        <div class="col-md-2">
+            <label class="form-label text-secondary small">Status</label>
+            <select id="devStatus" class="form-select">
+                <option value="all">All</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <button class="btn btn-primary w-100" onclick="loadDevices()"><i class="bi bi-funnel"></i> Filter</button>
+        </div>
+    </div>
+</div>
+
+<div class="card p-3">
+    <table class="table table-sm">
+        <thead>
+            <tr>
+                <th>Device Name</th>
+                <th>Fingerprint</th>
+                <th>Windows</th>
+                <th>App Version</th>
+                <th>Status</th>
+                <th>Activated</th>
+                <th>Last Seen</th>
+                <th>License</th>
+                <th>Customer</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="devTableBody"></tbody>
+    </table>
+    <div class="d-flex justify-content-between align-items-center mt-2">
+        <span class="text-secondary small" id="devCount"></span>
+        <div id="devPagination"></div>
+    </div>
+</div>
+
+<div id="toastContainer" style="position:fixed;top:20px;right:20px;z-index:9999;"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentPage = 0;
+const pageSize = 20;
+
+function showToast(msg, type) {
+    const bg = type === 'success' ? 'text-bg-success' : type === 'danger' ? 'text-bg-danger' : 'text-bg-primary';
+    const html = `<div class="toast ${bg} border-0 show" role="alert"><div class="d-flex"><div class="toast-body">${msg}</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div></div>`;
+    const container = document.getElementById('toastContainer');
+    container.innerHTML += html;
+    setTimeout(() => { container.innerHTML = ''; }, 4000);
+}
+
+function loadDevices() {
+    const search = document.getElementById('devSearch').value.trim();
+    const status = document.getElementById('devStatus').value;
+    const offset = currentPage * pageSize;
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    if (status && status !== 'all') params.set('status', status);
+    params.set('limit', pageSize);
+    params.set('offset', offset);
+
+    fetch('/admin/api/devices?' + params.toString()).then(r => r.json()).then(data => {
+        const tbody = document.getElementById('devTableBody');
+        tbody.innerHTML = '';
+        if (data.devices.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="10" class="text-secondary">No devices found</td></tr>';
+        }
+        data.devices.forEach(d => {
+            const badge = `badge-${d.status}`;
+            const licLink = d.license_id ? `<a href="/admin/licenses/${d.license_id}" class="text-info">${d.license_key}</a>` : '—';
+            const actionBtn = d.status === 'active'
+                ? `<button class="btn btn-sm btn-outline-danger" data-device-id="${d.id}">Deactivate</button>`
+                : '';
+            tbody.innerHTML += `<tr>
+                <td>${d.device_name || '—'}</td>
+                <td><small>${d.device_fingerprint}</small></td>
+                <td>${d.windows_version || '—'}</td>
+                <td>${d.app_version || '—'}</td>
+                <td><span class="badge ${badge}">${d.status}</span></td>
+                <td>${d.activated_at ? d.activated_at.substring(0,10) : '—'}</td>
+                <td>${d.last_seen ? d.last_seen.substring(0,10) : '—'}</td>
+                <td>${licLink}</td>
+                <td>${d.user_email}</td>
+                <td>${actionBtn}</td>
+            </tr>`;
+        });
+
+        tbody.querySelectorAll('button[data-device-id]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (!confirm('Deactivate this device?')) return;
+                fetch(`/admin/api/devices/${btn.dataset.deviceId}`, { method: 'DELETE' }).then(() => {
+                    showToast('Device deactivated', 'danger');
+                    loadDevices();
+                });
+            });
+        });
+
+        document.getElementById('devCount').textContent = `${data.total} total devices`;
+
+        const pag = document.getElementById('devPagination');
+        const totalPages = Math.ceil(data.total / pageSize);
+        if (totalPages <= 1) {
+            pag.innerHTML = '';
+        } else {
+            let html = '';
+            if (currentPage > 0) html += `<button class="btn btn-sm btn-outline-secondary me-1" onclick="goPage(${currentPage - 1})">Prev</button>`;
+            html += `<span class="text-secondary mx-2">Page ${currentPage + 1} of ${totalPages}</span>`;
+            if (currentPage < totalPages - 1) html += `<button class="btn btn-sm btn-outline-secondary ms-1" onclick="goPage(${currentPage + 1})">Next</button>`;
+            pag.innerHTML = html;
+        }
+    });
+}
+
+function goPage(p) {
+    currentPage = p;
+    loadDevices();
+}
+
+document.getElementById('devSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { currentPage = 0; loadDevices(); } });
+
+loadDevices();
+</script>
+{% endblock %}

@@ -285,3 +285,68 @@ async def api_list_plans(
         raise HTTPException(status_code=401, detail="Not authenticated")
     plans = admin_service.list_plans(db)
     return JSONResponse(plans)
+
+
+# ── API: List All Licenses ─────────────────────────────────
+
+
+@router.get("/api/licenses")
+async def api_list_licenses(
+    request: Request,
+    search: str | None = None,
+    status: str | None = None,
+    plan_id: int | None = None,
+    limit: int = 20,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.list_all_licenses(
+        db, search=search, status=status, plan_id=plan_id, limit=limit, offset=offset
+    )
+    return JSONResponse(result)
+
+
+# ── API: List All Devices ──────────────────────────────────
+
+
+@router.get("/api/devices")
+async def api_list_devices(
+    request: Request,
+    search: str | None = None,
+    status: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.list_all_devices(
+        db, search=search, status=status, limit=limit, offset=offset
+    )
+    return JSONResponse(result)
+
+
+# ── HTML: Licenses / Plans / Devices pages ─────────────────
+
+
+@router.get("/licenses", response_class=HTMLResponse)
+async def admin_licenses_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="licenses.html")
+
+
+@router.get("/plans", response_class=HTMLResponse)
+async def admin_plans_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="plans.html")
+
+
+@router.get("/devices", response_class=HTMLResponse)
+async def admin_devices_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="devices.html")

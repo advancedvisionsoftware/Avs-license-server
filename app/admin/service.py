@@ -633,6 +633,130 @@ def export_audit_csv(
     return output.getvalue()
 
 
+# ── List All Licenses ───────────────────────────────────────
+
+
+def list_all_licenses(
+    session: Session,
+    *,
+    search: str | None = None,
+    status: str | None = None,
+    plan_id: int | None = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict[str, Any]:
+    q = select(License)
+
+    if search:
+        try:
+            import uuid as uuid_mod
+            uuid_val = uuid_mod.UUID(search)
+            q = q.where(
+                or_(
+                    License.license_key.ilike(f"%{search}%"),
+                    License.id == uuid_val,
+                    User.email.ilike(f"%{search}%"),
+                )
+            )
+        except (ValueError, AttributeError):
+            q = q.where(
+                or_(
+                    License.license_key.ilike(f"%{search}%"),
+                    User.email.ilike(f"%{search}%"),
+                )
+            )
+    if status and status != "all":
+        q = q.where(License.status == status)
+    if plan_id:
+        q = q.where(License.plan_id == plan_id)
+
+    q = q.outerjoin(User, License.user_id == User.id)
+
+    total = session.execute(
+        select(sa_func.count()).select_from(q.subquery())
+    ).scalar_one()
+
+    licenses = session.execute(
+        q.order_by(License.created_at.desc()).limit(limit).offset(offset)
+    ).scalars().all()
+
+    items = []
+    for lic in licenses:
+        active_devs = session.execute(
+            select(sa_func.count())
+            .select_from(Device)
+            .where(Device.license_id == lic.id, Device.status == "active")
+        ).scalar_one()
+
+        items.append({
+            "id": str(lic.id),
+            "license_key": lic.license_key,
+            "status": lic.status,
+            "plan_name": lic.plan.name,
+            "plan_id": lic.plan_id,
+            "user_email": lic.user.email,
+            "user_name": f"{lic.user.first_name} {lic.user.last_name}",
+            "expiry": _ensure_aware(lic.expiry_date).isoformat() if lic.expiry_date else None,
+            "activation_date": _ensure_aware(lic.activation_date).isoformat() if lic.activation_date else None,
+            "max_devices": lic.plan.max_devices,
+            "active_devices": active_devs,
+            "created_at": _ensure_aware(lic.created_at).isoformat() if lic.created_at else None,
+        })
+
+    return {"licenses": items, "total": total, "limit": limit, "offset": offset}
+
+
+# ── List All Devices ────────────────────────────────────────
+
+
+def list_all_devices(
+    session: Session,
+    *,
+    search: str | None = None,
+    status: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict[str, Any]:
+    q = select(Device)
+
+    if search:
+        q = q.where(
+            or_(
+                Device.device_fingerprint.ilike(f"%{search}%"),
+                Device.device_name.ilike(f"%{search}%"),
+            )
+        )
+    if status and status != "all":
+        q = q.where(Device.status == status)
+
+    total = session.execute(
+        select(sa_func.count()).select_from(q.subquery())
+    ).scalar_one()
+
+    devices = session.execute(
+        q.order_by(Device.created_at.desc()).limit(limit).offset(offset)
+    ).scalars().all()
+
+    items = []
+    for dev in devices:
+        lic = session.get(License, dev.license_id)
+        items.append({
+            "id": str(dev.id),
+            "device_fingerprint": dev.device_fingerprint,
+            "device_name": dev.device_name,
+            "windows_version": dev.windows_version,
+            "app_version": dev.app_version,
+            "status": dev.status,
+            "activated_at": _ensure_aware(dev.activated_at).isoformat() if dev.activated_at else None,
+            "last_seen": _ensure_aware(dev.last_seen).isoformat() if dev.last_seen else None,
+            "license_key": lic.license_key if lic else "—",
+            "license_id": str(lic.id) if lic else None,
+            "user_email": lic.user.email if lic and lic.user else "—",
+        })
+
+    return {"devices": items, "total": total, "limit": limit, "offset": offset}
+
+
 # ── Plans ───────────────────────────────────────────────────
 
 
