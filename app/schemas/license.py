@@ -19,6 +19,7 @@ class ActivateRequest(BaseModel):
     device_name: str | None = Field(None, description="Human-readable device name")
     app_version: str | None = Field(None, description="Version of the AVS desktop app")
     windows_version: str | None = Field(None, description="Windows OS version")
+    product_code: str | None = Field(None, description="Internal code of the product being activated")
 
 
 class ActivateResponse(BaseModel):
@@ -30,6 +31,8 @@ class ActivateResponse(BaseModel):
     grace_expiry: datetime | None = Field(None, description="Grace period expiry date, if any")
     remaining_devices: int = Field(..., description="Number of additional devices that can be activated")
     activation_success: bool = Field(..., description="Whether the activation succeeded")
+    version_warning: str | None = Field(None, description="Warning message if app version is outdated")
+    force_upgrade: bool = Field(False, description="Whether the app must be upgraded to continue")
 
 
 # ── Validate ────────────────────────────────────────────────
@@ -40,6 +43,8 @@ class ValidateRequest(BaseModel):
 
     license_key: str = Field(..., description="The license key to validate")
     device_fingerprint: str = Field(..., description="Fingerprint of the device requesting validation")
+    product_code: str | None = Field(None, description="Internal code of the product being validated")
+    app_version: str | None = Field(None, description="Version of the app requesting validation")
 
 
 class ValidateResponse(BaseModel):
@@ -50,6 +55,8 @@ class ValidateResponse(BaseModel):
     status: str = Field(..., description="Current license status")
     expiry: datetime | None = Field(None, description="License expiry date, if any")
     grace: datetime | None = Field(None, description="Grace period expiry date, if any")
+    version_warning: str | None = Field(None, description="Warning message if app version is outdated")
+    force_upgrade: bool = Field(False, description="Whether the app must be upgraded to continue")
 
 
 # ── Deactivate ──────────────────────────────────────────────

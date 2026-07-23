@@ -1,0 +1,326 @@
+{% extends "base.html" %}
+{% block title %}Products — AVS Admin{% endblock %}
+{% block content %}
+<h3 class="text-light mb-4"><i class="bi bi-box-seam"></i> Products</h3>
+
+<!-- Stats cards -->
+<div class="row mb-4" id="statsRow">
+    <div class="col-md-2"><div class="card p-3 stat-card text-center"><div class="stat-number text-info" id="statTotal">—</div><small class="text-secondary">Total Products</small></div></div>
+    <div class="col-md-2"><div class="card p-3 stat-card text-center"><div class="stat-number text-success" id="statActive">—</div><small class="text-secondary">Active</small></div></div>
+    <div class="col-md-2"><div class="card p-3 stat-card text-center"><div class="stat-number text-warning" id="statBeta">—</div><small class="text-secondary">Beta</small></div></div>
+    <div class="col-md-2"><div class="card p-3 stat-card text-center"><div class="stat-number text-danger" id="statRetired">—</div><small class="text-secondary">Retired</small></div></div>
+    <div class="col-md-2"><div class="card p-3 stat-card text-center"><div class="stat-number text-primary" id="statLicenses">—</div><small class="text-secondary">Total Licenses</small></div></div>
+    <div class="col-md-2"><div class="card p-3 stat-card text-center"><div class="stat-number text-info" id="statActivations">—</div><small class="text-secondary">Total Activations</small></div></div>
+</div>
+
+<!-- Toolbar -->
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex gap-2">
+        <input type="text" id="searchInput" class="form-control" placeholder="Search products..." style="width:250px;">
+        <select id="statusFilter" class="form-select" style="width:150px;">
+            <option value="">All Status</option>
+            <option value="active">Active</option>
+            <option value="beta">Beta</option>
+            <option value="deprecated">Deprecated</option>
+            <option value="retired">Retired</option>
+        </select>
+        <button class="btn btn-outline-light" onclick="loadProducts()"><i class="bi bi-search"></i></button>
+    </div>
+    <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#productModal" onclick="openCreate()"><i class="bi bi-plus-circle"></i> Create Product</button>
+</div>
+
+<!-- Products table -->
+<div class="card p-3">
+    <div id="loadingSpinner" class="text-center py-4">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="text-secondary mt-2">Loading products...</p>
+    </div>
+    <table class="table table-sm" id="productsTable" style="display:none;">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Internal Code</th>
+                <th>Current Version</th>
+                <th>Latest Version</th>
+                <th>Plans</th>
+                <th>Licenses</th>
+                <th>Devices</th>
+                <th>Status</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="productsBody"></tbody>
+    </table>
+    <div id="emptyState" class="text-center py-4" style="display:none;">
+        <i class="bi bi-box-seam" style="font-size:3rem;color:#0f3460;"></i>
+        <p class="text-secondary mt-2">No products found. Create one to get started.</p>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div class="d-flex justify-content-between align-items-center mt-3" id="paginationBar" style="display:none;">
+    <small class="text-secondary" id="paginationInfo"></small>
+    <div class="btn-group">
+        <button class="btn btn-sm btn-outline-light" id="prevBtn" onclick="changePage(-1)"><i class="bi bi-chevron-left"></i> Prev</button>
+        <button class="btn btn-sm btn-outline-light" id="nextBtn" onclick="changePage(1)">Next <i class="bi bi-chevron-right"></i></button>
+    </div>
+</div>
+
+<!-- Create / Edit Product Modal -->
+<div class="modal fade" id="productModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content" style="background:#16213e;">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title text-light" id="productModalTitle"><i class="bi bi-plus-circle"></i> Create Product</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="productForm">
+                    <input type="hidden" id="productId" value="">
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label text-light">Product Name *</label>
+                            <input type="text" id="pName" class="form-control" required>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label text-light">Internal Code *</label>
+                            <input type="text" id="pCode" class="form-control" placeholder="e.g. AVS_PCOPTIMIZER" required>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label text-light">Display Name</label>
+                            <input type="text" id="pDisplayName" class="form-control">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label text-light">Status</label>
+                            <select id="pStatus" class="form-select">
+                                <option value="active">Active</option>
+                                <option value="beta">Beta</option>
+                                <option value="deprecated">Deprecated</option>
+                                <option value="retired">Retired</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label text-light">Current Version</label>
+                            <input type="text" id="pCurrentVer" class="form-control" placeholder="1.0.0">
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label text-light">Minimum Version</label>
+                            <input type="text" id="pMinVer" class="form-control" placeholder="0.9.0">
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label text-light">Latest Version</label>
+                            <input type="text" id="pLatestVer" class="form-control" placeholder="1.2.0">
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label text-light">Force Upgrade Version</label>
+                            <input type="text" id="pForceVer" class="form-control" placeholder="1.1.0">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label text-light">Support Email</label>
+                            <input type="email" id="pSupportEmail" class="form-control" placeholder="support@avs.com">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">Website</label>
+                        <input type="url" id="pWebsite" class="form-control" placeholder="https://...">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">Icon URL</label>
+                        <input type="text" id="pIcon" class="form-control" placeholder="/icons/product.png">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">Description</label>
+                        <textarea id="pDescription" class="form-control" rows="3"></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-success" onclick="submitProduct()"><i class="bi bi-check-circle"></i> Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="toastContainer" style="position:fixed;top:20px;right:20px;z-index:9999;"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const statusColors = {
+    active: 'badge-active',
+    beta: 'badge-suspended',
+    deprecated: 'badge-inactive',
+    retired: 'badge-revoked',
+};
+let currentPage = 0;
+const pageSize = 50;
+
+function showToast(msg, type) {
+    const bg = type === 'success' ? 'text-bg-success' : type === 'danger' ? 'text-bg-danger' : 'text-bg-primary';
+    const html = `<div class="toast ${bg} border-0 show" role="alert"><div class="d-flex"><div class="toast-body">${msg}</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div></div>`;
+    const c = document.getElementById('toastContainer');
+    c.innerHTML += html;
+    setTimeout(() => { c.innerHTML = ''; }, 4000);
+}
+
+function loadStats() {
+    fetch('/admin/api/products/dashboard').then(r => r.json()).then(d => {
+        document.getElementById('statTotal').textContent = d.total_products;
+        document.getElementById('statActive').textContent = d.active_products;
+        document.getElementById('statBeta').textContent = d.beta_products;
+        document.getElementById('statRetired').textContent = d.retired_products;
+        document.getElementById('statLicenses').textContent = d.total_licenses;
+        document.getElementById('statActivations').textContent = d.total_activations;
+    });
+}
+
+function loadProducts() {
+    const search = document.getElementById('searchInput').value.trim();
+    const status = document.getElementById('statusFilter').value;
+    const params = new URLSearchParams({ limit: pageSize, offset: currentPage * pageSize });
+    if (search) params.set('search', search);
+    if (status) params.set('status', status);
+
+    fetch('/admin/api/products?' + params).then(r => r.json()).then(data => {
+        document.getElementById('loadingSpinner').style.display = 'none';
+        const tbody = document.getElementById('productsBody');
+        tbody.innerHTML = '';
+        const table = document.getElementById('productsTable');
+        const empty = document.getElementById('emptyState');
+        const pagination = document.getElementById('paginationBar');
+
+        if (data.items.length === 0) {
+            table.style.display = 'none';
+            empty.style.display = 'block';
+            pagination.style.display = 'none';
+            return;
+        }
+        table.style.display = 'table';
+        empty.style.display = 'none';
+
+        data.items.forEach(p => {
+            const badge = `<span class="badge ${statusColors[p.status] || 'badge-inactive'}">${p.status}</span>`;
+            tbody.innerHTML += `<tr>
+                <td><a href="/admin/products/${p.id}" class="text-info text-decoration-none">${p.name}</a></td>
+                <td><code>${p.internal_code}</code></td>
+                <td>${p.current_version || '—'}</td>
+                <td>${p.latest_version || '—'}</td>
+                <td>${p.plan_count}</td>
+                <td>${p.license_count}</td>
+                <td>${p.device_count}</td>
+                <td>${badge}</td>
+                <td>
+                    <a href="/admin/products/${p.id}" class="btn btn-sm btn-outline-info me-1" title="View"><i class="bi bi-eye"></i></a>
+                    <button class="btn btn-sm btn-outline-primary me-1" title="Edit" onclick='openEdit(${JSON.stringify(p)})'><i class="bi bi-pencil"></i></button>
+                    <button class="btn btn-sm btn-outline-danger" title="Delete" onclick="deleteProduct(${p.id}, '${p.name}')"><i class="bi bi-trash"></i></button>
+                </td>
+            </tr>`;
+        });
+
+        // Pagination
+        if (data.total > pageSize) {
+            pagination.style.display = 'flex';
+            document.getElementById('paginationInfo').textContent = `Showing ${data.offset + 1}–${Math.min(data.offset + pageSize, data.total)} of ${data.total}`;
+            document.getElementById('prevBtn').disabled = currentPage === 0;
+            document.getElementById('nextBtn').disabled = data.offset + pageSize >= data.total;
+        } else {
+            pagination.style.display = 'none';
+        }
+    }).catch(() => {
+        document.getElementById('loadingSpinner').style.display = 'none';
+        showToast('Failed to load products', 'danger');
+    });
+}
+
+function changePage(dir) {
+    currentPage += dir;
+    if (currentPage < 0) currentPage = 0;
+    loadProducts();
+}
+
+function openCreate() {
+    document.getElementById('productModalTitle').innerHTML = '<i class="bi bi-plus-circle"></i> Create Product';
+    document.getElementById('productId').value = '';
+    ['pName','pCode','pDisplayName','pCurrentVer','pMinVer','pLatestVer','pForceVer','pWebsite','pSupportEmail','pIcon','pDescription'].forEach(id => {
+        document.getElementById(id).value = '';
+    });
+    document.getElementById('pStatus').value = 'active';
+}
+
+function openEdit(p) {
+    document.getElementById('productModalTitle').innerHTML = '<i class="bi bi-pencil"></i> Edit Product';
+    document.getElementById('productId').value = p.id;
+    document.getElementById('pName').value = p.name;
+    document.getElementById('pCode').value = p.internal_code;
+    document.getElementById('pDisplayName').value = p.display_name || '';
+    document.getElementById('pCurrentVer').value = p.current_version || '';
+    document.getElementById('pMinVer').value = p.minimum_version || '';
+    document.getElementById('pLatestVer').value = p.latest_version || '';
+    document.getElementById('pForceVer').value = p.force_upgrade_version || '';
+    document.getElementById('pWebsite').value = p.website || '';
+    document.getElementById('pSupportEmail').value = p.support_email || '';
+    document.getElementById('pIcon').value = p.icon || '';
+    document.getElementById('pDescription').value = p.description || '';
+    document.getElementById('pStatus').value = p.status;
+    new bootstrap.Modal(document.getElementById('productModal')).show();
+}
+
+function submitProduct() {
+    const id = document.getElementById('productId').value;
+    const fd = new FormData();
+    fd.append('name', document.getElementById('pName').value);
+    fd.append('internal_code', document.getElementById('pCode').value);
+    fd.append('display_name', document.getElementById('pDisplayName').value);
+    fd.append('current_version', document.getElementById('pCurrentVer').value);
+    fd.append('minimum_version', document.getElementById('pMinVer').value);
+    fd.append('latest_version', document.getElementById('pLatestVer').value);
+    fd.append('force_upgrade_version', document.getElementById('pForceVer').value);
+    fd.append('website', document.getElementById('pWebsite').value);
+    fd.append('support_email', document.getElementById('pSupportEmail').value);
+    fd.append('icon', document.getElementById('pIcon').value);
+    fd.append('description', document.getElementById('pDescription').value);
+    fd.append('status', document.getElementById('pStatus').value);
+
+    const url = id ? `/admin/api/products/${id}` : '/admin/api/products';
+    const method = id ? 'PUT' : 'POST';
+
+    fetch(url, { method, body: fd }).then(r => {
+        if (r.ok || r.status === 201) return r.json();
+        return r.json().then(d => { throw new Error(d.detail || 'Failed'); });
+    }).then(() => {
+        showToast(id ? 'Product updated' : 'Product created', 'success');
+        bootstrap.Modal.getInstance(document.getElementById('productModal')).hide();
+        loadStats();
+        loadProducts();
+    }).catch(err => showToast(err.message, 'danger'));
+}
+
+function deleteProduct(id, name) {
+    if (!confirm(`Delete product "${name}"? This cannot be undone.`)) return;
+    fetch(`/admin/api/products/${id}`, { method: 'DELETE' }).then(r => {
+        if (r.ok) return r.json();
+        return r.json().then(d => { throw new Error(d.detail || 'Failed'); });
+    }).then(() => {
+        showToast('Product deleted', 'success');
+        loadStats();
+        loadProducts();
+    }).catch(err => showToast(err.message, 'danger'));
+}
+
+// Search on Enter
+document.getElementById('searchInput').addEventListener('keypress', e => {
+    if (e.key === 'Enter') { currentPage = 0; loadProducts(); }
+});
+document.getElementById('statusFilter').addEventListener('change', () => { currentPage = 0; loadProducts(); });
+
+loadStats();
+loadProducts();
+</script>
+{% endblock %}

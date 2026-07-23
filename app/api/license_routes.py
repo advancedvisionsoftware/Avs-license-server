@@ -56,6 +56,7 @@ def activate(
         device_name=request.device_name,
         app_version=request.app_version,
         windows_version=request.windows_version,
+        product_code=request.product_code,
     )
 
 
@@ -81,6 +82,8 @@ def validate(
         db,
         license_key=request.license_key,
         device_fingerprint=request.device_fingerprint,
+        product_code=request.product_code,
+        app_version=request.app_version,
     )
 
 

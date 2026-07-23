@@ -87,7 +87,13 @@ def _raise_for_status(status_code: int, body: Any) -> None:
             raise ActivationFailedError(detail or "Plan inactive", error_code=code)
         if "DEVICE_NOT_FOUND" in code:
             raise WrongDeviceError(detail or "Device not found", error_code=code)
+        if "PRODUCT_MISMATCH" in code:
+            raise ActivationFailedError(detail or "Product mismatch", error_code=code)
+        if "PRODUCT_RETIRED" in code:
+            raise ActivationFailedError(detail or "Product retired", error_code=code)
         raise LicenseError(detail or "Forbidden", error_code=code)
+    if status_code == 426:
+        raise ActivationFailedError(detail or "Upgrade required", error_code=error_code or "FORCE_UPGRADE_REQUIRED")
     raise LicenseError(f"Server error (HTTP {status_code}): {detail}", error_code=error_code)
 
 
@@ -114,6 +120,7 @@ class LicenseClient:
         timeout: float = 15.0,
         log_level: int = logging.INFO,
         app_version: str | None = None,
+        product_code: str | None = None,
     ) -> None:
         """Initialize the license client.
 
@@ -126,6 +133,7 @@ class LicenseClient:
             timeout: HTTP request timeout in seconds.
             log_level: Logging verbosity.
             app_version: Application version string sent during activation.
+            product_code: Internal code of the product (e.g. AVS_PCOPTIMIZER).
         """
         logging.basicConfig(level=log_level, format="%(name)s: %(message)s")
         logger.setLevel(log_level)
@@ -133,6 +141,7 @@ class LicenseClient:
         self._server_url = server_url.rstrip("/")
         self._timeout = timeout
         self._app_version = app_version
+        self._product_code = product_code
 
         if fingerprint:
             self._fingerprint = fingerprint
@@ -216,6 +225,7 @@ class LicenseClient:
             "device_name": device_name or platform.node(),
             "app_version": app_version or self._app_version,
             "windows_version": platform.version() if platform.system() == "Windows" else None,
+            "product_code": self._product_code,
         }
 
         data = self._post("activate", payload)
@@ -264,6 +274,8 @@ class LicenseClient:
         payload = {
             "license_key": info.license_key,
             "device_fingerprint": self._fingerprint,
+            "product_code": self._product_code,
+            "app_version": self._app_version,
         }
 
         data = self._post("validate", payload)

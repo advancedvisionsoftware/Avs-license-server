@@ -157,6 +157,39 @@
     </div>
 </div>
 
+<!-- Row 3b: Product Analytics -->
+<h6 class="text-secondary mb-2">Product Analytics</h6>
+<div class="row g-3 mb-4">
+    <div class="col-md-3 col-sm-6">
+        <div class="card p-3 stat-card text-center">
+            <div class="stat-number text-info" id="paTopProduct">—</div>
+            <small class="text-secondary">Top Product (by licenses)</small>
+        </div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+        <div class="card p-3 stat-card text-center">
+            <div class="stat-number text-success" id="paMostActive">—</div>
+            <small class="text-secondary">Most Active Product</small>
+        </div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+        <div class="card p-3 stat-card text-center">
+            <div class="stat-number text-primary" id="paTotalProducts">—</div>
+            <small class="text-secondary">Total Products</small>
+        </div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+        <div class="card p-3 stat-card text-center">
+            <div class="stat-number text-warning" id="paProductLicenses">—</div>
+            <small class="text-secondary">Product Licenses</small>
+        </div>
+    </div>
+</div>
+<div class="card p-3 mb-4">
+    <h6 class="text-light mb-3">Licenses by Product</h6>
+    <div id="productBars"></div>
+</div>
+
 <!-- Row 4: Recent Activity -->
 <h6 class="text-secondary mb-2">Recent Activity</h6>
 <div class="card p-3 mb-4">
@@ -487,10 +520,36 @@ async function loadSystemHealth() {
 }
 
 // ── Init ──────────────────────────────────────────────────
+function loadProductAnalytics() {
+    fetch('/admin/api/products/dashboard').then(r => r.json()).then(d => {
+        document.getElementById('paTotalProducts').textContent = d.total_products;
+        document.getElementById('paProductLicenses').textContent = d.total_licenses;
+    });
+    fetch('/admin/api/products/analytics').then(r => r.json()).then(d => {
+        document.getElementById('paTopProduct').textContent = d.top_product ? d.top_product.label : '—';
+        document.getElementById('paMostActive').textContent = d.most_active_product ? d.most_active_product.label : '—';
+        const container = document.getElementById('productBars');
+        container.innerHTML = '';
+        if (!d.licenses_by_product || d.licenses_by_product.length === 0) {
+            container.innerHTML = '<p class="text-secondary">No product data available</p>';
+            return;
+        }
+        const maxCount = Math.max(...d.licenses_by_product.map(x => x.count), 1);
+        d.licenses_by_product.forEach(item => {
+            const pct = Math.round((item.count / maxCount) * 100);
+            container.innerHTML += `<div class="mb-2">
+                <div class="d-flex justify-content-between"><span class="text-light small">${item.label}</span><span class="text-secondary small">${item.count}</span></div>
+                <div class="progress" style="height:8px;background:#0f3460;"><div class="progress-bar bg-info" style="width:${pct}%"></div></div>
+            </div>`;
+        });
+    });
+}
+
 function loadAll() {
     loadSummary();
     loadActivity();
     loadCharts('30d');
+    loadProductAnalytics();
     loadRecentActivity();
     loadExpiringLicenses(7);
     loadRecentCustomers();

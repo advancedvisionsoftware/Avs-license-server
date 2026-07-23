@@ -10,6 +10,7 @@ from app.models.customer_note import CustomerNote
 from app.models.device import Device
 from app.models.license import License
 from app.models.license_plan import LicensePlan
+from app.models.product import Product
 from app.models.user import User
 
 __all__ = [
@@ -19,5 +20,6 @@ __all__ = [
     "Device",
     "License",
     "LicensePlan",
+    "Product",
     "User",
 ]

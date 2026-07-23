@@ -87,6 +87,13 @@
                         </div>
                     </div>
                     <div class="mb-3">
+                        <label class="form-label text-light">Product</label>
+                        <select id="genProductSelect" class="form-select" onchange="filterPlansByProduct()">
+                            <option value="">— No product —</option>
+                        </select>
+                        <small class="text-secondary">Plans will filter based on the selected product.</small>
+                    </div>
+                    <div class="mb-3">
                         <label class="form-label text-light">Plan</label>
                         <select name="plan_id" id="genPlanSelect" class="form-select" required></select>
                     </div>
@@ -304,8 +311,11 @@ function showToast(msg, type) {
     setTimeout(() => { container.innerHTML = ''; }, 4000);
 }
 
+let allPlans = [];
+
 function loadPlansIntoSelects() {
     fetch('/admin/api/plans').then(r => r.json()).then(plans => {
+        allPlans = plans;
         const filterSel = document.getElementById('licPlan');
         const genSel = document.getElementById('genPlanSelect');
         const changeSel = document.getElementById('changePlanSelect');
@@ -314,6 +324,29 @@ function loadPlansIntoSelects() {
             genSel.innerHTML += `<option value="${p.id}">${p.name} (${p.max_devices} devices)</option>`;
             changeSel.innerHTML += `<option value="${p.id}">${p.name}</option>`;
         });
+    });
+    // Load products into the generate modal
+    fetch('/admin/api/products?limit=200').then(r => r.json()).then(data => {
+        const sel = document.getElementById('genProductSelect');
+        data.items.forEach(p => {
+            sel.innerHTML += `<option value="${p.id}">${p.name} (${p.internal_code})</option>`;
+        });
+    });
+}
+
+function filterPlansByProduct() {
+    const productId = document.getElementById('genProductSelect').value;
+    const genSel = document.getElementById('genPlanSelect');
+    genSel.innerHTML = '';
+    const filtered = productId
+        ? allPlans.filter(p => p.product_id == productId)
+        : allPlans;
+    if (filtered.length === 0) {
+        genSel.innerHTML = '<option value="" disabled>No plans for this product</option>';
+        return;
+    }
+    filtered.forEach(p => {
+        genSel.innerHTML += `<option value="${p.id}">${p.name} (${p.max_devices} devices)</option>`;
     });
 }
 
@@ -483,6 +516,8 @@ function submitChangePlan() {
 function submitGenerate() {
     const form = document.getElementById('genLicenseForm');
     const fd = new FormData(form);
+    const productId = document.getElementById('genProductSelect').value;
+    if (productId) fd.append('product_id', productId);
     fetch('/admin/api/licenses', { method: 'POST', body: fd }).then(r => {
         if (r.status === 201) return r.json();
         throw new Error('Failed');

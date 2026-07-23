@@ -17,6 +17,7 @@ from app.models.audit_log import AuditLog
 from app.models.device import Device
 from app.models.license import License
 from app.models.license_plan import LicensePlan
+from app.models.product import Product
 from app.models.user import User
 from app.schemas.license import (
     ActivateResponse,
@@ -28,6 +29,57 @@ from app.schemas.license import (
 # ── Constants ────────────────────────────────────────────────
 
 GRACE_PERIOD_DAYS: int = 7
+
+
+def _parse_version(version: str) -> tuple[int, ...]:
+    """Parse a version string like '1.2.3' into a comparable tuple."""
+    parts = []
+    for part in version.split("."):
+        try:
+            parts.append(int(part))
+        except ValueError:
+            parts.append(0)
+    return tuple(parts)
+
+
+def _check_version_compliance(product: Product, app_version: str | None) -> tuple[str | None, bool]:
+    """Check app version against product minimum and force-upgrade versions.
+
+    Returns (warning_message, force_upgrade).
+    """
+    if app_version is None or not app_version.strip():
+        return None, False
+
+    app_ver = _parse_version(app_version)
+
+    # Check force upgrade version
+    if product.force_upgrade_version:
+        force_ver = _parse_version(product.force_upgrade_version)
+        if app_ver < force_ver:
+            return (
+                f"Your version ({app_version}) is below the required version ({product.force_upgrade_version}). Please upgrade immediately.",
+                True,
+            )
+
+    # Check minimum version
+    if product.minimum_version:
+        min_ver = _parse_version(product.minimum_version)
+        if app_ver < min_ver:
+            return (
+                f"Your version ({app_version}) is below the minimum supported version ({product.minimum_version}). Please upgrade.",
+                True,
+            )
+
+    # Check latest version (warning only)
+    if product.latest_version:
+        latest_ver = _parse_version(product.latest_version)
+        if app_ver < latest_ver:
+            return (
+                f"A newer version is available ({product.latest_version}). Consider upgrading.",
+                False,
+            )
+
+    return None, False
 
 
 # ── Helpers ──────────────────────────────────────────────────
@@ -114,6 +166,7 @@ def activate_license(
     device_name: str | None = None,
     app_version: str | None = None,
     windows_version: str | None = None,
+    product_code: str | None = None,
 ) -> ActivateResponse:
     """Activate a license for a device.
 
@@ -190,6 +243,62 @@ def activate_license(
             status_code=403,
             detail={"detail": "License has expired", "error_code": "LICENSE_EXPIRED"},
         )
+
+    # 3b. Check product code matches (if provided and license has a product)
+    version_warning: str | None = None
+    force_upgrade = False
+
+    if product_code is not None and license_.product_id is not None:
+        product = session.get(Product, license_.product_id)
+        if product is None or product.internal_code != product_code:
+            _create_audit_log(
+                session,
+                action="license.activate.failed",
+                license_=license_,
+                device=None,
+                user=license_.user,
+                description=f"Activation failed — product mismatch: expected '{product.internal_code if product else 'None'}', got '{product_code}'",
+                metadata={"expected_product": product.internal_code if product else None, "provided_product_code": product_code},
+            )
+            session.commit()
+            raise HTTPException(
+                status_code=403,
+                detail={"detail": "License does not belong to the requested product", "error_code": "PRODUCT_MISMATCH"},
+            )
+
+        # Check product status
+        if product.status == "retired":
+            _create_audit_log(
+                session,
+                action="license.activate.failed",
+                license_=license_,
+                device=None,
+                user=license_.user,
+                description=f"Activation failed — product '{product.name}' is retired",
+            )
+            session.commit()
+            raise HTTPException(
+                status_code=403,
+                detail={"detail": f"Product '{product.name}' is retired", "error_code": "PRODUCT_RETIRED"},
+            )
+
+        # Check version compliance
+        version_warning, force_upgrade = _check_version_compliance(product, app_version)
+        if force_upgrade:
+            _create_audit_log(
+                session,
+                action="license.activate.failed",
+                license_=license_,
+                device=None,
+                user=license_.user,
+                description=f"Activation blocked — app version {app_version} below required version",
+                metadata={"app_version": app_version, "force_upgrade_version": product.force_upgrade_version, "minimum_version": product.minimum_version},
+            )
+            session.commit()
+            raise HTTPException(
+                status_code=426,
+                detail={"detail": version_warning, "error_code": "FORCE_UPGRADE_REQUIRED"},
+            )
 
     # 4. Check plan is active
     if not license_.plan.is_active:
@@ -336,6 +445,8 @@ def activate_license(
         grace_expiry=license_.grace_expiry,
         remaining_devices=max(remaining, 0),
         activation_success=True,
+        version_warning=version_warning,
+        force_upgrade=force_upgrade,
     )
 
 
@@ -347,6 +458,8 @@ def validate_license(
     *,
     license_key: str,
     device_fingerprint: str,
+    product_code: str | None = None,
+    app_version: str | None = None,
 ) -> ValidateResponse:
     """Validate a license for a specific device.
 
@@ -424,6 +537,46 @@ def validate_license(
             detail={"detail": "License has expired", "error_code": "LICENSE_EXPIRED"},
         )
 
+    # Check product code if provided and license has a product
+    version_warning: str | None = None
+    force_upgrade = False
+
+    if product_code is not None and license_.product_id is not None:
+        product = session.get(Product, license_.product_id)
+        if product is None or product.internal_code != product_code:
+            _create_audit_log(
+                session,
+                action="license.validate.failed",
+                license_=license_,
+                device=device,
+                user=license_.user,
+                description=f"Validation failed — product mismatch",
+                metadata={"provided_product_code": product_code},
+            )
+            session.commit()
+            raise HTTPException(
+                status_code=403,
+                detail={"detail": "License does not belong to the requested product", "error_code": "PRODUCT_MISMATCH"},
+            )
+
+        # Check version compliance
+        version_warning, force_upgrade = _check_version_compliance(product, app_version)
+        if force_upgrade:
+            _create_audit_log(
+                session,
+                action="license.validate.failed",
+                license_=license_,
+                device=device,
+                user=license_.user,
+                description=f"Validation blocked — app version {app_version} below required version",
+                metadata={"app_version": app_version},
+            )
+            session.commit()
+            raise HTTPException(
+                status_code=426,
+                detail={"detail": version_warning, "error_code": "FORCE_UPGRADE_REQUIRED"},
+            )
+
     # Update last_seen
     device.last_seen = datetime.now(timezone.utc)
 
@@ -446,6 +599,8 @@ def validate_license(
         status=license_.status,
         expiry=license_.expiry_date,
         grace=license_.grace_expiry,
+        version_warning=version_warning,
+        force_upgrade=force_upgrade,
     )
 
 

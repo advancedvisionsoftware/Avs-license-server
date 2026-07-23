@@ -294,11 +294,14 @@ async def api_generate_license(
     first_name: str = Form(...),
     last_name: str = Form(...),
     plan_id: int = Form(...),
+    product_id: int = Form(None),
     db: Session = Depends(get_db),
 ) -> JSONResponse:
     if not is_authenticated(request):
         raise HTTPException(status_code=401, detail="Not authenticated")
-    result = admin_service.generate_license(db, email, first_name, last_name, plan_id)
+    result = admin_service.generate_license_for_product(
+        db, email, first_name, last_name, plan_id, product_id=product_id
+    )
     return JSONResponse(result, status_code=201)
 
 
@@ -401,6 +404,7 @@ async def api_create_plan(
     max_devices: int = Form(1),
     is_active: bool = Form(True),
     description: str = Form(None),
+    product_id: int = Form(None),
     db: Session = Depends(get_db),
 ) -> JSONResponse:
     if not is_authenticated(request):
@@ -414,6 +418,7 @@ async def api_create_plan(
             max_devices=max_devices,
             is_active=is_active,
             description=description if description else None,
+            product_id=product_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -430,6 +435,7 @@ async def api_update_plan(
     max_devices: int = Form(None),
     is_active: bool = Form(None),
     description: str = Form(None),
+    product_id: int = Form(None),
     db: Session = Depends(get_db),
 ) -> JSONResponse:
     if not is_authenticated(request):
@@ -444,6 +450,7 @@ async def api_update_plan(
             max_devices=max_devices,
             is_active=is_active,
             description=description if description else None,
+            product_id=product_id,
         )
     except ValueError as exc:
         msg = str(exc)
@@ -777,6 +784,243 @@ async def api_get_customer_devices(
     if devices is None:
         raise HTTPException(status_code=404, detail="Customer not found")
     return JSONResponse(devices)
+
+
+# ── API: Customer Notes ─────────────────────────────────────
+
+
+# ── HTML: Products page ─────────────────────────────────────
+
+
+@router.get("/products", response_class=HTMLResponse)
+async def admin_products_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="products.html")
+
+
+@router.get("/products/{product_id}", response_class=HTMLResponse)
+async def admin_product_detail_page(request: Request, product_id: int):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(
+        request=request, name="product_detail.html", context={"product_id": product_id}
+    )
+
+
+# ── API: Products ───────────────────────────────────────────
+
+
+@router.get("/api/products")
+async def api_list_products(
+    request: Request,
+    search: str | None = None,
+    status: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.list_products(db, search=search, status=status, limit=limit, offset=offset)
+    return JSONResponse(result)
+
+
+@router.get("/api/products/dashboard")
+async def api_product_dashboard(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_product_dashboard_stats(db))
+
+
+@router.get("/api/products/analytics")
+async def api_product_analytics(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_product_analytics(db))
+
+
+@router.get("/api/products/{product_id}")
+async def api_get_product(
+    request: Request,
+    product_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.get_product(db, product_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return JSONResponse(result)
+
+
+@router.post("/api/products")
+async def api_create_product(
+    request: Request,
+    name: str = Form(...),
+    internal_code: str = Form(...),
+    display_name: str = Form(None),
+    description: str = Form(None),
+    current_version: str = Form(None),
+    minimum_version: str = Form(None),
+    latest_version: str = Form(None),
+    force_upgrade_version: str = Form(None),
+    website: str = Form(None),
+    support_email: str = Form(None),
+    icon: str = Form(None),
+    status: str = Form("active"),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.create_product(
+            db,
+            name=name,
+            internal_code=internal_code,
+            display_name=display_name if display_name else None,
+            description=description if description else None,
+            current_version=current_version if current_version else None,
+            minimum_version=minimum_version if minimum_version else None,
+            latest_version=latest_version if latest_version else None,
+            force_upgrade_version=force_upgrade_version if force_upgrade_version else None,
+            website=website if website else None,
+            support_email=support_email if support_email else None,
+            icon=icon if icon else None,
+            status=status,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result, status_code=201)
+
+
+@router.put("/api/products/{product_id}")
+async def api_update_product(
+    request: Request,
+    product_id: int,
+    name: str = Form(None),
+    internal_code: str = Form(None),
+    display_name: str = Form(None),
+    description: str = Form(None),
+    current_version: str = Form(None),
+    minimum_version: str = Form(None),
+    latest_version: str = Form(None),
+    force_upgrade_version: str = Form(None),
+    website: str = Form(None),
+    support_email: str = Form(None),
+    icon: str = Form(None),
+    status: str = Form(None),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.update_product(
+            db,
+            product_id,
+            name=name if name else None,
+            internal_code=internal_code if internal_code else None,
+            display_name=display_name if display_name else None,
+            description=description if description else None,
+            current_version=current_version if current_version else None,
+            minimum_version=minimum_version if minimum_version else None,
+            latest_version=latest_version if latest_version else None,
+            force_upgrade_version=force_upgrade_version if force_upgrade_version else None,
+            website=website if website else None,
+            support_email=support_email if support_email else None,
+            icon=icon if icon else None,
+            status=status if status else None,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=400, detail=msg)
+    return JSONResponse(result)
+
+
+@router.delete("/api/products/{product_id}")
+async def api_delete_product(
+    request: Request,
+    product_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.delete_product(db, product_id)
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=409, detail=msg)
+    return JSONResponse(result)
+
+
+@router.get("/api/products/{product_id}/stats")
+async def api_product_stats(
+    request: Request,
+    product_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.get_product_stats(db, product_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return JSONResponse(result)
+
+
+@router.get("/api/products/{product_id}/plans")
+async def api_product_plans(
+    request: Request,
+    product_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.get_product_plans(db, product_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return JSONResponse(result)
+
+
+@router.get("/api/products/{product_id}/licenses")
+async def api_product_licenses(
+    request: Request,
+    product_id: int,
+    limit: int = 20,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.get_product_licenses(db, product_id, limit=limit, offset=offset)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return JSONResponse(result)
+
+
+@router.get("/api/products/{product_id}/devices")
+async def api_product_devices(
+    request: Request,
+    product_id: int,
+    limit: int = 20,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.get_product_devices(db, product_id, limit=limit, offset=offset)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return JSONResponse(result)
 
 
 # ── API: Customer Notes ─────────────────────────────────────

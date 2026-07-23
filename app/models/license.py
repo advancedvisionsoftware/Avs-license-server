@@ -28,6 +28,9 @@ class License(Base):
     plan_id: Mapped[int] = mapped_column(
         ForeignKey("license_plans.id", ondelete="RESTRICT"), nullable=False, index=True
     )
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     status: Mapped[str] = mapped_column(
         String(50), nullable=False, default="inactive", index=True
     )
@@ -50,6 +53,7 @@ class License(Base):
     # ── Relationships ────────────────────────────────────────
     user: Mapped["User"] = relationship("User", back_populates="licenses")
     plan: Mapped["LicensePlan"] = relationship("LicensePlan", back_populates="licenses")
+    product: Mapped["Product | None"] = relationship("Product", back_populates="licenses")
     devices: Mapped[list["Device"]] = relationship(
         "Device", back_populates="license", cascade="all, delete-orphan"
     )

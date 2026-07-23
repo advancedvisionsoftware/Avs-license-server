@@ -18,6 +18,7 @@ from app.models.customer_note import CustomerNote
 from app.models.device import Device
 from app.models.license import License
 from app.models.license_plan import LicensePlan
+from app.models.product import Product
 from app.models.user import User
 
 GRACE_PERIOD_DAYS = 7
@@ -1128,6 +1129,8 @@ def list_plans(session: Session) -> list[dict[str, Any]]:
             "max_devices": p.max_devices,
             "is_active": p.is_active,
             "description": p.description,
+            "product_id": p.product_id,
+            "product_name": p.product.name if p.product else None,
         }
         for p in plans
     ]
@@ -1142,6 +1145,7 @@ def create_plan(
     max_devices: int = 1,
     is_active: bool = True,
     description: str | None = None,
+    product_id: int | None = None,
 ) -> dict[str, Any]:
     existing = session.execute(
         select(LicensePlan).where(LicensePlan.name == name)
@@ -1159,6 +1163,7 @@ def create_plan(
         max_devices=max_devices,
         is_active=is_active,
         description=description,
+        product_id=product_id,
     )
     session.add(plan)
     session.commit()
@@ -1171,6 +1176,8 @@ def create_plan(
         "max_devices": plan.max_devices,
         "is_active": plan.is_active,
         "description": plan.description,
+        "product_id": plan.product_id,
+        "product_name": plan.product.name if plan.product else None,
     }
 
 
@@ -1184,6 +1191,7 @@ def update_plan(
     max_devices: int | None = None,
     is_active: bool | None = None,
     description: str | None = None,
+    product_id: int | None = None,
 ) -> dict[str, Any]:
     plan = session.get(LicensePlan, plan_id)
     if plan is None:
@@ -1212,6 +1220,9 @@ def update_plan(
     if description is not None:
         plan.description = description
 
+    if product_id is not None:
+        plan.product_id = product_id
+
     session.commit()
     session.refresh(plan)
     return {
@@ -1222,6 +1233,8 @@ def update_plan(
         "max_devices": plan.max_devices,
         "is_active": plan.is_active,
         "description": plan.description,
+        "product_id": plan.product_id,
+        "product_name": plan.product.name if plan.product else None,
     }
 
 
@@ -1918,3 +1931,500 @@ def delete_customer_note(session: Session, note_id: int) -> bool:
     session.delete(note)
     session.commit()
     return True
+
+
+# ── Product Management ──────────────────────────────────────
+
+
+def _product_to_dict(p: Product) -> dict[str, Any]:
+    return {
+        "id": p.id,
+        "name": p.name,
+        "internal_code": p.internal_code,
+        "display_name": p.display_name,
+        "description": p.description,
+        "current_version": p.current_version,
+        "minimum_version": p.minimum_version,
+        "latest_version": p.latest_version,
+        "force_upgrade_version": p.force_upgrade_version,
+        "website": p.website,
+        "support_email": p.support_email,
+        "icon": p.icon,
+        "status": p.status,
+        "created_at": _ensure_aware(p.created_at).isoformat() if p.created_at else None,
+        "updated_at": _ensure_aware(p.updated_at).isoformat() if p.updated_at else None,
+    }
+
+
+def list_products(
+    session: Session,
+    *,
+    search: str | None = None,
+    status: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> dict[str, Any]:
+    query = select(Product)
+    count_query = select(sa_func.count()).select_from(Product)
+
+    if search:
+        pattern = f"%{search}%"
+        filt = or_(Product.name.ilike(pattern), Product.internal_code.ilike(pattern), Product.display_name.ilike(pattern))
+        query = query.where(filt)
+        count_query = count_query.where(filt)
+
+    if status:
+        query = query.where(Product.status == status)
+        count_query = count_query.where(Product.status == status)
+
+    total = session.execute(count_query).scalar_one()
+    products = session.execute(
+        query.order_by(Product.id.desc()).limit(limit).offset(offset)
+    ).scalars().all()
+
+    items = []
+    for p in products:
+        d = _product_to_dict(p)
+        d["plan_count"] = session.execute(
+            select(sa_func.count()).select_from(LicensePlan).where(LicensePlan.product_id == p.id)
+        ).scalar_one()
+        d["license_count"] = session.execute(
+            select(sa_func.count()).select_from(License).where(License.product_id == p.id)
+        ).scalar_one()
+        d["device_count"] = session.execute(
+            select(sa_func.count())
+            .select_from(Device)
+            .join(License, Device.license_id == License.id)
+            .where(License.product_id == p.id)
+        ).scalar_one()
+        items.append(d)
+
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+def get_product(session: Session, product_id: int) -> dict[str, Any] | None:
+    p = session.get(Product, product_id)
+    if p is None:
+        return None
+    d = _product_to_dict(p)
+    d["plan_count"] = session.execute(
+        select(sa_func.count()).select_from(LicensePlan).where(LicensePlan.product_id == p.id)
+    ).scalar_one()
+    d["license_count"] = session.execute(
+        select(sa_func.count()).select_from(License).where(License.product_id == p.id)
+    ).scalar_one()
+    d["device_count"] = session.execute(
+        select(sa_func.count())
+        .select_from(Device)
+        .join(License, Device.license_id == License.id)
+        .where(License.product_id == p.id)
+    ).scalar_one()
+    return d
+
+
+def get_product_by_code(session: Session, internal_code: str) -> Product | None:
+    return session.execute(
+        select(Product).where(Product.internal_code == internal_code)
+    ).scalar_one_or_none()
+
+
+def create_product(
+    session: Session,
+    *,
+    name: str,
+    internal_code: str,
+    display_name: str | None = None,
+    description: str | None = None,
+    current_version: str | None = None,
+    minimum_version: str | None = None,
+    latest_version: str | None = None,
+    force_upgrade_version: str | None = None,
+    website: str | None = None,
+    support_email: str | None = None,
+    icon: str | None = None,
+    status: str = "active",
+) -> dict[str, Any]:
+    existing = session.execute(
+        select(Product).where(Product.internal_code == internal_code)
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise ValueError(f"Product with internal_code '{internal_code}' already exists")
+
+    if status not in ("active", "beta", "deprecated", "retired"):
+        raise ValueError(f"Invalid status: {status}")
+
+    p = Product(
+        name=name,
+        internal_code=internal_code,
+        display_name=display_name,
+        description=description,
+        current_version=current_version,
+        minimum_version=minimum_version,
+        latest_version=latest_version,
+        force_upgrade_version=force_upgrade_version,
+        website=website,
+        support_email=support_email,
+        icon=icon,
+        status=status,
+    )
+    session.add(p)
+    session.flush()
+
+    _create_admin_audit_log(
+        session,
+        action="admin.product.create",
+        description=f"Admin created product '{name}' ({internal_code})",
+        metadata={"product_id": p.id, "internal_code": internal_code},
+    )
+    session.commit()
+    return _product_to_dict(p)
+
+
+def update_product(
+    session: Session,
+    product_id: int,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    p = session.get(Product, product_id)
+    if p is None:
+        raise ValueError("Product not found")
+
+    if "status" in kwargs and kwargs["status"] is not None:
+        if kwargs["status"] not in ("active", "beta", "deprecated", "retired"):
+            raise ValueError(f"Invalid status: {kwargs['status']}")
+
+    if "internal_code" in kwargs and kwargs["internal_code"] is not None:
+        existing = session.execute(
+            select(Product).where(Product.internal_code == kwargs["internal_code"], Product.id != product_id)
+        ).scalar_one_or_none()
+        if existing is not None:
+            raise ValueError(f"Product with internal_code '{kwargs['internal_code']}' already exists")
+
+    for key, value in kwargs.items():
+        if value is not None and hasattr(p, key):
+            setattr(p, key, value)
+
+    _create_admin_audit_log(
+        session,
+        action="admin.product.update",
+        description=f"Admin updated product '{p.name}' ({p.internal_code})",
+        metadata={"product_id": p.id},
+    )
+    session.commit()
+    return _product_to_dict(p)
+
+
+def delete_product(session: Session, product_id: int) -> dict[str, Any]:
+    p = session.get(Product, product_id)
+    if p is None:
+        raise ValueError("Product not found")
+
+    license_count = session.execute(
+        select(sa_func.count()).select_from(License).where(License.product_id == p.id)
+    ).scalar_one()
+    if license_count > 0:
+        raise ValueError(f"Cannot delete product with {license_count} associated licenses")
+
+    _create_admin_audit_log(
+        session,
+        action="admin.product.delete",
+        description=f"Admin deleted product '{p.name}' ({p.internal_code})",
+        metadata={"product_id": p.id, "internal_code": p.internal_code},
+    )
+    session.delete(p)
+    session.commit()
+    return {"success": True, "message": "Product deleted"}
+
+
+def get_product_stats(session: Session, product_id: int) -> dict[str, Any] | None:
+    p = session.get(Product, product_id)
+    if p is None:
+        return None
+
+    total_licenses = session.execute(
+        select(sa_func.count()).select_from(License).where(License.product_id == p.id)
+    ).scalar_one()
+
+    total_activations = session.execute(
+        select(sa_func.count())
+        .select_from(Activation)
+        .join(License, Activation.license_id == License.id)
+        .where(License.product_id == p.id)
+    ).scalar_one()
+
+    failed_activations = session.execute(
+        select(sa_func.count())
+        .select_from(AuditLog)
+        .where(AuditLog.action == "license.activate.failed", AuditLog.license_id.in_(
+            select(License.id).where(License.product_id == p.id)
+        ))
+    ).scalar_one()
+
+    total_devices = session.execute(
+        select(sa_func.count())
+        .select_from(Device)
+        .join(License, Device.license_id == License.id)
+        .where(License.product_id == p.id)
+    ).scalar_one()
+
+    total_customers = session.execute(
+        select(sa_func.count(sa_func.distinct(License.user_id)))
+        .select_from(License).where(License.product_id == p.id)
+    ).scalar_one()
+
+    validations = session.execute(
+        select(sa_func.count())
+        .select_from(AuditLog)
+        .where(AuditLog.action.like("license.validate%"), AuditLog.license_id.in_(
+            select(License.id).where(License.product_id == p.id)
+        ))
+    ).scalar_one()
+
+    refresh_requests = session.execute(
+        select(sa_func.count())
+        .select_from(AuditLog)
+        .where(AuditLog.action.like("license.refresh%"), AuditLog.license_id.in_(
+            select(License.id).where(License.product_id == p.id)
+        ))
+    ).scalar_one()
+
+    return {
+        "product_id": p.id,
+        "product_name": p.name,
+        "customers": total_customers,
+        "licenses": total_licenses,
+        "devices": total_devices,
+        "activations": total_activations,
+        "failed_activations": failed_activations,
+        "validations": validations,
+        "refresh_requests": refresh_requests,
+    }
+
+
+def get_product_plans(session: Session, product_id: int) -> list[dict[str, Any]] | None:
+    p = session.get(Product, product_id)
+    if p is None:
+        return None
+    plans = session.execute(
+        select(LicensePlan).where(LicensePlan.product_id == product_id).order_by(LicensePlan.id)
+    ).scalars().all()
+    return [
+        {
+            "id": pl.id,
+            "name": pl.name,
+            "edition": pl.edition,
+            "duration_days": pl.duration_days,
+            "max_devices": pl.max_devices,
+            "is_active": pl.is_active,
+            "description": pl.description,
+            "product_id": pl.product_id,
+        }
+        for pl in plans
+    ]
+
+
+def get_product_licenses(
+    session: Session, product_id: int, *, limit: int = 20, offset: int = 0
+) -> dict[str, Any] | None:
+    p = session.get(Product, product_id)
+    if p is None:
+        return None
+    query = select(License).where(License.product_id == product_id)
+    total = session.execute(
+        select(sa_func.count()).select_from(License).where(License.product_id == product_id)
+    ).scalar_one()
+    licenses = session.execute(
+        query.order_by(License.created_at.desc()).limit(limit).offset(offset)
+    ).scalars().all()
+    items = []
+    for lic in licenses:
+        items.append({
+            "id": str(lic.id),
+            "license_key": lic.license_key,
+            "status": lic.status,
+            "email": lic.user.email if lic.user else "—",
+            "plan_name": lic.plan.name if lic.plan else "—",
+            "expiry": _ensure_aware(lic.expiry_date).isoformat() if lic.expiry_date else None,
+            "created_at": _ensure_aware(lic.created_at).isoformat() if lic.created_at else None,
+        })
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+def get_product_devices(
+    session: Session, product_id: int, *, limit: int = 20, offset: int = 0
+) -> dict[str, Any] | None:
+    p = session.get(Product, product_id)
+    if p is None:
+        return None
+    query = (
+        select(Device)
+        .join(License, Device.license_id == License.id)
+        .where(License.product_id == product_id)
+    )
+    total = session.execute(
+        select(sa_func.count())
+        .select_from(Device)
+        .join(License, Device.license_id == License.id)
+        .where(License.product_id == product_id)
+    ).scalar_one()
+    devices = session.execute(
+        query.order_by(Device.created_at.desc()).limit(limit).offset(offset)
+    ).scalars().all()
+    items = []
+    for dev in devices:
+        items.append({
+            "id": str(dev.id),
+            "device_fingerprint": dev.device_fingerprint,
+            "device_name": dev.device_name or "—",
+            "status": dev.status,
+            "app_version": dev.app_version or "—",
+            "windows_version": dev.windows_version or "—",
+            "activated_at": _ensure_aware(dev.activated_at).isoformat() if dev.activated_at else None,
+            "last_seen": _ensure_aware(dev.last_seen).isoformat() if dev.last_seen else None,
+            "license_key": dev.license.license_key if dev.license else "—",
+        })
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+def get_product_dashboard_stats(session: Session) -> dict[str, Any]:
+    total = session.execute(select(sa_func.count()).select_from(Product)).scalar_one()
+    active = session.execute(
+        select(sa_func.count()).select_from(Product).where(Product.status == "active")
+    ).scalar_one()
+    beta = session.execute(
+        select(sa_func.count()).select_from(Product).where(Product.status == "beta")
+    ).scalar_one()
+    retired = session.execute(
+        select(sa_func.count()).select_from(Product).where(Product.status == "retired")
+    ).scalar_one()
+    total_licenses = session.execute(
+        select(sa_func.count()).select_from(License).where(License.product_id.isnot(None))
+    ).scalar_one()
+    total_activations = session.execute(
+        select(sa_func.count())
+        .select_from(Activation)
+        .join(License, Activation.license_id == License.id)
+        .where(License.product_id.isnot(None))
+    ).scalar_one()
+    return {
+        "total_products": total,
+        "active_products": active,
+        "beta_products": beta,
+        "retired_products": retired,
+        "total_licenses": total_licenses,
+        "total_activations": total_activations,
+    }
+
+
+def get_product_analytics(session: Session) -> dict[str, Any]:
+    products = session.execute(select(Product).order_by(Product.id)).scalars().all()
+
+    licenses_by_product: list[dict] = []
+    activations_by_product: list[dict] = []
+    customers_by_product: list[dict] = []
+    devices_by_product: list[dict] = []
+
+    for p in products:
+        lic_count = session.execute(
+            select(sa_func.count()).select_from(License).where(License.product_id == p.id)
+        ).scalar_one()
+        act_count = session.execute(
+            select(sa_func.count())
+            .select_from(Activation)
+            .join(License, Activation.license_id == License.id)
+            .where(License.product_id == p.id)
+        ).scalar_one()
+        cust_count = session.execute(
+            select(sa_func.count(sa_func.distinct(License.user_id)))
+            .select_from(License).where(License.product_id == p.id)
+        ).scalar_one()
+        dev_count = session.execute(
+            select(sa_func.count())
+            .select_from(Device)
+            .join(License, Device.license_id == License.id)
+            .where(License.product_id == p.id)
+        ).scalar_one()
+
+        licenses_by_product.append({"label": p.name, "count": lic_count})
+        activations_by_product.append({"label": p.name, "count": act_count})
+        customers_by_product.append({"label": p.name, "count": cust_count})
+        devices_by_product.append({"label": p.name, "count": dev_count})
+
+    top_product = max(licenses_by_product, key=lambda x: x["count"]) if licenses_by_product else {"label": "—", "count": 0}
+    most_active = max(activations_by_product, key=lambda x: x["count"]) if activations_by_product else {"label": "—", "count": 0}
+
+    return {
+        "licenses_by_product": licenses_by_product,
+        "activations_by_product": activations_by_product,
+        "customers_by_product": customers_by_product,
+        "devices_by_product": devices_by_product,
+        "top_product": top_product,
+        "most_active_product": most_active,
+    }
+
+
+def generate_license_for_product(
+    session: Session,
+    email: str,
+    first_name: str,
+    last_name: str,
+    plan_id: int,
+    product_id: int | None = None,
+) -> dict[str, Any]:
+    plan = session.get(LicensePlan, plan_id)
+    if plan is None:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Plan not found")
+
+    if product_id is not None:
+        product = session.get(Product, product_id)
+        if product is None:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=404, detail="Product not found")
+
+    user = session.execute(
+        select(User).where(User.email == email)
+    ).scalar_one_or_none()
+
+    if user is None:
+        user = User(email=email, first_name=first_name, last_name=last_name)
+        session.add(user)
+        session.flush()
+    else:
+        user.first_name = first_name
+        user.last_name = last_name
+
+    license_key = _generate_license_key()
+    while session.execute(
+        select(License).where(License.license_key == license_key)
+    ).scalar_one_or_none():
+        license_key = _generate_license_key()
+
+    lic = License(
+        license_key=license_key,
+        user_id=user.id,
+        plan_id=plan.id,
+        product_id=product_id,
+        status="inactive",
+    )
+    session.add(lic)
+    session.flush()
+
+    _create_admin_audit_log(
+        session,
+        action="admin.license.generate",
+        license_=lic,
+        description=f"Admin generated new license {license_key} for {email}",
+        metadata={"email": email, "plan": plan.name, "product_id": product_id},
+    )
+    session.commit()
+
+    return {
+        "license_id": str(lic.id),
+        "license_key": lic.license_key,
+        "user_id": user.id,
+        "email": user.email,
+        "plan_name": plan.name,
+        "product_id": product_id,
+        "status": lic.status,
+    }
