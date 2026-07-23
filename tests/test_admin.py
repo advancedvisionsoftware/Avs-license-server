@@ -980,3 +980,286 @@ class TestLicenseTester:
         assert "extractError" in response.text
         assert "displayTestError" in response.text
         assert "logDebug" in response.text
+
+
+# ── Customer Management ─────────────────────────────────────
+
+
+class TestCustomerManagement:
+    """Tests for the Customer Management feature."""
+
+    def test_list_customers_empty(self, api_client: TestClient) -> None:
+        """List customers returns empty when no users exist."""
+        _login(api_client)
+        r = api_client.get("/admin/api/customers")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total"] == 0
+        assert data["customers"] == []
+
+    def test_list_customers_with_data(self, db_session: Session, api_client: TestClient) -> None:
+        """List customers returns seeded user with correct stats."""
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/customers")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total"] == 1
+        assert data["customers"][0]["email"] == "admin-test@example.com"
+        assert data["customers"][0]["license_count"] == 1
+        assert data["customers"][0]["active_licenses"] == 1
+        assert data["customers"][0]["active_devices"] == 1
+
+    def test_list_customers_search(self, db_session: Session, api_client: TestClient) -> None:
+        """Search filters customers by email/name."""
+        user, _, _, _ = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/customers?search=admin-test")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total"] == 1
+        assert data["customers"][0]["email"] == "admin-test@example.com"
+
+        r = api_client.get("/admin/api/customers?search=nonexistent")
+        assert r.status_code == 200
+        assert r.json()["total"] == 0
+
+    def test_list_customers_search_by_name(self, db_session: Session, api_client: TestClient) -> None:
+        """Search filters customers by first/last name."""
+        user, _, _, _ = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/customers?search=Admin")
+        assert r.status_code == 200
+        assert r.json()["total"] == 1
+
+    def test_create_customer(self, db_session: Session, api_client: TestClient) -> None:
+        """Create a new customer via API."""
+        _login(api_client)
+        r = api_client.post("/admin/api/customers", data={
+            "email": "newcustomer@example.com",
+            "first_name": "New",
+            "last_name": "Customer",
+            "notes": "Test note",
+        })
+        assert r.status_code == 201
+        data = r.json()
+        assert data["email"] == "newcustomer@example.com"
+        assert data["first_name"] == "New"
+        assert data["last_name"] == "Customer"
+        assert data["notes"] == "Test note"
+        assert "id" in data
+
+    def test_create_customer_duplicate_email(self, db_session: Session, api_client: TestClient) -> None:
+        """Creating a customer with existing email returns 400."""
+        user, _, _, _ = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.post("/admin/api/customers", data={
+            "email": "admin-test@example.com",
+            "first_name": "Dup",
+            "last_name": "User",
+        })
+        assert r.status_code == 400
+        assert "already exists" in r.json()["detail"].lower()
+
+    def test_update_customer(self, db_session: Session, api_client: TestClient) -> None:
+        """Update customer name and notes."""
+        user, _, _, _ = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.put(f"/admin/api/customers/{user.id}", data={
+            "first_name": "Updated",
+            "last_name": "Name",
+            "notes": "Updated notes",
+        })
+        assert r.status_code == 200
+        data = r.json()
+        assert data["first_name"] == "Updated"
+        assert data["last_name"] == "Name"
+        assert data["notes"] == "Updated notes"
+
+    def test_update_customer_email(self, db_session: Session, api_client: TestClient) -> None:
+        """Update customer email."""
+        user, _, _, _ = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.put(f"/admin/api/customers/{user.id}", data={
+            "email": "newemail@example.com",
+        })
+        assert r.status_code == 200
+        assert r.json()["email"] == "newemail@example.com"
+
+    def test_update_customer_email_taken(self, db_session: Session, api_client: TestClient) -> None:
+        """Updating to an email already in use returns 400."""
+        user1, _, _, _ = _seed_data(db_session)
+        user2 = User(email="other@example.com", first_name="Other", last_name="User")
+        db_session.add(user2)
+        db_session.commit()
+        _login(api_client)
+        r = api_client.put(f"/admin/api/customers/{user1.id}", data={
+            "email": "other@example.com",
+        })
+        assert r.status_code == 400
+        assert "already in use" in r.json()["detail"].lower()
+
+    def test_update_customer_not_found(self, api_client: TestClient) -> None:
+        """Updating non-existent customer returns 404."""
+        _login(api_client)
+        r = api_client.put("/admin/api/customers/99999", data={
+            "first_name": "Nope",
+        })
+        assert r.status_code == 404
+
+    def test_delete_customer_no_licenses(self, db_session: Session, api_client: TestClient) -> None:
+        """Delete a customer with no licenses succeeds."""
+        user = User(email="delete-me@example.com", first_name="Delete", last_name="Me")
+        db_session.add(user)
+        db_session.commit()
+        _login(api_client)
+        r = api_client.delete(f"/admin/api/customers/{user.id}")
+        assert r.status_code == 200
+        assert "deleted" in r.json()["message"].lower()
+
+    def test_delete_customer_with_inactive_licenses(self, db_session: Session, api_client: TestClient) -> None:
+        """Delete a customer with only inactive/expired licenses succeeds."""
+        user = User(email="inactive-lic@example.com", first_name="Inactive", last_name="Lic")
+        db_session.add(user)
+        db_session.flush()
+        plan = LicensePlan(name="TestPlan", duration_days=30, max_devices=1, is_active=True)
+        db_session.add(plan)
+        db_session.flush()
+        lic = License(
+            license_key="AVS-INACTIVE-001",
+            user_id=user.id,
+            plan_id=plan.id,
+            status="inactive",
+        )
+        db_session.add(lic)
+        db_session.commit()
+        _login(api_client)
+        r = api_client.delete(f"/admin/api/customers/{user.id}")
+        assert r.status_code == 200
+
+    def test_delete_customer_with_active_licenses(self, db_session: Session, api_client: TestClient) -> None:
+        """Delete a customer with active licenses returns 409."""
+        user, _, lic, _ = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.delete(f"/admin/api/customers/{user.id}")
+        assert r.status_code == 409
+        assert "active license" in r.json()["detail"].lower()
+
+    def test_delete_customer_not_found(self, api_client: TestClient) -> None:
+        """Deleting non-existent customer returns 404."""
+        _login(api_client)
+        r = api_client.delete("/admin/api/customers/99999")
+        assert r.status_code == 404
+
+    def test_get_customer_profile(self, db_session: Session, api_client: TestClient) -> None:
+        """Get customer profile returns full info with licenses and devices."""
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get(f"/admin/api/customers/{user.id}")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["email"] == "admin-test@example.com"
+        assert data["first_name"] == "Admin"
+        assert data["total_licenses"] == 1
+        assert data["active_licenses"] == 1
+        assert data["total_active_devices"] == 1
+        assert len(data["licenses"]) == 1
+        assert data["licenses"][0]["license_key"] == "AVS-ADMIN-0001"
+        assert len(data["licenses"][0]["devices"]) == 1
+        assert data["licenses"][0]["devices"][0]["device_fingerprint"] == "fp-admin-001"
+
+    def test_get_customer_profile_not_found(self, api_client: TestClient) -> None:
+        """Get profile for non-existent customer returns 404."""
+        _login(api_client)
+        r = api_client.get("/admin/api/customers/99999")
+        assert r.status_code == 404
+
+    def test_get_customer_profile_with_notes(self, db_session: Session, api_client: TestClient) -> None:
+        """Profile includes notes field."""
+        user = User(email="notes@example.com", first_name="Notes", last_name="Test", notes="Important customer")
+        db_session.add(user)
+        db_session.commit()
+        _login(api_client)
+        r = api_client.get(f"/admin/api/customers/{user.id}")
+        assert r.status_code == 200
+        assert r.json()["notes"] == "Important customer"
+
+    def test_customers_page_html(self, api_client: TestClient) -> None:
+        """Customers page renders with required elements."""
+        _login(api_client)
+        r = api_client.get("/admin/customers")
+        assert r.status_code == 200
+        assert "customers.html" not in r.text  # template name shouldn't appear
+        assert "Customers" in r.text
+        assert "customersTable" in r.text
+        assert "customerModal" in r.text
+        assert "loadCustomers" in r.text
+        assert "openCreate" in r.text
+        assert "openEdit" in r.text
+        assert "deleteCustomer" in r.text
+        assert "submitCustomer" in r.text
+
+    def test_customer_profile_page_html(self, db_session: Session, api_client: TestClient) -> None:
+        """Customer profile page renders with required elements."""
+        user, _, _, _ = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get(f"/admin/customers/{user.id}")
+        assert r.status_code == 200
+        assert "profileContainer" in r.text
+        assert "loadProfile" in r.text
+        assert "renderProfile" in r.text
+        assert "editCustomerModal" in r.text
+        assert "openEdit" in r.text
+        assert "deleteCustomer" in r.text
+
+    def test_customers_page_requires_auth(self, api_client: TestClient) -> None:
+        """Customers page redirects when not authenticated."""
+        r = api_client.get("/admin/customers", follow_redirects=False)
+        assert r.status_code == 302
+
+    def test_customer_profile_page_requires_auth(self, api_client: TestClient) -> None:
+        """Customer profile page redirects when not authenticated."""
+        r = api_client.get("/admin/customers/1", follow_redirects=False)
+        assert r.status_code == 302
+
+    def test_api_customers_requires_auth(self, api_client: TestClient) -> None:
+        """Customer API endpoints require authentication."""
+        assert api_client.get("/admin/api/customers").status_code == 401
+        assert api_client.post("/admin/api/customers", data={"email": "t@t.com", "first_name": "T", "last_name": "U"}).status_code == 401
+        assert api_client.get("/admin/api/customers/1").status_code == 401
+        assert api_client.put("/admin/api/customers/1", data={"first_name": "T"}).status_code == 401
+        assert api_client.delete("/admin/api/customers/1").status_code == 401
+
+    def test_customers_link_in_sidebar(self, api_client: TestClient) -> None:
+        """Sidebar contains link to customers page."""
+        _login(api_client)
+        r = api_client.get("/admin/")
+        assert r.status_code == 200
+        assert 'href="/admin/customers"' in r.text
+        assert "bi-people" in r.text
+
+    def test_create_customer_no_notes(self, db_session: Session, api_client: TestClient) -> None:
+        """Creating a customer without notes works."""
+        _login(api_client)
+        r = api_client.post("/admin/api/customers", data={
+            "email": "nonotes@example.com",
+            "first_name": "No",
+            "last_name": "Notes",
+        })
+        assert r.status_code == 201
+        assert r.json()["notes"] is None
+
+    def test_list_customers_pagination(self, db_session: Session, api_client: TestClient) -> None:
+        """Pagination returns correct subset of customers."""
+        for i in range(5):
+            db_session.add(User(email=f"page{i}@example.com", first_name=f"Page{i}", last_name="Test"))
+        db_session.commit()
+        _login(api_client)
+        r = api_client.get("/admin/api/customers?limit=2&offset=0")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total"] == 5
+        assert len(data["customers"]) == 2
+
+        r = api_client.get("/admin/api/customers?limit=2&offset=2")
+        assert len(r.json()["customers"]) == 2

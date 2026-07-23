@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% block title %}Customers — AVS Admin{% endblock %}
+{% block content %}
+<h3 class="text-light mb-4"><i class="bi bi-people"></i> Customers</h3>
+
+<div class="card p-3 mb-3">
+    <div class="input-group">
+        <input type="text" id="searchInput" class="form-control" placeholder="Search by email or name...">
+        <button class="btn btn-primary" onclick="loadCustomers()"><i class="bi bi-search"></i> Search</button>
+        <button class="btn btn-outline-secondary" onclick="clearSearch()">Clear</button>
+    </div>
+</div>
+
+<div class="mb-3 text-end">
+    <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#customerModal" onclick="openCreate()"><i class="bi bi-plus-circle"></i> Create Customer</button>
+</div>
+
+<div class="card p-3">
+    <table class="table table-sm">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Licenses</th>
+                <th>Active</th>
+                <th>Devices</th>
+                <th>Joined</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="customersTable"></tbody>
+    </table>
+    <div id="pagination" class="d-flex justify-content-between align-items-center mt-2"></div>
+</div>
+
+<!-- Create / Edit Customer Modal -->
+<div class="modal fade" id="customerModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content" style="background:#16213e;">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title text-light" id="customerModalTitle"><i class="bi bi-plus-circle"></i> Create Customer</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="customerForm">
+                    <input type="hidden" id="customerId" value="">
+                    <div class="mb-3">
+                        <label class="form-label text-light">Email</label>
+                        <input type="email" id="customerEmail" class="form-control" required>
+                    </div>
+                    <div class="row mb-3">
+                        <div class="col">
+                            <label class="form-label text-light">First Name</label>
+                            <input type="text" id="customerFirstName" class="form-control" required>
+                        </div>
+                        <div class="col">
+                            <label class="form-label text-light">Last Name</label>
+                            <input type="text" id="customerLastName" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-light">Notes (optional)</label>
+                        <textarea id="customerNotes" class="form-control" rows="3" placeholder="Internal notes about this customer..."></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-success" onclick="submitCustomer()"><i class="bi bi-check-circle"></i> Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="toastContainer" style="position:fixed;top:20px;right:20px;z-index:9999;"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function showToast(msg, type) {
+    const bg = type === 'success' ? 'text-bg-success' : type === 'danger' ? 'text-bg-danger' : 'text-bg-primary';
+    const html = `<div class="toast ${bg} border-0 show" role="alert"><div class="d-flex"><div class="toast-body">${msg}</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div></div>`;
+    const container = document.getElementById('toastContainer');
+    container.innerHTML += html;
+    setTimeout(() => { container.innerHTML = ''; }, 4000);
+}
+
+let currentOffset = 0;
+const pageLimit = 20;
+
+function loadCustomers() {
+    const search = document.getElementById('searchInput').value.trim();
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    params.set('limit', pageLimit);
+    params.set('offset', currentOffset);
+
+    fetch('/admin/api/customers?' + params.toString()).then(r => r.json()).then(data => {
+        const tbody = document.getElementById('customersTable');
+        tbody.innerHTML = '';
+        if (data.customers.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" class="text-secondary">No customers found</td></tr>';
+        }
+        data.customers.forEach(c => {
+            const joined = c.created_at ? new Date(c.created_at).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : '—';
+            tbody.innerHTML += `<tr>
+                <td>${c.id}</td>
+                <td>${c.first_name} ${c.last_name}</td>
+                <td>${c.email}</td>
+                <td>${c.license_count}</td>
+                <td>${c.active_licenses}</td>
+                <td>${c.active_devices}</td>
+                <td>${joined}</td>
+                <td>
+                    <a href="/admin/customers/${c.id}" class="btn btn-sm btn-outline-primary me-1" title="View Profile"><i class="bi bi-person"></i></a>
+                    <button class="btn btn-sm btn-outline-warning me-1" title="Edit" onclick='openEdit(${JSON.stringify(c)})'><i class="bi bi-pencil"></i></button>
+                    <button class="btn btn-sm btn-outline-danger" title="Delete" onclick="deleteCustomer(${c.id}, '${c.email}')"><i class="bi bi-trash"></i></button>
+                </td>
+            </tr>`;
+        });
+
+        // Pagination
+        const pagDiv = document.getElementById('pagination');
+        const total = data.total;
+        const showing = data.customers.length;
+        const from = currentOffset + 1;
+        const to = currentOffset + showing;
+        pagDiv.innerHTML = `
+            <span class="text-secondary small">Showing ${from}-${to} of ${total}</span>
+            <div class="btn-group btn-group-sm">
+                <button class="btn btn-outline-secondary" ${currentOffset === 0 ? 'disabled' : ''} onclick="prevPage()"><i class="bi bi-chevron-left"></i> Prev</button>
+                <button class="btn btn-outline-secondary" ${to >= total ? 'disabled' : ''} onclick="nextPage(${total})">Next <i class="bi bi-chevron-right"></i></button>
+            </div>`;
+    });
+}
+
+function prevPage() {
+    currentOffset = Math.max(0, currentOffset - pageLimit);
+    loadCustomers();
+}
+
+function nextPage(total) {
+    if (currentOffset + pageLimit < total) {
+        currentOffset += pageLimit;
+        loadCustomers();
+    }
+}
+
+function clearSearch() {
+    document.getElementById('searchInput').value = '';
+    currentOffset = 0;
+    loadCustomers();
+}
+
+function openCreate() {
+    document.getElementById('customerModalTitle').innerHTML = '<i class="bi bi-plus-circle"></i> Create Customer';
+    document.getElementById('customerId').value = '';
+    document.getElementById('customerEmail').value = '';
+    document.getElementById('customerFirstName').value = '';
+    document.getElementById('customerLastName').value = '';
+    document.getElementById('customerNotes').value = '';
+}
+
+function openEdit(customer) {
+    document.getElementById('customerModalTitle').innerHTML = '<i class="bi bi-pencil"></i> Edit Customer';
+    document.getElementById('customerId').value = customer.id;
+    document.getElementById('customerEmail').value = customer.email;
+    document.getElementById('customerFirstName').value = customer.first_name;
+    document.getElementById('customerLastName').value = customer.last_name;
+    document.getElementById('customerNotes').value = customer.notes || '';
+    new bootstrap.Modal(document.getElementById('customerModal')).show();
+}
+
+function submitCustomer() {
+    const id = document.getElementById('customerId').value;
+    const fd = new FormData();
+    fd.append('email', document.getElementById('customerEmail').value);
+    fd.append('first_name', document.getElementById('customerFirstName').value);
+    fd.append('last_name', document.getElementById('customerLastName').value);
+    fd.append('notes', document.getElementById('customerNotes').value);
+
+    const url = id ? `/admin/api/customers/${id}` : '/admin/api/customers';
+    const method = id ? 'PUT' : 'POST';
+
+    fetch(url, { method, body: fd }).then(r => {
+        if (r.ok || r.status === 201) return r.json();
+        return r.json().then(d => { throw new Error(d.detail || 'Failed'); });
+    }).then(() => {
+        showToast(id ? 'Customer updated' : 'Customer created', 'success');
+        bootstrap.Modal.getInstance(document.getElementById('customerModal')).hide();
+        loadCustomers();
+    }).catch(err => {
+        showToast(err.message, 'danger');
+    });
+}
+
+function deleteCustomer(id, email) {
+    if (!confirm(`Delete customer "${email}"?\n\nThis will also delete all their licenses and devices.\nThis cannot be undone.`)) return;
+    fetch(`/admin/api/customers/${id}`, { method: 'DELETE' }).then(r => {
+        if (r.ok) return r.json();
+        return r.json().then(d => { throw new Error(d.detail || 'Failed'); });
+    }).then(() => {
+        showToast('Customer deleted', 'success');
+        loadCustomers();
+    }).catch(err => {
+        showToast(err.message, 'danger');
+    });
+}
+
+document.getElementById('searchInput').addEventListener('keydown', e => { if (e.key === 'Enter') { currentOffset = 0; loadCustomers(); } });
+
+loadCustomers();
+</script>
+{% endblock %}

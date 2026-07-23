@@ -429,3 +429,123 @@ async def admin_devices_page(request: Request):
     if not is_authenticated(request):
         return RedirectResponse(url="/admin/login", status_code=302)
     return templates.TemplateResponse(request=request, name="devices.html")
+
+
+@router.get("/customers", response_class=HTMLResponse)
+async def admin_customers_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="customers.html")
+
+
+@router.get("/customers/{user_id}", response_class=HTMLResponse)
+async def admin_customer_profile_page(request: Request, user_id: int):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(
+        request=request, name="customer_profile.html", context={"user_id": user_id}
+    )
+
+
+# ── API: Customer Management ────────────────────────────────
+
+
+@router.get("/api/customers")
+async def api_list_customers(
+    request: Request,
+    search: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.list_customers(
+        db, search=search, limit=limit, offset=offset
+    )
+    return JSONResponse(result)
+
+
+@router.post("/api/customers")
+async def api_create_customer(
+    request: Request,
+    email: str = Form(...),
+    first_name: str = Form(...),
+    last_name: str = Form(...),
+    notes: str = Form(None),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.create_customer(
+            db,
+            email=email,
+            first_name=first_name,
+            last_name=last_name,
+            notes=notes if notes else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result, status_code=201)
+
+
+@router.put("/api/customers/{user_id}")
+async def api_update_customer(
+    request: Request,
+    user_id: int,
+    email: str = Form(None),
+    first_name: str = Form(None),
+    last_name: str = Form(None),
+    notes: str = Form(None),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.update_customer(
+            db,
+            user_id=user_id,
+            email=email if email else None,
+            first_name=first_name if first_name else None,
+            last_name=last_name if last_name else None,
+            notes=notes if notes else None,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=400, detail=msg)
+    return JSONResponse(result)
+
+
+@router.delete("/api/customers/{user_id}")
+async def api_delete_customer(
+    request: Request,
+    user_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.delete_customer(db, user_id)
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=409, detail=msg)
+    return JSONResponse(result)
+
+
+@router.get("/api/customers/{user_id}")
+async def api_get_customer_profile(
+    request: Request,
+    user_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    profile = admin_service.get_customer_profile(db, user_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return JSONResponse(profile)
