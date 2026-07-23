@@ -96,6 +96,111 @@ async def api_dashboard(
     return JSONResponse(stats)
 
 
+# ── API: Executive Dashboard ────────────────────────────────
+
+
+@router.get("/api/dashboard/summary")
+async def api_dashboard_summary(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_executive_summary(db))
+
+
+@router.get("/api/dashboard/activity")
+async def api_dashboard_activity(
+    request: Request,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    dt_from, dt_to = admin_service._parse_date_range(date_from, date_to)
+    return JSONResponse(admin_service.get_activity_feed(db, dt_from, dt_to))
+
+
+@router.get("/api/dashboard/charts")
+async def api_dashboard_charts(
+    request: Request,
+    period: str = "30d",
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_chart_data(db, period))
+
+
+@router.get("/api/dashboard/expiring")
+async def api_dashboard_expiring(
+    request: Request,
+    days: int = 30,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_expiring_licenses(db, days))
+
+
+@router.get("/api/dashboard/device-health")
+async def api_dashboard_device_health(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_device_health(db))
+
+
+@router.get("/api/dashboard/system-health")
+async def api_dashboard_system_health(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_system_health(db))
+
+
+@router.get("/api/dashboard/recent-activity")
+async def api_dashboard_recent_activity(
+    request: Request,
+    limit: int = 25,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_recent_activity(db, limit))
+
+
+@router.get("/api/dashboard/recent-customers")
+async def api_dashboard_recent_customers(
+    request: Request,
+    limit: int = 10,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_recent_customers(db, limit))
+
+
+@router.get("/api/dashboard/export")
+async def api_dashboard_export(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> Response:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    csv_data = admin_service.export_dashboard_csv(db)
+    return Response(
+        content=csv_data,
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=dashboard_report.csv"},
+    )
+
+
 # ── API: Customer Search ────────────────────────────────────
 
 

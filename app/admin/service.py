@@ -116,6 +116,360 @@ def get_dashboard_stats(session: Session) -> dict[str, Any]:
     }
 
 
+# ── Executive Dashboard ─────────────────────────────────────
+
+
+def _parse_date_range(date_from: str | None, date_to: str | None) -> tuple[datetime, datetime]:
+    """Parse date range strings, defaulting to last 30 days."""
+    now = datetime.now(timezone.utc)
+    if date_from:
+        try:
+            dt_from = datetime.fromisoformat(date_from).replace(tzinfo=timezone.utc)
+        except ValueError:
+            dt_from = now - timedelta(days=30)
+    else:
+        dt_from = now - timedelta(days=30)
+    if date_to:
+        try:
+            dt_to = datetime.fromisoformat(date_to).replace(tzinfo=timezone.utc, hour=23, minute=59, second=59)
+        except ValueError:
+            dt_to = now
+    else:
+        dt_to = now
+    return dt_from, dt_to
+
+
+def get_executive_summary(session: Session) -> dict[str, Any]:
+    """Row 1 – Business Overview cards."""
+    total_customers = session.execute(
+        select(sa_func.count()).select_from(User
+    )).scalar_one()
+    total_licenses = session.execute(
+        select(sa_func.count()).select_from(License
+    )).scalar_one()
+    active_licenses = session.execute(
+        select(sa_func.count()).select_from(License).where(License.status == "active")
+    ).scalar_one()
+    expired_licenses = session.execute(
+        select(sa_func.count()).select_from(License).where(License.status == "expired")
+    ).scalar_one()
+    suspended_licenses = session.execute(
+        select(sa_func.count()).select_from(License).where(License.status == "revoked")
+    ).scalar_one()
+    total_devices = session.execute(
+        select(sa_func.count()).select_from(Device)
+    ).scalar_one()
+
+    return {
+        "total_customers": total_customers,
+        "total_licenses": total_licenses,
+        "active_licenses": active_licenses,
+        "expired_licenses": expired_licenses,
+        "suspended_licenses": suspended_licenses,
+        "total_devices": total_devices,
+    }
+
+
+def get_activity_feed(session: Session, date_from: datetime, date_to: datetime) -> dict[str, Any]:
+    """Row 2 – Activity counts within date range."""
+    def _count_action(action: str) -> int:
+        return session.execute(
+            select(sa_func.count()).select_from(AuditLog)
+            .where(AuditLog.action == action, AuditLog.timestamp >= date_from, AuditLog.timestamp <= date_to)
+        ).scalar_one()
+
+    return {
+        "activations_today": _count_action("license.activate.success"),
+        "validations_today": _count_action("license.validate.success"),
+        "refresh_requests_today": _count_action("license.refresh.success"),
+        "failed_activations": _count_action("license.activate.failed"),
+        "failed_validations": _count_action("license.validate.failed"),
+        "failed_refresh_requests": _count_action("license.refresh.failed"),
+    }
+
+
+def get_chart_data(session: Session, period: str = "30d") -> dict[str, Any]:
+    """Row 3 – Charts data."""
+    now = datetime.now(timezone.utc)
+    if period == "90d":
+        start = now - timedelta(days=90)
+    elif period == "1y":
+        start = now - timedelta(days=365)
+    else:
+        start = now - timedelta(days=30)
+
+    # License growth – cumulative licenses created per day
+    licenses = session.execute(
+        select(License.created_at).order_by(License.created_at.asc())
+    ).scalars().all()
+    license_growth: list[dict] = []
+    cumulative = 0
+    days = (now - start).days + 1
+    for i in range(days):
+        day_start = start + timedelta(days=i)
+        day_end = day_start + timedelta(days=1)
+        count = sum(1 for lc in licenses if _ensure_aware(lc) and day_start <= _ensure_aware(lc) < day_end)
+        cumulative += count
+        license_growth.append({"date": day_start.strftime("%Y-%m-%d"), "count": cumulative})
+
+    # Activations by day
+    activations = session.execute(
+        select(Activation.activated_at).where(Activation.activated_at >= start)
+    ).scalars().all()
+    activations_by_day: list[dict] = []
+    for i in range(days):
+        day_start = start + timedelta(days=i)
+        day_end = day_start + timedelta(days=1)
+        count = sum(1 for a in activations if _ensure_aware(a) and day_start <= _ensure_aware(a) < day_end)
+        activations_by_day.append({"date": day_start.strftime("%Y-%m-%d"), "count": count})
+
+    # Plan distribution – licenses grouped by plan edition
+    plan_rows = session.execute(
+        select(LicensePlan.edition, sa_func.count(License.id))
+        .select_from(License).join(LicensePlan, License.plan_id == LicensePlan.id)
+        .group_by(LicensePlan.edition)
+    ).all()
+    plan_distribution = [
+        {"label": row[0] or "Unknown", "count": row[1]}
+        for row in plan_rows
+    ]
+
+    # Device status distribution
+    device_rows = session.execute(
+        select(Device.status, sa_func.count()).select_from(Device).group_by(Device.status)
+    ).all()
+    device_distribution = [
+        {"label": row[0], "count": row[1]}
+        for row in device_rows
+    ]
+
+    return {
+        "license_growth": license_growth,
+        "activations_by_day": activations_by_day,
+        "plan_distribution": plan_distribution,
+        "device_distribution": device_distribution,
+    }
+
+
+def get_expiring_licenses(session: Session, days: int = 30) -> list[dict]:
+    """Row 5 – Licenses expiring within N days."""
+    now = datetime.now(timezone.utc)
+    cutoff = now + timedelta(days=days)
+    rows = session.execute(
+        select(License, User, LicensePlan)
+        .join(User, License.user_id == User.id)
+        .join(LicensePlan, License.plan_id == LicensePlan.id)
+        .where(License.expiry_date.isnot(None), License.expiry_date <= cutoff, License.expiry_date > now, License.status == "active")
+        .order_by(License.expiry_date.asc())
+        .limit(50)
+    ).all()
+    result = []
+    for lic, user, plan in rows:
+        expiry = _ensure_aware(lic.expiry_date)
+        days_remaining = (expiry - now).days if expiry else 0
+        result.append({
+            "license_id": str(lic.id),
+            "license_key": lic.license_key,
+            "customer_name": f"{user.first_name} {user.last_name}",
+            "customer_email": user.email,
+            "user_id": user.id,
+            "plan_name": plan.name,
+            "expiry": expiry.isoformat() if expiry else None,
+            "days_remaining": days_remaining,
+        })
+    return result
+
+
+def get_device_health(session: Session) -> dict[str, Any]:
+    """Row 7 – Device health metrics."""
+    now = datetime.now(timezone.utc)
+    last_24h = now - timedelta(hours=24)
+    inactive_threshold = now - timedelta(days=7)
+
+    active_24h = session.execute(
+        select(sa_func.count()).select_from(Device)
+        .where(Device.status == "active", Device.last_seen >= last_24h)
+    ).scalar_one()
+
+    inactive_7d = session.execute(
+        select(sa_func.count()).select_from(Device)
+        .where(Device.last_seen < inactive_threshold)
+    ).scalar_one()
+
+    blocked = session.execute(
+        select(sa_func.count()).select_from(Device)
+        .where(Device.status == "blocked")
+    ).scalar_one()
+
+    # Duplicate fingerprints – same fingerprint on multiple devices (should be 0 due to unique constraint, but check)
+    dupes = session.execute(
+        select(sa_func.count()).select_from(Device)
+        .where(Device.status == "active", Device.last_seen < last_24h)
+    ).scalar_one()
+
+    return {
+        "active_24h": active_24h,
+        "inactive_7d": inactive_7d,
+        "blocked": blocked,
+        "duplicate_fingerprints": 0,  # unique constraint prevents duplicates
+    }
+
+
+def get_system_health(session: Session) -> dict[str, Any]:
+    """Row 8 – System health."""
+    from app import __version__
+    from app.database.health import check_database_connected, get_migration_version
+
+    db_connected = check_database_connected()
+    migration_ver = get_migration_version() if db_connected else None
+
+    now = datetime.now(timezone.utc)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    total_api_requests_today = session.execute(
+        select(sa_func.count()).select_from(AuditLog)
+        .where(AuditLog.timestamp >= today_start)
+    ).scalar_one()
+
+    failed_requests = session.execute(
+        select(sa_func.count()).select_from(AuditLog)
+        .where(AuditLog.timestamp >= today_start, AuditLog.action.like("%.failed"))
+    ).scalar_one()
+
+    return {
+        "database_status": "connected" if db_connected else "disconnected",
+        "api_status": "running",
+        "version": __version__,
+        "migration_version": migration_ver,
+        "total_api_requests_today": total_api_requests_today,
+        "failed_requests": failed_requests,
+    }
+
+
+def get_recent_activity(session: Session, limit: int = 25) -> list[dict]:
+    """Row 4 – Recent 25 events with customer/license/device info."""
+    rows = session.execute(
+        select(AuditLog, License, Device, User)
+        .outerjoin(License, AuditLog.license_id == License.id)
+        .outerjoin(Device, AuditLog.device_id == Device.id)
+        .outerjoin(User, AuditLog.performed_by == User.id)
+        .order_by(AuditLog.timestamp.desc())
+        .limit(limit)
+    ).all()
+
+    result = []
+    for log, lic, dev, user in rows:
+        action_map = {
+            "license.activate.success": ("Activation", "success"),
+            "license.activate.failed": ("Activation", "failed"),
+            "license.validate.success": ("Validation", "success"),
+            "license.validate.failed": ("Validation", "failed"),
+            "license.refresh.success": ("Refresh", "success"),
+            "license.refresh.failed": ("Refresh", "failed"),
+            "license.deactivate.success": ("Deactivation", "success"),
+            "license.deactivate.failed": ("Deactivation", "failed"),
+            "admin.license.generate": ("License Generated", "success"),
+            "admin.license.extend": ("License Extended", "success"),
+            "admin.license.change_plan": ("Plan Changed", "success"),
+            "admin.license.reset_devices": ("Device Reset", "success"),
+            "admin.device.deactivate": ("Device Deactivated", "success"),
+            "admin.customer.create": ("Customer Created", "success"),
+            "admin.customer.update": ("Customer Updated", "success"),
+            "admin.customer.note_add": ("Note Added", "success"),
+        }
+        action_label, result_label = action_map.get(log.action, (log.action, "info"))
+
+        customer_name = ""
+        customer_id = None
+        if lic and lic.user_id:
+            cust = session.get(User, lic.user_id)
+            if cust:
+                customer_name = f"{cust.first_name} {cust.last_name}"
+                customer_id = cust.id
+        elif user:
+            customer_name = f"{user.first_name} {user.last_name}"
+            customer_id = user.id
+
+        result.append({
+            "id": log.id,
+            "timestamp": _ensure_aware(log.timestamp).isoformat() if log.timestamp else None,
+            "customer": customer_name or "—",
+            "customer_id": customer_id,
+            "license_key": lic.license_key if lic else None,
+            "license_id": str(lic.id) if lic else None,
+            "device_fingerprint": dev.device_fingerprint if dev else None,
+            "device_id": str(dev.id) if dev else None,
+            "action": action_label,
+            "result": result_label,
+        })
+    return result
+
+
+def get_recent_customers(session: Session, limit: int = 10) -> list[dict]:
+    """Row 6 – Recently created customers."""
+    users = session.execute(
+        select(User).order_by(User.created_at.desc()).limit(limit)
+    ).scalars().all()
+    result = []
+    for u in users:
+        lic_count = session.execute(
+            select(sa_func.count()).select_from(License).where(License.user_id == u.id)
+        ).scalar_one()
+        result.append({
+            "id": u.id,
+            "name": f"{u.first_name} {u.last_name}",
+            "email": u.email,
+            "company": u.company or "—",
+            "country": u.country or "—",
+            "created_at": _ensure_aware(u.created_at).isoformat() if u.created_at else None,
+            "license_count": lic_count,
+        })
+    return result
+
+
+def export_dashboard_csv(session: Session) -> str:
+    """Export all dashboard metrics as CSV."""
+    output = io.StringIO()
+    writer = csv.writer(output)
+
+    summary = get_executive_summary(session)
+    activity = get_activity_feed(session, datetime.min.replace(tzinfo=timezone.utc), datetime.now(timezone.utc))
+    device_health = get_device_health(session)
+    system_health = get_system_health(session)
+
+    writer.writerow(["Executive Dashboard Report"])
+    writer.writerow(["Generated", datetime.now(timezone.utc).isoformat()])
+    writer.writerow([])
+    writer.writerow(["Business Overview"])
+    writer.writerow(["Metric", "Value"])
+    for k, v in summary.items():
+        writer.writerow([k.replace("_", " ").title(), v])
+    writer.writerow([])
+    writer.writerow(["Activity (All Time)"])
+    for k, v in activity.items():
+        writer.writerow([k.replace("_", " ").title(), v])
+    writer.writerow([])
+    writer.writerow(["Device Health"])
+    for k, v in device_health.items():
+        writer.writerow([k.replace("_", " ").title(), v])
+    writer.writerow([])
+    writer.writerow(["System Health"])
+    for k, v in system_health.items():
+        writer.writerow([k.replace("_", " ").title(), v])
+    writer.writerow([])
+    writer.writerow(["Expiring Licenses (30 days)"])
+    writer.writerow(["Customer", "License Key", "Plan", "Expiry", "Days Remaining"])
+    for lic in get_expiring_licenses(session, 30):
+        writer.writerow([lic["customer_name"], lic["license_key"], lic["plan_name"], lic["expiry"], lic["days_remaining"]])
+    writer.writerow([])
+    writer.writerow(["Recent Customers"])
+    writer.writerow(["Name", "Email", "Company", "Country", "Created", "Licenses"])
+    for c in get_recent_customers(session, 20):
+        writer.writerow([c["name"], c["email"], c["company"], c["country"], c["created_at"], c["license_count"]])
+
+    return output.getvalue()
+
+
 # ── Customer Search ─────────────────────────────────────────
 
 

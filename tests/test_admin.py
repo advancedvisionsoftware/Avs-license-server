@@ -166,6 +166,7 @@ class TestDashboard:
         response = api_client.get("/admin/")
         assert response.status_code == 200
         assert "Dashboard" in response.text
+        assert "Executive Dashboard" in response.text
 
 
 # ── Customer Search ─────────────────────────────────────────
@@ -1639,3 +1640,295 @@ class TestCustomerProfileEnhanced:
         assert "suspended_licenses" in data
         assert "total_active_devices" in data
         assert "lifetime_activations" in data
+
+
+# ── Executive Dashboard ──────────────────────────────────────
+
+
+class TestExecutiveDashboardSummary:
+    """Tests for dashboard summary endpoint."""
+
+    def test_summary_empty(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/summary")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total_customers"] == 0
+        assert data["total_licenses"] == 0
+        assert data["active_licenses"] == 0
+        assert data["expired_licenses"] == 0
+        assert data["suspended_licenses"] == 0
+        assert data["total_devices"] == 0
+
+    def test_summary_with_data(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/summary")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total_customers"] == 1
+        assert data["total_licenses"] == 1
+        assert data["active_licenses"] == 1
+        assert data["total_devices"] == 1
+
+    def test_summary_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.get("/admin/api/dashboard/summary").status_code == 401
+
+
+class TestExecutiveDashboardActivity:
+    """Tests for dashboard activity feed endpoint."""
+
+    def test_activity_empty(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/activity")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["activations_today"] == 0
+        assert data["validations_today"] == 0
+        assert data["failed_activations"] == 0
+
+    def test_activity_with_data(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/activity")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["activations_today"] >= 1
+
+    def test_activity_with_date_range(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/activity?date_from=2000-01-01&date_to=2000-12-31")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["activations_today"] == 0
+
+    def test_activity_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.get("/admin/api/dashboard/activity").status_code == 401
+
+
+class TestExecutiveDashboardCharts:
+    """Tests for dashboard charts endpoint."""
+
+    def test_charts_empty(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/charts")
+        assert r.status_code == 200
+        data = r.json()
+        assert "license_growth" in data
+        assert "activations_by_day" in data
+        assert "plan_distribution" in data
+        assert "device_distribution" in data
+        assert len(data["license_growth"]) > 0
+
+    def test_charts_with_data(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/charts?period=30d")
+        assert r.status_code == 200
+        data = r.json()
+        assert len(data["plan_distribution"]) >= 1
+        assert len(data["device_distribution"]) >= 1
+        last = data["license_growth"][-1]
+        assert last["count"] >= 1
+
+    def test_charts_period_90d(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/charts?period=90d")
+        assert r.status_code == 200
+        data = r.json()
+        assert len(data["license_growth"]) >= 90
+
+    def test_charts_period_1y(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/charts?period=1y")
+        assert r.status_code == 200
+        data = r.json()
+        assert len(data["license_growth"]) >= 365
+
+    def test_charts_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.get("/admin/api/dashboard/charts").status_code == 401
+
+
+class TestExecutiveDashboardExpiring:
+    """Tests for expiring licenses endpoint."""
+
+    def test_expiring_empty(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/expiring")
+        assert r.status_code == 200
+        assert r.json() == []
+
+    def test_expiring_with_data(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        now = datetime.now(timezone.utc)
+        lic.expiry_date = now + timedelta(days=5)
+        lic.status = "active"
+        db_session.commit()
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/expiring?days=7")
+        assert r.status_code == 200
+        data = r.json()
+        assert len(data) == 1
+        assert data[0]["license_key"] == "AVS-ADMIN-0001"
+        assert data[0]["days_remaining"] <= 7
+
+    def test_expiring_not_yet_expiring(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        now = datetime.now(timezone.utc)
+        lic.expiry_date = now + timedelta(days=60)
+        lic.status = "active"
+        db_session.commit()
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/expiring?days=30")
+        assert r.status_code == 200
+        assert r.json() == []
+
+    def test_expiring_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.get("/admin/api/dashboard/expiring").status_code == 401
+
+
+class TestExecutiveDashboardDeviceHealth:
+    """Tests for device health endpoint."""
+
+    def test_device_health_empty(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/device-health")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["active_24h"] == 0
+        assert data["inactive_7d"] == 0
+        assert data["blocked"] == 0
+        assert data["duplicate_fingerprints"] == 0
+
+    def test_device_health_with_data(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/device-health")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["active_24h"] >= 1
+
+    def test_device_health_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.get("/admin/api/dashboard/device-health").status_code == 401
+
+
+class TestExecutiveDashboardSystemHealth:
+    """Tests for system health endpoint."""
+
+    def test_system_health(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/system-health")
+        assert r.status_code == 200
+        data = r.json()
+        assert "database_status" in data
+        assert "api_status" in data
+        assert "version" in data
+        assert "migration_version" in data
+        assert "total_api_requests_today" in data
+        assert "failed_requests" in data
+
+    def test_system_health_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.get("/admin/api/dashboard/system-health").status_code == 401
+
+
+class TestExecutiveDashboardRecentActivity:
+    """Tests for recent activity endpoint."""
+
+    def test_recent_activity_empty(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/recent-activity")
+        assert r.status_code == 200
+        assert r.json() == []
+
+    def test_recent_activity_with_data(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/recent-activity?limit=25")
+        assert r.status_code == 200
+        data = r.json()
+        assert len(data) >= 1
+        assert "action" in data[0]
+        assert "result" in data[0]
+        assert "timestamp" in data[0]
+
+    def test_recent_activity_limit(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/recent-activity?limit=5")
+        assert r.status_code == 200
+        assert len(r.json()) <= 5
+
+    def test_recent_activity_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.get("/admin/api/dashboard/recent-activity").status_code == 401
+
+
+class TestExecutiveDashboardRecentCustomers:
+    """Tests for recent customers endpoint."""
+
+    def test_recent_customers_empty(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/recent-customers")
+        assert r.status_code == 200
+        assert r.json() == []
+
+    def test_recent_customers_with_data(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/recent-customers?limit=10")
+        assert r.status_code == 200
+        data = r.json()
+        assert len(data) == 1
+        assert data[0]["email"] == "admin-test@example.com"
+        assert data[0]["license_count"] == 1
+
+    def test_recent_customers_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.get("/admin/api/dashboard/recent-customers").status_code == 401
+
+
+class TestExecutiveDashboardExport:
+    """Tests for dashboard CSV export."""
+
+    def test_export_csv(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/export")
+        assert r.status_code == 200
+        assert "text/csv" in r.headers.get("content-type", "")
+        assert "attachment" in r.headers.get("content-disposition", "")
+
+    def test_export_csv_with_data(self, db_session: Session, api_client: TestClient) -> None:
+        user, plan, lic, device = _seed_data(db_session)
+        _login(api_client)
+        r = api_client.get("/admin/api/dashboard/export")
+        assert r.status_code == 200
+        assert "Business Overview" in r.text
+        assert "System Health" in r.text
+
+    def test_export_requires_auth(self, api_client: TestClient) -> None:
+        assert api_client.get("/admin/api/dashboard/export").status_code == 401
+
+
+class TestExecutiveDashboardPage:
+    """Tests for dashboard HTML page with new elements."""
+
+    def test_dashboard_page_has_elements(self, api_client: TestClient) -> None:
+        _login(api_client)
+        r = api_client.get("/admin/")
+        assert r.status_code == 200
+        assert "Executive Dashboard" in r.text
+        assert "summaryCards" in r.text
+        assert "activityCards" in r.text
+        assert "licenseGrowthChart" in r.text
+        assert "activationsChart" in r.text
+        assert "plansChart" in r.text
+        assert "devicesChart" in r.text
+        assert "recentActivity" in r.text
+        assert "expiringLicenses" in r.text
+        assert "recentCustomers" in r.text
+        assert "filterButtons" in r.text
+        assert "exportCsvBtn" in r.text
+        assert "exportPdfBtn" in r.text
+
+    def test_dashboard_page_requires_auth(self, api_client: TestClient) -> None:
+        r = api_client.get("/admin/", follow_redirects=False)
+        assert r.status_code == 302

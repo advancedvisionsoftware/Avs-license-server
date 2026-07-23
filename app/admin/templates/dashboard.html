@@ -1,100 +1,538 @@
 {% extends "base.html" %}
 {% block title %}Dashboard — AVS Admin{% endblock %}
 {% block content %}
-<h3 class="text-light mb-4"><i class="bi bi-speedometer2"></i> Dashboard</h3>
+<h3 class="text-light mb-3"><i class="bi bi-speedometer2"></i> Executive Dashboard</h3>
 
-<div class="row g-3 mb-4">
-    <div class="col-md-3">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-info">—</div>
-            <div class="text-secondary">Total Users</div>
+<!-- Global Filters + Export -->
+<div class="card p-3 mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex gap-1 flex-wrap" id="filterButtons">
+            <button class="btn btn-sm btn-outline-primary active" data-range="today">Today</button>
+            <button class="btn btn-sm btn-outline-primary" data-range="7d">7 Days</button>
+            <button class="btn btn-sm btn-outline-primary" data-range="30d">30 Days</button>
+            <button class="btn btn-sm btn-outline-primary" data-range="90d">90 Days</button>
+            <button class="btn btn-sm btn-outline-primary" data-range="1y">This Year</button>
+            <button class="btn btn-sm btn-outline-primary" data-range="custom">Custom</button>
         </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-primary">—</div>
-            <div class="text-secondary">Total Licenses</div>
+        <div id="customRangePicker" class="d-flex gap-2 align-items-center" style="display:none!important;">
+            <input type="date" id="dateFrom" class="form-control form-control-sm" style="width:150px;">
+            <span class="text-secondary">to</span>
+            <input type="date" id="dateTo" class="form-control form-control-sm" style="width:150px;">
+            <button class="btn btn-sm btn-primary" id="applyCustomRange">Apply</button>
         </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-success">—</div>
-            <div class="text-secondary">Active Licenses</div>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-warning">—</div>
-            <div class="text-secondary">Devices Activated</div>
+        <div class="d-flex gap-1">
+            <button class="btn btn-sm btn-success" id="exportCsvBtn"><i class="bi bi-filetype-csv"></i> CSV</button>
+            <button class="btn btn-sm btn-danger" id="exportPdfBtn"><i class="bi bi-filetype-pdf"></i> PDF</button>
         </div>
     </div>
 </div>
 
-<div class="row g-3 mb-4">
-    <div class="col-md-3">
+<!-- Row 1: Business Overview -->
+<h6 class="text-secondary mb-2">Business Overview</h6>
+<div class="row g-3 mb-4" id="summaryCards">
+    <div class="col-md-2 col-sm-6">
+        <a href="/admin/customers" class="text-decoration-none">
+            <div class="card stat-card p-3 text-center">
+                <div class="stat-number text-info" id="statTotalCustomers"><span class="skeleton">—</span></div>
+                <div class="text-secondary"><i class="bi bi-people"></i> Total Customers</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-2 col-sm-6">
+        <a href="/admin/licenses" class="text-decoration-none">
+            <div class="card stat-card p-3 text-center">
+                <div class="stat-number text-primary" id="statTotalLicenses"><span class="skeleton">—</span></div>
+                <div class="text-secondary"><i class="bi bi-key"></i> Total Licenses</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-2 col-sm-6">
+        <a href="/admin/licenses?status=active" class="text-decoration-none">
+            <div class="card stat-card p-3 text-center">
+                <div class="stat-number text-success" id="statActiveLicenses"><span class="skeleton">—</span></div>
+                <div class="text-secondary"><i class="bi bi-check-circle"></i> Active Licenses</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-2 col-sm-6">
+        <a href="/admin/licenses?status=expired" class="text-decoration-none">
+            <div class="card stat-card p-3 text-center">
+                <div class="stat-number text-danger" id="statExpiredLicenses"><span class="skeleton">—</span></div>
+                <div class="text-secondary"><i class="bi bi-x-circle"></i> Expired Licenses</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-2 col-sm-6">
+        <a href="/admin/licenses?status=revoked" class="text-decoration-none">
+            <div class="card stat-card p-3 text-center">
+                <div class="stat-number" style="color:#8b0000" id="statSuspendedLicenses"><span class="skeleton">—</span></div>
+                <div class="text-secondary"><i class="bi bi-slash-circle"></i> Suspended Licenses</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-2 col-sm-6">
+        <a href="/admin/devices" class="text-decoration-none">
+            <div class="card stat-card p-3 text-center">
+                <div class="stat-number text-warning" id="statTotalDevices"><span class="skeleton">—</span></div>
+                <div class="text-secondary"><i class="bi bi-hdd"></i> Total Devices</div>
+            </div>
+        </a>
+    </div>
+</div>
+
+<!-- Row 2: Activity -->
+<h6 class="text-secondary mb-2">Activity</h6>
+<div class="row g-3 mb-4" id="activityCards">
+    <div class="col-md-2 col-sm-6">
         <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-danger">—</div>
-            <div class="text-secondary">Expired Licenses</div>
+            <div class="stat-number text-success" id="actActivations"><span class="skeleton">—</span></div>
+            <div class="text-secondary small">Activations</div>
         </div>
     </div>
-    <div class="col-md-3">
+    <div class="col-md-2 col-sm-6">
         <div class="card stat-card p-3 text-center">
-            <div class="stat-number" style="color:#8b0000">—</div>
-            <div class="text-secondary">Revoked Licenses</div>
+            <div class="stat-number text-info" id="actValidations"><span class="skeleton">—</span></div>
+            <div class="text-secondary small">Validations</div>
         </div>
     </div>
-    <div class="col-md-3">
+    <div class="col-md-2 col-sm-6">
         <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-secondary">—</div>
-            <div class="text-secondary">Inactive Licenses</div>
+            <div class="stat-number text-primary" id="actRefresh"><span class="skeleton">—</span></div>
+            <div class="text-secondary small">Refresh Requests</div>
+        </div>
+    </div>
+    <div class="col-md-2 col-sm-6">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number text-danger" id="actFailedActivations"><span class="skeleton">—</span></div>
+            <div class="text-secondary small">Failed Activations</div>
+        </div>
+    </div>
+    <div class="col-md-2 col-sm-6">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number text-danger" id="actFailedValidations"><span class="skeleton">—</span></div>
+            <div class="text-secondary small">Failed Validations</div>
+        </div>
+    </div>
+    <div class="col-md-2 col-sm-6">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number text-danger" id="actFailedRefresh"><span class="skeleton">—</span></div>
+            <div class="text-secondary small"> Failed Refresh</div>
         </div>
     </div>
 </div>
 
-<div class="row g-3">
+<!-- Row 3: Charts -->
+<h6 class="text-secondary mb-2">Charts</h6>
+<div class="row g-3 mb-4">
     <div class="col-md-6">
         <div class="card p-3">
-            <h6 class="text-light mb-3"><i class="bi bi-clock-history"></i> Recent Activations</h6>
-            <table class="table table-sm">
-                <thead><tr><th>License Key</th><th>Device</th><th>Status</th><th>Date</th></tr></thead>
-                <tbody id="recentActivations"></tbody>
-            </table>
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="text-light mb-0"><i class="bi bi-graph-up"></i> License Growth</h6>
+                <select id="licenseGrowthPeriod" class="form-select form-select-sm" style="width:auto;">
+                    <option value="30d">Last 30 Days</option>
+                    <option value="90d">Last 90 Days</option>
+                    <option value="1y">Last Year</option>
+                </select>
+            </div>
+            <canvas id="licenseGrowthChart" height="200"></canvas>
         </div>
     </div>
     <div class="col-md-6">
         <div class="card p-3">
-            <h6 class="text-light mb-3"><i class="bi bi-list-check"></i> Recent Audit Events</h6>
-            <table class="table table-sm">
-                <thead><tr><th>Action</th><th>Description</th><th>Time</th></tr></thead>
-                <tbody id="recentAudit"></tbody>
-            </table>
+            <h6 class="text-light mb-2"><i class="bi bi-bar-chart"></i> Activations by Day</h6>
+            <canvas id="activationsChart" height="200"></canvas>
         </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6 class="text-light mb-2"><i class="bi bi-pie-chart"></i> Plans Distribution</h6>
+            <canvas id="plansChart" height="200"></canvas>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6 class="text-light mb-2"><i class="bi bi-pie-chart"></i> Devices Distribution</h6>
+            <canvas id="devicesChart" height="200"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- Row 4: Recent Activity -->
+<h6 class="text-secondary mb-2">Recent Activity</h6>
+<div class="card p-3 mb-4">
+    <table class="table table-sm">
+        <thead><tr><th>Time</th><th>Customer</th><th>License</th><th>Device</th><th>Action</th><th>Result</th></tr></thead>
+        <tbody id="recentActivity"><tr><td colspan="6" class="text-secondary text-center">Loading...</td></tr></tbody>
+    </table>
+</div>
+
+<!-- Row 5: Expiring Licenses -->
+<h6 class="text-secondary mb-2">Expiring Licenses</h6>
+<div class="card p-3 mb-4">
+    <div class="d-flex gap-1 mb-2" id="expiringTabs">
+        <button class="btn btn-sm btn-outline-warning active" data-days="7">7 Days</button>
+        <button class="btn btn-sm btn-outline-warning" data-days="15">15 Days</button>
+        <button class="btn btn-sm btn-outline-warning" data-days="30">30 Days</button>
+    </div>
+    <table class="table table-sm">
+        <thead><tr><th>Customer</th><th>License</th><th>Plan</th><th>Expiry</th><th>Days Remaining</th><th>Actions</th></tr></thead>
+        <tbody id="expiringLicenses"><tr><td colspan="6" class="text-secondary text-center">Loading...</td></tr></tbody>
+    </table>
+</div>
+
+<!-- Row 6: Recently Created Customers -->
+<h6 class="text-secondary mb-2">Recently Created Customers</h6>
+<div class="card p-3 mb-4">
+    <table class="table table-sm">
+        <thead><tr><th>Customer</th><th>Company</th><th>Country</th><th>Created</th><th>Licenses</th></tr></thead>
+        <tbody id="recentCustomers"><tr><td colspan="5" class="text-secondary text-center">Loading...</td></tr></tbody>
+    </table>
+</div>
+
+<!-- Row 7: Device Health -->
+<h6 class="text-secondary mb-2">Device Health</h6>
+<div class="row g-3 mb-4">
+    <div class="col-md-3 col-sm-6">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number text-success" id="dhActive24h"><span class="skeleton">—</span></div>
+            <div class="text-secondary small">Active (24h)</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number text-warning" id="dhInactive7d"><span class="skeleton">—</span></div>
+            <div class="text-secondary small">Inactive (7d+)</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number text-danger" id="dhBlocked"><span class="skeleton">—</span></div>
+            <div class="text-secondary small">Blocked</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+        <div class="card stat-card p-3 text-center">
+            <div class="stat-number text-info" id="dhDuplicates"><span class="skeleton">—</span></div>
+            <div class="text-secondary small">Duplicate Fingerprints</div>
+        </div>
+    </div>
+</div>
+
+<!-- Row 8: System Health -->
+<h6 class="text-secondary mb-2">System Health</h6>
+<div class="card p-3 mb-4">
+    <div class="row g-3">
+        <div class="col-md-3">
+            <div class="text-secondary small">Database Status</div>
+            <div class="text-light" id="sysDbStatus"><span class="skeleton">—</span></div>
+        </div>
+        <div class="col-md-3">
+            <div class="text-secondary small">API Status</div>
+            <div class="text-light" id="sysApiStatus"><span class="skeleton">—</span></div>
+        </div>
+        <div class="col-md-3">
+            <div class="text-secondary small">Version</div>
+            <div class="text-light" id="sysVersion"><span class="skeleton">—</span></div>
+        </div>
+        <div class="col-md-3">
+            <div class="text-secondary small">Migration Version</div>
+            <div class="text-light" id="sysMigration"><span class="skeleton">—</span></div>
+        </div>
+        <div class="col-md-3">
+            <div class="text-secondary small">API Requests Today</div>
+            <div class="text-light" id="sysApiRequests"><span class="skeleton">—</span></div>
+        </div>
+        <div class="col-md-3">
+            <div class="text-secondary small">Failed Requests</div>
+            <div class="text-light" id="sysFailedRequests"><span class="skeleton">—</span></div>
+        </div>
+    </div>
+</div>
+
+<!-- Toast -->
+<div class="toast-container position-fixed bottom-0 end-0 p-3">
+    <div id="dashToast" class="toast" role="alert">
+        <div class="toast-header">
+            <strong class="me-auto" id="dashToastTitle">Notification</strong>
+            <button type="button" class="btn-close" data-bs-dismiss="toast"></button>
+        </div>
+        <div class="toast-body" id="dashToastBody"></div>
     </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
-fetch('/admin/api/dashboard').then(r => r.json()).then(data => {
-    document.querySelectorAll('.stat-number')[0].textContent = data.total_users;
-    document.querySelectorAll('.stat-number')[1].textContent = data.total_licenses;
-    document.querySelectorAll('.stat-number')[2].textContent = data.active_licenses;
-    document.querySelectorAll('.stat-number')[3].textContent = data.devices_activated;
-    document.querySelectorAll('.stat-number')[4].textContent = data.expired_licenses;
-    document.querySelectorAll('.stat-number')[5].textContent = data.revoked_licenses;
-    document.querySelectorAll('.stat-number')[6].textContent = data.inactive_licenses;
+// ── State ─────────────────────────────────────────────────
+let currentDateFrom = null, currentDateTo = null;
+let currentRange = '30d';
+let charts = {};
 
-    const ra = document.getElementById('recentActivations');
-    if (data.recent_activations.length === 0) ra.innerHTML = '<tr><td colspan="4" class="text-secondary">No activations</td></tr>';
-    data.recent_activations.forEach(a => {
-        ra.innerHTML += `<tr><td>${a.license_key}</td><td>${a.device_fingerprint}</td><td>${a.status}</td><td>${a.activated_at || '—'}</td></tr>`;
+// ── Helpers ───────────────────────────────────────────────
+function showToast(msg, title = 'Dashboard') {
+    document.getElementById('dashToastTitle').textContent = title;
+    document.getElementById('dashToastBody').textContent = msg;
+    new bootstrap.Toast(document.getElementById('dashToast')).show();
+}
+
+function setRange(range) {
+    currentRange = range;
+    const now = new Date();
+    let from, to = now;
+    if (range === 'today') {
+        from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    } else if (range === '7d') {
+        from = new Date(now.getTime() - 7 * 86400000);
+    } else if (range === '30d') {
+        from = new Date(now.getTime() - 30 * 86400000);
+    } else if (range === '90d') {
+        from = new Date(now.getTime() - 90 * 86400000);
+    } else if (range === '1y') {
+        from = new Date(now.getTime() - 365 * 86400000);
+    } else {
+        from = null;
+    }
+    if (range === 'custom') {
+        document.getElementById('customRangePicker').style.display = 'flex';
+        return;
+    }
+    document.getElementById('customRangePicker').style.display = 'none';
+    currentDateFrom = from ? from.toISOString().split('T')[0] : null;
+    currentDateTo = to.toISOString().split('T')[0];
+    loadActivity();
+}
+
+function fmtDate(dt) {
+    if (!dt) return '—';
+    return new Date(dt).toLocaleString();
+}
+
+function fmtDay(dt) {
+    if (!dt) return '—';
+    return new Date(dt).toLocaleDateString();
+}
+
+// ── Loaders ───────────────────────────────────────────────
+async function loadSummary() {
+    try {
+        const r = await fetch('/admin/api/dashboard/summary');
+        if (!r.ok) throw new Error('Failed');
+        const d = await r.json();
+        document.getElementById('statTotalCustomers').textContent = d.total_customers;
+        document.getElementById('statTotalLicenses').textContent = d.total_licenses;
+        document.getElementById('statActiveLicenses').textContent = d.active_licenses;
+        document.getElementById('statExpiredLicenses').textContent = d.expired_licenses;
+        document.getElementById('statSuspendedLicenses').textContent = d.suspended_licenses;
+        document.getElementById('statTotalDevices').textContent = d.total_devices;
+    } catch (e) { showToast('Failed to load summary'); }
+}
+
+async function loadActivity() {
+    try {
+        let url = '/admin/api/dashboard/activity';
+        const params = new URLSearchParams();
+        if (currentDateFrom) params.set('date_from', currentDateFrom);
+        if (currentDateTo) params.set('date_to', currentDateTo);
+        if (params.toString()) url += '?' + params.toString();
+        const r = await fetch(url);
+        if (!r.ok) throw new Error('Failed');
+        const d = await r.json();
+        document.getElementById('actActivations').textContent = d.activations_today;
+        document.getElementById('actValidations').textContent = d.validations_today;
+        document.getElementById('actRefresh').textContent = d.refresh_requests_today;
+        document.getElementById('actFailedActivations').textContent = d.failed_activations;
+        document.getElementById('actFailedValidations').textContent = d.failed_validations;
+        document.getElementById('actFailedRefresh').textContent = d.failed_refresh_requests;
+    } catch (e) { showToast('Failed to load activity'); }
+}
+
+async function loadCharts(period) {
+    try {
+        const r = await fetch('/admin/api/dashboard/charts?period=' + (period || '30d'));
+        if (!r.ok) throw new Error('Failed');
+        const d = await r.json();
+        renderCharts(d, period || '30d');
+    } catch (e) { showToast('Failed to load charts'); }
+}
+
+function renderCharts(d, period) {
+    const labels = d.license_growth.map(p => p.date.slice(5));
+    const growthData = d.license_growth.map(p => p.count);
+    const actLabels = d.activations_by_day.map(p => p.date.slice(5));
+    const actData = d.activations_by_day.map(p => p.count);
+
+    if (charts.licenseGrowth) charts.licenseGrowth.destroy();
+    charts.licenseGrowth = new Chart(document.getElementById('licenseGrowthChart'), {
+        type: 'line',
+        data: { labels, datasets: [{ label: 'Total Licenses', data: growthData, borderColor: '#0d6efd', backgroundColor: 'rgba(13,110,253,0.1)', fill: true, tension: 0.3 }] },
+        options: { responsive: true, plugins: { legend: { display: false } }, scales: { x: { ticks: { maxTicksLimit: 12 } } } }
     });
 
-    const au = document.getElementById('recentAudit');
-    if (data.recent_audit_events.length === 0) au.innerHTML = '<tr><td colspan="3" class="text-secondary">No events</td></tr>';
-    data.recent_audit_events.forEach(e => {
-        au.innerHTML += `<tr><td>${e.action}</td><td>${e.description}</td><td>${e.timestamp || '—'}</td></tr>`;
+    if (charts.activations) charts.activations.destroy();
+    charts.activations = new Chart(document.getElementById('activationsChart'), {
+        type: 'bar',
+        data: { labels: actLabels, datasets: [{ label: 'Activations', data: actData, backgroundColor: '#198754' }] },
+        options: { responsive: true, plugins: { legend: { display: false } }, scales: { x: { ticks: { maxTicksLimit: 12 } } } }
     });
+
+    const planLabels = d.plan_distribution.map(p => p.label);
+    const planData = d.plan_distribution.map(p => p.count);
+    const planColors = ['#0d6efd', '#198754', '#fd7e14', '#dc3545', '#6f42c1', '#20c997'];
+    if (charts.plans) charts.plans.destroy();
+    charts.plans = new Chart(document.getElementById('plansChart'), {
+        type: 'pie',
+        data: { labels: planLabels, datasets: [{ data: planData, backgroundColor: planColors }] },
+        options: { responsive: true }
+    });
+
+    const devLabels = d.device_distribution.map(p => p.label);
+    const devData = d.device_distribution.map(p => p.count);
+    const devColors = ['#198754', '#6c757d', '#dc3545', '#fd7e14', '#0d6efd'];
+    if (charts.devices) charts.devices.destroy();
+    charts.devices = new Chart(document.getElementById('devicesChart'), {
+        type: 'pie',
+        data: { labels: devLabels, datasets: [{ data: devData, backgroundColor: devColors }] },
+        options: { responsive: true }
+    });
+}
+
+async function loadRecentActivity() {
+    try {
+        const r = await fetch('/admin/api/dashboard/recent-activity?limit=25');
+        if (!r.ok) throw new Error('Failed');
+        const d = await r.json();
+        const tb = document.getElementById('recentActivity');
+        if (!d.length) { tb.innerHTML = '<tr><td colspan="6" class="text-secondary text-center">No recent activity</td></tr>'; return; }
+        tb.innerHTML = d.map(e => {
+            let licCell = '—';
+            if (e.license_key) licCell = `<a href="/admin/licenses/${e.license_id}" class="text-info">${e.license_key}</a>`;
+            let devCell = '—';
+            if (e.device_fingerprint) devCell = `<span class="small">${e.device_fingerprint}</span>`;
+            let custCell = '—';
+            if (e.customer_id) custCell = `<a href="/admin/customers/${e.customer_id}" class="text-info">${e.customer}</a>`;
+            else if (e.customer && e.customer !== '—') custCell = e.customer;
+            const resultBadge = e.result === 'success' ? '<span class="badge bg-success">Success</span>' : e.result === 'failed' ? '<span class="badge bg-danger">Failed</span>' : `<span class="badge bg-secondary">${e.result}</span>`;
+            return `<tr><td class="small">${fmtDate(e.timestamp)}</td><td>${custCell}</td><td>${licCell}</td><td>${devCell}</td><td>${e.action}</td><td>${resultBadge}</td></tr>`;
+        }).join('');
+    } catch (e) { showToast('Failed to load recent activity'); }
+}
+
+async function loadExpiringLicenses(days) {
+    try {
+        const r = await fetch(`/admin/api/dashboard/expiring?days=${days}`);
+        if (!r.ok) throw new Error('Failed');
+        const d = await r.json();
+        const tb = document.getElementById('expiringLicenses');
+        if (!d.length) { tb.innerHTML = '<tr><td colspan="6" class="text-secondary text-center">No licenses expiring soon</td></tr>'; return; }
+        tb.innerHTML = d.map(l => {
+            const urgency = l.days_remaining <= 7 ? 'text-danger' : l.days_remaining <= 15 ? 'text-warning' : 'text-info';
+            return `<tr>
+                <td><a href="/admin/customers/${l.user_id}" class="text-info">${l.customer_name}</a></td>
+                <td><a href="/admin/licenses/${l.license_id}" class="text-info">${l.license_key}</a></td>
+                <td>${l.plan_name}</td>
+                <td class="small">${fmtDay(l.expiry)}</td>
+                <td class="${urgency} fw-bold">${l.days_remaining}</td>
+                <td><a href="/admin/licenses/${l.license_id}" class="btn btn-sm btn-outline-warning">Extend</a> <a href="/admin/customers/${l.user_id}" class="btn btn-sm btn-outline-info">Customer</a> <button class="btn btn-sm btn-outline-secondary" onclick="showToast('Renewal email sent (placeholder)', 'Email')">Email</button></td>
+            </tr>`;
+        }).join('');
+    } catch (e) { showToast('Failed to load expiring licenses'); }
+}
+
+async function loadRecentCustomers() {
+    try {
+        const r = await fetch('/admin/api/dashboard/recent-customers?limit=10');
+        if (!r.ok) throw new Error('Failed');
+        const d = await r.json();
+        const tb = document.getElementById('recentCustomers');
+        if (!d.length) { tb.innerHTML = '<tr><td colspan="5" class="text-secondary text-center">No customers yet</td></tr>'; return; }
+        tb.innerHTML = d.map(c => {
+            return `<tr>
+                <td><a href="/admin/customers/${c.id}" class="text-info">${c.name}</a><br><span class="text-secondary small">${c.email}</span></td>
+                <td>${c.company}</td>
+                <td>${c.country}</td>
+                <td class="small">${fmtDate(c.created_at)}</td>
+                <td>${c.license_count}</td>
+            </tr>`;
+        }).join('');
+    } catch (e) { showToast('Failed to load recent customers'); }
+}
+
+async function loadDeviceHealth() {
+    try {
+        const r = await fetch('/admin/api/dashboard/device-health');
+        if (!r.ok) throw new Error('Failed');
+        const d = await r.json();
+        document.getElementById('dhActive24h').textContent = d.active_24h;
+        document.getElementById('dhInactive7d').textContent = d.inactive_7d;
+        document.getElementById('dhBlocked').textContent = d.blocked;
+        document.getElementById('dhDuplicates').textContent = d.duplicate_fingerprints;
+    } catch (e) { showToast('Failed to load device health'); }
+}
+
+async function loadSystemHealth() {
+    try {
+        const r = await fetch('/admin/api/dashboard/system-health');
+        if (!r.ok) throw new Error('Failed');
+        const d = await r.json();
+        const dbEl = document.getElementById('sysDbStatus');
+        dbEl.textContent = d.database_status;
+        dbEl.className = 'text-' + (d.database_status === 'connected' ? 'success' : 'danger');
+        document.getElementById('sysApiStatus').textContent = d.api_status;
+        document.getElementById('sysVersion').textContent = d.version;
+        document.getElementById('sysMigration').textContent = d.migration_version || '—';
+        document.getElementById('sysApiRequests').textContent = d.total_api_requests_today;
+        document.getElementById('sysFailedRequests').textContent = d.failed_requests;
+    } catch (e) { showToast('Failed to load system health'); }
+}
+
+// ── Init ──────────────────────────────────────────────────
+function loadAll() {
+    loadSummary();
+    loadActivity();
+    loadCharts('30d');
+    loadRecentActivity();
+    loadExpiringLicenses(7);
+    loadRecentCustomers();
+    loadDeviceHealth();
+    loadSystemHealth();
+}
+
+// ── Event Handlers ────────────────────────────────────────
+document.getElementById('filterButtons').addEventListener('click', e => {
+    if (e.target.tagName !== 'BUTTON') return;
+    document.querySelectorAll('#filterButtons button').forEach(b => b.classList.remove('active'));
+    e.target.classList.add('active');
+    setRange(e.target.dataset.range);
 });
+
+document.getElementById('applyCustomRange').addEventListener('click', () => {
+    currentDateFrom = document.getElementById('dateFrom').value;
+    currentDateTo = document.getElementById('dateTo').value;
+    loadActivity();
+});
+
+document.getElementById('licenseGrowthPeriod').addEventListener('change', e => {
+    loadCharts(e.target.value);
+});
+
+document.getElementById('expiringTabs').addEventListener('click', e => {
+    if (e.target.tagName !== 'BUTTON') return;
+    document.querySelectorAll('#expiringTabs button').forEach(b => b.classList.remove('active'));
+    e.target.classList.add('active');
+    loadExpiringLicenses(parseInt(e.target.dataset.days));
+});
+
+document.getElementById('exportCsvBtn').addEventListener('click', () => {
+    window.location.href = '/admin/api/dashboard/export';
+});
+
+document.getElementById('exportPdfBtn').addEventListener('click', () => {
+    window.print();
+});
+
+// ── Start ─────────────────────────────────────────────────
+setRange('30d');
+loadAll();
 </script>
 {% endblock %}
