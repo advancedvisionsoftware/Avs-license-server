@@ -1,0 +1,271 @@
+"""Customer Authentication REST API routes.
+
+All endpoints are prefixed with /api/customer and are completely
+separate from the existing Admin Portal routes (/admin/*).
+
+Endpoints:
+  POST   /api/customer/auth/register
+  POST   /api/customer/auth/login
+  POST   /api/customer/auth/logout
+  POST   /api/customer/auth/refresh
+  POST   /api/customer/auth/forgot-password
+  POST   /api/customer/auth/reset-password
+  POST   /api/customer/auth/verify-email
+  POST   /api/customer/auth/resend-verification
+  GET    /api/customer/me
+  PUT    /api/customer/profile
+  POST   /api/customer/change-password
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.customer.dependencies import get_current_customer
+from app.customer.schemas import (
+    ChangePasswordRequest,
+    CustomerRefreshRequest,
+    CustomerResponse,
+    ErrorResponse,
+    ForgotPasswordRequest,
+    LoginRequest,
+    MessageResponse,
+    RegisterRequest,
+    ResetPasswordRequest,
+    TokenResponse,
+    UpdateProfileRequest,
+    VerifyEmailRequest,
+)
+from app.customer.service import CustomerAuthService
+from app.database.dependencies import get_db
+from app.models.customer_account import CustomerAccount
+
+router = APIRouter(prefix="/api/customer", tags=["Customer Auth"])
+
+
+# ── Auth Endpoints ────────────────────────────────────────────
+
+
+@router.post(
+    "/auth/register",
+    response_model=TokenResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Register a new customer account",
+    responses={409: {"model": ErrorResponse, "description": "Email or phone already registered"}},
+)
+def register(
+    body: RegisterRequest,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    """Register a new customer and return JWT tokens."""
+    try:
+        _, tokens = CustomerAuthService.register(
+            db,
+            first_name=body.first_name,
+            last_name=body.last_name,
+            email=body.email,
+            phone_number=body.phone_number,
+            password=body.password,
+            display_name=body.display_name,
+            country=body.country,
+            timezone=body.timezone,
+            preferred_language=body.preferred_language,
+            marketing_email_consent=body.marketing_email_consent,
+            marketing_sms_consent=body.marketing_sms_consent,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    return tokens
+
+
+@router.post(
+    "/auth/login",
+    response_model=TokenResponse,
+    summary="Login with email or phone number and password",
+    responses={401: {"model": ErrorResponse, "description": "Invalid credentials"}},
+)
+def login(
+    body: LoginRequest,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    """Authenticate and receive JWT tokens.
+
+    The ``identifier`` field accepts either an email address or a phone number.
+    """
+    try:
+        _, tokens = CustomerAuthService.login(db, body.identifier, body.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
+    return tokens
+
+
+@router.post(
+    "/auth/logout",
+    response_model=MessageResponse,
+    summary="Logout (stateless — client discards tokens)",
+)
+def logout(
+    current: CustomerAccount = Depends(get_current_customer),
+) -> MessageResponse:
+    """Logout is handled client-side by discarding tokens.
+
+    The server returns a success message. Token blacklisting can be
+    added in a future milestone if needed.
+    """
+    return MessageResponse(message="Logged out successfully.")
+
+
+@router.post(
+    "/auth/refresh",
+    response_model=TokenResponse,
+    summary="Refresh access token",
+    responses={401: {"model": ErrorResponse, "description": "Invalid refresh token"}},
+)
+def refresh(
+    body: CustomerRefreshRequest,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    """Exchange a valid refresh token for new access + refresh tokens."""
+    try:
+        return CustomerAuthService.refresh_token(db, body.refresh_token)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
+
+
+@router.post(
+    "/auth/forgot-password",
+    response_model=MessageResponse,
+    summary="Request a password reset link",
+)
+def forgot_password(
+    body: ForgotPasswordRequest,
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Generate a password reset token.
+
+    Accepts either an email or phone number as the identifier.
+    Always returns success to avoid leaking whether the account exists.
+    In production, the token would be sent via email or SMS.
+    """
+    CustomerAuthService.forgot_password(db, body.identifier)
+    return MessageResponse(
+        message="If an account with that email or phone exists, a password reset link has been sent."
+    )
+
+
+@router.post(
+    "/auth/reset-password",
+    response_model=MessageResponse,
+    summary="Reset password using a reset token",
+    responses={400: {"model": ErrorResponse, "description": "Invalid or expired token"}},
+)
+def reset_password(
+    body: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Reset the customer's password using a valid reset token."""
+    try:
+        CustomerAuthService.reset_password(db, body.token, body.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return MessageResponse(message="Password has been reset successfully.")
+
+
+@router.post(
+    "/auth/verify-email",
+    response_model=MessageResponse,
+    summary="Verify email address using a verification token",
+    responses={400: {"model": ErrorResponse, "description": "Invalid or expired token"}},
+)
+def verify_email(
+    body: VerifyEmailRequest,
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Verify the customer's email address."""
+    try:
+        CustomerAuthService.verify_email(db, body.token)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return MessageResponse(message="Email verified successfully.")
+
+
+@router.post(
+    "/auth/resend-verification",
+    response_model=MessageResponse,
+    summary="Resend email verification token",
+)
+def resend_verification(
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Resend the email verification token to the current customer."""
+    token = CustomerAuthService.resend_verification(db, current.id)
+    if token is None:
+        return MessageResponse(message="Email is already verified.")
+    return MessageResponse(message="Verification email has been resent.")
+
+
+# ── Profile Endpoints ─────────────────────────────────────────
+
+
+@router.get(
+    "/me",
+    response_model=CustomerResponse,
+    summary="Get current customer profile",
+)
+def get_me(
+    current: CustomerAccount = Depends(get_current_customer),
+) -> CustomerResponse:
+    """Return the authenticated customer's profile."""
+    from app.customer.service import _to_response
+    return _to_response(current)
+
+
+@router.put(
+    "/profile",
+    response_model=CustomerResponse,
+    summary="Update customer profile",
+)
+def update_profile(
+    body: UpdateProfileRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> CustomerResponse:
+    """Update the customer's profile (name, display name, country, timezone, language, marketing consents)."""
+    try:
+        return CustomerAuthService.update_profile(
+            db,
+            current.id,
+            first_name=body.first_name,
+            last_name=body.last_name,
+            display_name=body.display_name,
+            country=body.country,
+            timezone=body.timezone,
+            preferred_language=body.preferred_language,
+            marketing_email_consent=body.marketing_email_consent,
+            marketing_sms_consent=body.marketing_sms_consent,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+
+
+@router.post(
+    "/change-password",
+    response_model=MessageResponse,
+    summary="Change password",
+    responses={400: {"model": ErrorResponse, "description": "Current password incorrect"}},
+)
+def change_password(
+    body: ChangePasswordRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Change the customer's password (requires current password)."""
+    try:
+        CustomerAuthService.change_password(
+            db, current.id, body.current_password, body.new_password
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return MessageResponse(message="Password changed successfully.")

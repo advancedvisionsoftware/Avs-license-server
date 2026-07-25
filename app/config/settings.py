@@ -38,6 +38,16 @@ class Settings(BaseSettings):
     ADMIN_PASSWORD: str = "admin123"
     ADMIN_SECRET_KEY: str = "avs-admin-secret-change-in-production"
 
+    # ── Customer Auth (JWT) ──────────────────────────────────
+    JWT_SECRET_KEY: str = "avs-jwt-secret-change-in-production"
+    JWT_ALGORITHM: str = "HS256"
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    CUSTOMER_RATE_LIMIT_MAX_ATTEMPTS: int = 5
+    CUSTOMER_RATE_LIMIT_LOCK_MINUTES: int = 15
+    CUSTOMER_TOKEN_EXPIRE_HOURS: int = 24
+    PASSWORD_MIN_LENGTH: int = 8
+
     # ── Logging ──────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"
 

@@ -1,0 +1,188 @@
+"""Pydantic schemas for Customer Authentication API endpoints."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+
+
+# ── Validators ────────────────────────────────────────────────
+
+_E164_RE = re.compile(r"^\+\d{6,15}$")
+
+
+def _validate_password(v: str) -> str:
+    """Shared password strength validator."""
+    if len(v) < 8:
+        raise ValueError("Password must be at least 8 characters")
+    if not any(c.isupper() for c in v):
+        raise ValueError("Password must contain at least one uppercase letter")
+    if not any(c.islower() for c in v):
+        raise ValueError("Password must contain at least one lowercase letter")
+    if not any(c.isdigit() for c in v):
+        raise ValueError("Password must contain at least one digit")
+    return v
+
+
+def _validate_phone(v: str) -> str:
+    """Validate phone number is in E.164 format (e.g. +1234567890)."""
+    if not _E164_RE.match(v):
+        raise ValueError(
+            "Phone number must be in E.164 format (e.g. +1234567890)"
+        )
+    return v
+
+
+# ── Auth ──────────────────────────────────────────────────────
+
+
+class RegisterRequest(BaseModel):
+    """Request body for POST /api/customer/auth/register."""
+
+    first_name: str = Field(..., min_length=1, max_length=100)
+    last_name: str = Field(..., min_length=1, max_length=100)
+    email: EmailStr
+    phone_number: str = Field(..., min_length=7, max_length=20)
+    password: str = Field(..., min_length=8, max_length=128)
+    confirm_password: str = Field(..., min_length=8, max_length=128)
+    display_name: str | None = Field(None, max_length=100)
+    country: str | None = Field(None, min_length=2, max_length=2)
+    timezone: str | None = Field(None, max_length=50)
+    preferred_language: str | None = Field(None, max_length=10)
+    marketing_email_consent: bool = False
+    marketing_sms_consent: bool = False
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        return _validate_password(v)
+
+    @field_validator("phone_number")
+    @classmethod
+    def validate_phone_format(cls, v: str) -> str:
+        return _validate_phone(v)
+
+    @model_validator(mode="after")
+    def passwords_match(self) -> "RegisterRequest":
+        if self.password != self.confirm_password:
+            raise ValueError("Password and confirm password do not match")
+        return self
+
+
+class LoginRequest(BaseModel):
+    """Request body for POST /api/customer/auth/login.
+
+    The ``identifier`` field accepts either an email address or a phone number.
+    The service layer determines which type it is and looks up the account
+    accordingly.
+    """
+
+    identifier: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=1)
+
+
+class TokenResponse(BaseModel):
+    """Response containing JWT tokens."""
+
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int = Field(..., description="Access token expiry in seconds")
+
+
+class CustomerRefreshRequest(BaseModel):
+    """Request body for POST /api/customer/auth/refresh."""
+
+    refresh_token: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Request body for POST /api/customer/auth/forgot-password.
+
+    Accepts either an email or phone number as the identifier.
+    """
+
+    identifier: str = Field(..., min_length=3, max_length=255)
+
+
+class ResetPasswordRequest(BaseModel):
+    """Request body for POST /api/customer/auth/reset-password."""
+
+    token: str
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        return _validate_password(v)
+
+
+class VerifyEmailRequest(BaseModel):
+    """Request body for POST /api/customer/auth/verify-email."""
+
+    token: str
+
+
+class ChangePasswordRequest(BaseModel):
+    """Request body for POST /api/customer/change-password."""
+
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        return _validate_password(v)
+
+
+class UpdateProfileRequest(BaseModel):
+    """Request body for PUT /api/customer/profile."""
+
+    first_name: str | None = Field(None, min_length=1, max_length=100)
+    last_name: str | None = Field(None, min_length=1, max_length=100)
+    display_name: str | None = Field(None, max_length=100)
+    country: str | None = Field(None, min_length=2, max_length=2)
+    timezone: str | None = Field(None, max_length=50)
+    preferred_language: str | None = Field(None, max_length=10)
+    marketing_email_consent: bool | None = None
+    marketing_sms_consent: bool | None = None
+
+
+# ── Responses ─────────────────────────────────────────────────
+
+
+class CustomerResponse(BaseModel):
+    """Public customer representation (no sensitive fields)."""
+
+    id: str
+    email: str
+    phone_number: str
+    first_name: str
+    last_name: str
+    display_name: str | None
+    email_verified: bool
+    phone_verified: bool
+    account_status: str
+    role: str
+    country: str | None
+    timezone: str | None
+    preferred_language: str | None
+    marketing_email_consent: bool
+    marketing_sms_consent: bool
+    last_login: datetime | None
+    created_at: datetime
+
+
+class MessageResponse(BaseModel):
+    """Generic message response."""
+
+    message: str
+
+
+class ErrorResponse(BaseModel):
+    """Error response."""
+
+    detail: str
+    error_code: str | None = None
