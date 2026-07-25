@@ -20,6 +20,8 @@ from app.config.logging import setup_logging
 from app.config.settings import get_settings
 from app.customer.routes import router as customer_router
 from app.customer.product_routes import router as product_router
+from app.database.connection import engine
+from app.database.schema_check import validate_schema
 
 log = logging.getLogger("avs_license_server")
 
@@ -28,6 +30,10 @@ def create_app() -> FastAPI:
     """Create and configure the FastAPI application instance."""
     settings = get_settings()
     setup_logging()
+
+    # Validate database schema matches ORM models before serving requests.
+    # This catches missing columns/tables early instead of causing HTTP 500s.
+    validate_schema(engine)
 
     app = FastAPI(
         title=settings.APP_NAME,
