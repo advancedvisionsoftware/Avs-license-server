@@ -35,8 +35,16 @@ def upgrade() -> None:
         batch_op.add_column(sa.Column("supports_trial", sa.Boolean(), nullable=False, server_default=sa.text("false")))
         batch_op.add_column(sa.Column("supports_subscription", sa.Boolean(), nullable=False, server_default=sa.text("false")))
 
-    # Backfill uuid for existing rows
-    op.execute("UPDATE products SET uuid = lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))")
+    # Backfill uuid for existing rows (dialect-agnostic — works on both SQLite and PostgreSQL)
+    import uuid as _uuid
+
+    conn = op.get_bind()
+    rows = conn.execute(sa.text("SELECT id FROM products WHERE uuid IS NULL")).fetchall()
+    for row in rows:
+        conn.execute(
+            sa.text("UPDATE products SET uuid = :uuid WHERE id = :id"),
+            {"uuid": str(_uuid.uuid4()), "id": row[0]},
+        )
 
     # Now make uuid non-null and unique
     with op.batch_alter_table("products") as batch_op:
