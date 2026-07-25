@@ -875,6 +875,16 @@ async def api_create_product(
     support_email: str = Form(None),
     icon: str = Form(None),
     status: str = Form("active"),
+    short_name: str = Form(None),
+    category: str = Form(None),
+    product_type: str = Form(None),
+    edition: str = Form(None),
+    platform: str = Form(None),
+    download_url: str = Form(None),
+    sort_order: int = Form(0),
+    is_free: bool = Form(False),
+    supports_trial: bool = Form(False),
+    supports_subscription: bool = Form(False),
     db: Session = Depends(get_db),
 ) -> JSONResponse:
     if not is_authenticated(request):
@@ -894,6 +904,16 @@ async def api_create_product(
             support_email=support_email if support_email else None,
             icon=icon if icon else None,
             status=status,
+            short_name=short_name if short_name else None,
+            category=category if category else None,
+            product_type=product_type if product_type else None,
+            edition=edition if edition else None,
+            platform=platform if platform else None,
+            download_url=download_url if download_url else None,
+            sort_order=sort_order,
+            is_free=is_free,
+            supports_trial=supports_trial,
+            supports_subscription=supports_subscription,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -916,6 +936,16 @@ async def api_update_product(
     support_email: str = Form(None),
     icon: str = Form(None),
     status: str = Form(None),
+    short_name: str = Form(None),
+    category: str = Form(None),
+    product_type: str = Form(None),
+    edition: str = Form(None),
+    platform: str = Form(None),
+    download_url: str = Form(None),
+    sort_order: int = Form(None),
+    is_free: bool = Form(None),
+    supports_trial: bool = Form(None),
+    supports_subscription: bool = Form(None),
     db: Session = Depends(get_db),
 ) -> JSONResponse:
     if not is_authenticated(request):
@@ -936,6 +966,16 @@ async def api_update_product(
             support_email=support_email if support_email else None,
             icon=icon if icon else None,
             status=status if status else None,
+            short_name=short_name if short_name else None,
+            category=category if category else None,
+            product_type=product_type if product_type else None,
+            edition=edition if edition else None,
+            platform=platform if platform else None,
+            download_url=download_url if download_url else None,
+            sort_order=sort_order,
+            is_free=is_free,
+            supports_trial=supports_trial,
+            supports_subscription=supports_subscription,
         )
     except ValueError as exc:
         msg = str(exc)

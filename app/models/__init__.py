@@ -11,7 +11,7 @@ from app.models.customer_note import CustomerNote
 from app.models.device import Device
 from app.models.license import License
 from app.models.license_plan import LicensePlan
-from app.models.product import Product
+from app.models.product import Product, ProductDownload
 from app.models.release import Release, ReleaseDownload
 from app.models.setting import Setting
 from app.models.user import User
@@ -25,6 +25,7 @@ __all__ = [
     "License",
     "LicensePlan",
     "Product",
+    "ProductDownload",
     "Release",
     "ReleaseDownload",
     "Setting",

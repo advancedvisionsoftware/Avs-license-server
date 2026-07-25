@@ -30,16 +30,26 @@ def _seed_product(session: Session, **kwargs) -> Product:
     defaults = dict(
         name="AVS PC Optimizer",
         internal_code="AVS_PCOPT",
+        short_name="Optimizer",
         display_name="PC Optimizer",
         description="Optimize your PC",
+        category="Utility",
+        product_type="software",
+        edition="Standard",
         current_version="1.0.0",
         minimum_version="0.9.0",
         latest_version="1.2.0",
         force_upgrade_version="0.8.0",
+        platform="Windows",
+        download_url="https://downloads.avsshield.com/optimizer/setup.exe",
         website="https://avs.example.com/pcopt",
         support_email="support@avs.example.com",
         icon="/icons/pcopt.png",
         status="active",
+        sort_order=0,
+        is_free=True,
+        supports_trial=False,
+        supports_subscription=True,
     )
     defaults.update(kwargs)
     p = Product(**defaults)

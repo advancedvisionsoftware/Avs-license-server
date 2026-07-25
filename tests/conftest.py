@@ -48,6 +48,15 @@ def _run_migrations() -> None:
     alembic_cfg.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
     command.upgrade(alembic_cfg, "head")
 
+    # Seed initial product catalog data
+    from app.customer.seed import seed_products
+
+    session = SessionLocal()
+    try:
+        seed_products(session)
+    finally:
+        session.close()
+
     yield
 
     # Dispose engine to release the SQLite file lock on Windows
