@@ -3183,11 +3183,11 @@ def track_download(
 
 SETTING_DEFAULTS: dict[str, dict[str, tuple[str, str, str]]] = {
     "general": {
-        "company_name": ("AVS Software", "string", "Company legal name"),
-        "brand_name": ("AVS", "string", "Brand name shown to users"),
-        "website": ("https://avs.example.com", "string", "Company website URL"),
-        "support_email": ("support@avs.example.com", "string", "Support email address"),
-        "support_url": ("https://support.avs.example.com", "string", "Support portal URL"),
+        "company_name": ("AVS Shield", "string", "Company legal name"),
+        "brand_name": ("AVS Shield", "string", "Brand name shown to users"),
+        "website": ("https://www.avsshield.com", "string", "Company website URL"),
+        "support_email": ("help@avsshield.com", "string", "Support email address"),
+        "support_url": ("https://www.avsshield.com/contact", "string", "Support portal URL"),
         "contact_phone": ("", "string", "Contact phone number"),
         "time_zone": ("UTC", "string", "Default time zone"),
         "default_language": ("en", "string", "Default language code"),
@@ -3196,8 +3196,8 @@ SETTING_DEFAULTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "logo_url": ("", "string", "Logo image URL"),
         "favicon_url": ("", "string", "Favicon URL"),
         "admin_portal_name": ("AVS Admin", "string", "Admin portal display name"),
-        "footer_text": ("AVS License Server", "string", "Footer text"),
-        "copyright": ("© 2025 AVS Software. All rights reserved.", "string", "Copyright notice"),
+        "footer_text": ("AVS Shield", "string", "Footer text"),
+        "copyright": ("© 2024-2026 AVS Shield. All rights reserved.", "string", "Copyright notice"),
         "company_address": ("", "string", "Company physical address"),
     },
     "license_defaults": {
@@ -3227,8 +3227,8 @@ SETTING_DEFAULTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "smtp_port": ("587", "int", "SMTP server port"),
         "smtp_username": ("", "string", "SMTP username"),
         "smtp_password": ("", "string", "SMTP password (stored encrypted)"),
-        "smtp_sender_name": ("AVS License Server", "string", "Sender display name"),
-        "smtp_sender_address": ("noreply@avs.example.com", "string", "Sender email address"),
+        "smtp_sender_name": ("AVS Shield", "string", "Sender display name"),
+        "smtp_sender_address": ("noreply@avsshield.com", "string", "Sender email address"),
         "smtp_use_tls": ("true", "bool", "Use TLS encryption"),
         "smtp_use_ssl": ("false", "bool", "Use SSL encryption"),
     },
@@ -3271,13 +3271,12 @@ SETTING_DEFAULTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "config_backup_interval": ("168", "int", "Config backup interval in hours"),
     },
     "feature_flags": {
-        "avs_pc_optimizer_enabled": ("true", "bool", "AVS PC Optimizer"),
+        "avs_pc_optimizer_enabled": ("true", "bool", "AVS Shield Optimizer"),
+        "avs_antivirus_enabled": ("false", "bool", "AVS Shield Antivirus"),
+        "avs_vpn_enabled": ("false", "bool", "AVS Shield VPN"),
         "avs_driver_updater_enabled": ("false", "bool", "AVS Driver Updater"),
-        "avs_antivirus_enabled": ("false", "bool", "AVS Antivirus"),
-        "avs_file_recovery_enabled": ("false", "bool", "AVS File Recovery"),
-        "avs_duplicate_finder_enabled": ("false", "bool", "AVS Duplicate Finder"),
-        "avs_vpn_enabled": ("false", "bool", "AVS VPN"),
-        "avs_backup_enabled": ("false", "bool", "AVS Backup"),
+        "avs_password_manager_enabled": ("false", "bool", "AVS Password Manager"),
+        "avs_mobile_security_enabled": ("false", "bool", "AVS Mobile Security"),
     },
 }
 

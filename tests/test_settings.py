@@ -53,7 +53,7 @@ def test_get_all_settings(api_client: TestClient):
     assert "logging" in data
     assert "backup" in data
     assert "feature_flags" in data
-    assert data["general"]["company_name"]["value"] == "AVS Software"
+    assert data["general"]["company_name"]["value"] == "AVS Shield"
     assert data["feature_flags"]["avs_pc_optimizer_enabled"]["value"] is True
 
 
