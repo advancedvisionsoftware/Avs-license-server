@@ -28,6 +28,8 @@ from app.customer.dashboard_schemas import DashboardResponse
 from app.customer.dashboard_service import get_dashboard
 from app.customer.entitlement_schemas import CustomerEntitlementListResponse
 from app.customer.entitlement_service import list_customer_entitlements
+from app.customer.license_schemas import LicenseIssueResponse, LicenseResponse
+from app.customer.license_service import LicenseService
 from app.customer.provisioning_service import provision_free_entitlement
 from app.customer.schemas import (
     ChangePasswordRequest,
@@ -365,3 +367,37 @@ def delete_account(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     return MessageResponse(message="Account has been deleted.")
+
+
+# ── License Issuance ─────────────────────────────────────────
+
+
+@router.post(
+    "/products/{code}/license",
+    response_model=LicenseIssueResponse,
+    summary="Issue or retrieve software license",
+)
+def issue_license(
+    code: str,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> LicenseIssueResponse:
+    """Issue a software license for a product from an ACTIVE entitlement.
+
+    If an ACTIVE license already exists for the customer's entitlement,
+    it is returned. Otherwise, a new cryptographically signed license is issued.
+
+    Returns 404 if the product is not found.
+    Returns 400 if no ACTIVE entitlement exists for the product.
+    """
+    try:
+        result = LicenseService.issueLicense(db, current.id, code)
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+    return LicenseIssueResponse(
+        license=LicenseResponse(**result["license"]),
+        issued=result["issued"],
+    )

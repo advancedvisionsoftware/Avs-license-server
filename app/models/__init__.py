@@ -10,9 +10,11 @@ from app.models.customer_account import CustomerAccount
 from app.models.customer_entitlement import CustomerEntitlement
 from app.models.customer_note import CustomerNote
 from app.models.device import Device
+from app.models.entitlement_license import EntitlementLicense, LicenseStatus
 from app.models.license import License
 from app.models.license_plan import LicensePlan
 from app.models.product import Product, ProductDownload
+from app.models.product_release import Platform, ProductRelease, ReleaseChannel
 from app.models.release import Release, ReleaseDownload
 from app.models.setting import Setting
 from app.models.user import User
@@ -24,11 +26,16 @@ __all__ = [
     "CustomerEntitlement",
     "CustomerNote",
     "Device",
+    "EntitlementLicense",
     "License",
     "LicensePlan",
+    "LicenseStatus",
+    "Platform",
     "Product",
     "ProductDownload",
+    "ProductRelease",
     "Release",
+    "ReleaseChannel",
     "ReleaseDownload",
     "Setting",
     "User",

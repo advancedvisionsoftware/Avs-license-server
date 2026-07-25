@@ -7,6 +7,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app import __version__
 from app.admin.routes import router as admin_router
+from app.admin.license_routes import router as admin_license_router
+from app.admin.release_routes import router as admin_release_router
 from app.api.license_routes import router as license_router
 from app.api.routes import router
 from app.api.settings_routes import router as settings_router
@@ -38,6 +40,8 @@ def create_app() -> FastAPI:
     app.include_router(update_router)
     app.include_router(settings_router)
     app.include_router(admin_router)
+    app.include_router(admin_license_router)
+    app.include_router(admin_release_router)
     app.include_router(customer_router)
     app.include_router(product_router)
 

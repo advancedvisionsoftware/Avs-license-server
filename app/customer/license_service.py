@@ -1,0 +1,426 @@
+"""LicenseService — business logic for license issuance from entitlements.
+
+Architecture:
+
+    Customer → Entitlement → License → Device (future)
+
+Business Rules:
+    - A License can only be created from an ACTIVE entitlement.
+    - Only one ACTIVE license may exist for an entitlement.
+    - Repeated issuance requests return the existing ACTIVE license.
+    - Cancelled, Suspended, or Expired entitlements cannot issue licenses.
+    - License keys are unique, human-readable (AVS-XXXX-XXXX-XXXX-XXXX).
+    - Every license is cryptographically signed by LicenseSigner.
+
+Methods:
+    issueLicense()       — Create or return existing license for an entitlement.
+    findExisting()       — Find an existing ACTIVE license for an entitlement.
+    reissue()            — Revoke old license and issue a new one.
+    revoke()             — Revoke a license (set status to REVOKED).
+    validateEntitlement()— Check that an entitlement is ACTIVE and can issue licenses.
+"""
+
+from __future__ import annotations
+
+import os
+import secrets
+import uuid as _uuid
+from datetime import datetime, timezone as dt_timezone
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.config.settings import get_settings
+from app.customer.license_signer import LicenseSigner
+from app.models.customer_entitlement import (
+    CustomerEntitlement,
+    EntitlementStatus,
+)
+from app.models.entitlement_license import EntitlementLicense, LicenseStatus
+from app.models.product import Product
+
+
+# ── Helpers ───────────────────────────────────────────────────
+
+
+def _utcnow() -> datetime:
+    return datetime.now(dt_timezone.utc)
+
+
+def _iso(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=dt_timezone.utc)
+    return dt.isoformat()
+
+
+def _generate_license_key(prefix: str = "AVS") -> str:
+    """Generate a unique human-readable license key.
+
+    Format: AVS-XXXX-XXXX-XXXX-XXXX
+    Where each X group is 4 uppercase alphanumeric characters.
+    """
+    groups = []
+    for _ in range(4):
+        groups.append(secrets.token_hex(2).upper())  # 4 hex chars per group
+    return f"{prefix}-{'-'.join(groups)}"
+
+
+def _build_license_payload(license: EntitlementLicense) -> dict[str, Any]:
+    """Build the canonical payload that gets signed."""
+    return {
+        "uuid": license.uuid,
+        "license_key": license.license_key,
+        "customer_id": license.customer_id,
+        "entitlement_id": license.entitlement_id,
+        "product_id": license.product_id,
+        "edition": license.edition,
+        "status": license.status,
+        "activation_type": license.activation_type,
+        "issued_at": _iso(license.issued_at),
+        "expires_at": _iso(license.expires_at),
+    }
+
+
+def _to_customer_dict(license: EntitlementLicense) -> dict[str, Any]:
+    """Convert to customer-safe dict (no private metadata)."""
+    return {
+        "uuid": license.uuid,
+        "license_key": license.license_key,
+        "edition": license.edition,
+        "status": license.status,
+        "issued_at": _iso(license.issued_at),
+        "expires_at": _iso(license.expires_at),
+        "signature": license.signature,
+    }
+
+
+def _to_admin_dict(license: EntitlementLicense) -> dict[str, Any]:
+    """Convert to admin dict (includes all fields)."""
+    product = license.product
+    return {
+        "id": license.id,
+        "uuid": license.uuid,
+        "license_key": license.license_key,
+        "customer_id": license.customer_id,
+        "entitlement_id": license.entitlement_id,
+        "product_id": license.product_id,
+        "product_code": product.internal_code if product else None,
+        "product_name": product.name if product else None,
+        "edition": license.edition,
+        "status": license.status,
+        "activation_type": license.activation_type,
+        "issued_at": _iso(license.issued_at),
+        "expires_at": _iso(license.expires_at),
+        "last_refreshed_at": _iso(license.last_refreshed_at),
+        "signature": license.signature,
+        "public_metadata": license.public_metadata,
+        "private_metadata": license.private_metadata,
+        "created_at": _iso(license.created_at),
+        "updated_at": _iso(license.updated_at),
+    }
+
+
+# ── Service ───────────────────────────────────────────────────
+
+
+class LicenseService:
+    """Service layer for license issuance from entitlements."""
+
+    # ── Validate Entitlement ──────────────────────────────────
+
+    @staticmethod
+    def validateEntitlement(entitlement: CustomerEntitlement) -> None:
+        """Validate that an entitlement can issue a license.
+
+        Raises:
+            ValueError: If the entitlement is not ACTIVE.
+        """
+        if entitlement.status != EntitlementStatus.ACTIVE.value:
+            raise ValueError(
+                f"Entitlement {entitlement.id} is {entitlement.status}, not ACTIVE. "
+                f"Cannot issue license."
+            )
+
+    # ── Find Existing ─────────────────────────────────────────
+
+    @staticmethod
+    def findExisting(
+        db: Session,
+        entitlement_id: int,
+    ) -> EntitlementLicense | None:
+        """Find an existing ACTIVE license for an entitlement.
+
+        Returns None if no ACTIVE license exists.
+        """
+        return db.execute(
+            select(EntitlementLicense).where(
+                EntitlementLicense.entitlement_id == entitlement_id,
+                EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+            )
+        ).scalar_one_or_none()
+
+    # ── Issue License ─────────────────────────────────────────
+
+    @staticmethod
+    def issueLicense(
+        db: Session,
+        customer_id: str,
+        product_code: str,
+    ) -> dict[str, Any]:
+        """Issue a license for a customer's ACTIVE entitlement for a product.
+
+        Workflow:
+            1. Find the product by code.
+            2. Find the customer's ACTIVE entitlement for that product.
+            3. If an ACTIVE license already exists, return it.
+            4. Otherwise, create a new signed license.
+
+        Returns:
+            Dict with 'license' and 'issued' (True if newly created).
+
+        Raises:
+            ValueError: If product not found, no ACTIVE entitlement, or
+                        entitlement is not ACTIVE.
+        """
+        # 1. Find product
+        product = db.execute(
+            select(Product).where(Product.internal_code == product_code)
+        ).scalar_one_or_none()
+        if product is None:
+            raise ValueError(f"Product '{product_code}' not found")
+
+        # 2. Find ACTIVE entitlement for this customer + product
+        entitlement = db.execute(
+            select(CustomerEntitlement).where(
+                CustomerEntitlement.customer_id == customer_id,
+                CustomerEntitlement.product_id == product.id,
+                CustomerEntitlement.status == EntitlementStatus.ACTIVE.value,
+            )
+        ).scalar_one_or_none()
+
+        if entitlement is None:
+            raise ValueError(
+                f"No ACTIVE entitlement found for product '{product_code}'"
+            )
+
+        # 3. Check for existing ACTIVE license
+        existing = LicenseService.findExisting(db, entitlement.id)
+        if existing is not None:
+            return {"license": _to_customer_dict(existing), "issued": False}
+
+        # 4. Create new license
+        settings = get_settings()
+        now = _utcnow()
+
+        # Determine expiry
+        expires_at = None
+        if entitlement.valid_until is not None:
+            expires_at = entitlement.valid_until
+            # Ensure timezone-aware
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=dt_timezone.utc)
+
+        # Generate unique license key (retry on collision)
+        for _ in range(10):
+            license_key = _generate_license_key(settings.LICENSE_KEY_PREFIX)
+            existing_key = db.execute(
+                select(EntitlementLicense).where(
+                    EntitlementLicense.license_key == license_key
+                )
+            ).scalar_one_or_none()
+            if existing_key is None:
+                break
+        else:
+            raise RuntimeError("Failed to generate unique license key after 10 attempts")
+
+        license = EntitlementLicense(
+            uuid=str(_uuid.uuid4()),
+            license_key=license_key,
+            customer_id=customer_id,
+            entitlement_id=entitlement.id,
+            product_id=product.id,
+            edition=entitlement.edition,
+            status=LicenseStatus.ACTIVE.value,
+            activation_type=entitlement.activation_type,
+            issued_at=now,
+            expires_at=expires_at,
+            last_refreshed_at=now,
+            signature="",  # Will be set after signing
+            public_metadata={
+                "product_code": product.internal_code,
+                "product_name": product.name,
+                "edition": entitlement.edition,
+            },
+            private_metadata={
+                "source": entitlement.source,
+                "entitlement_uuid": entitlement.uuid,
+            },
+        )
+
+        # Sign the license
+        signer = LicenseSigner()
+        license.signature = signer.sign(_build_license_payload(license))
+
+        db.add(license)
+        db.commit()
+        db.refresh(license)
+
+        return {"license": _to_customer_dict(license), "issued": True}
+
+    # ── Reissue ───────────────────────────────────────────────
+
+    @staticmethod
+    def reissue(db: Session, license_id: int) -> dict[str, Any]:
+        """Revoke an existing license and issue a new one for the same entitlement.
+
+        The old license is set to REVOKED. A new license is created with a
+        new key and signature.
+
+        Raises:
+            ValueError: If license not found or entitlement is no longer ACTIVE.
+        """
+        old_license = db.execute(
+            select(EntitlementLicense).where(
+                EntitlementLicense.id == license_id
+            )
+        ).scalar_one_or_none()
+        if old_license is None:
+            raise ValueError(f"License {license_id} not found")
+
+        # Verify entitlement is still ACTIVE
+        entitlement = db.execute(
+            select(CustomerEntitlement).where(
+                CustomerEntitlement.id == old_license.entitlement_id
+            )
+        ).scalar_one_or_none()
+        if entitlement is None:
+            raise ValueError("Associated entitlement not found")
+        LicenseService.validateEntitlement(entitlement)
+
+        # Revoke old license
+        old_license.status = LicenseStatus.REVOKED.value
+
+        # Issue new license
+        settings = get_settings()
+        now = _utcnow()
+
+        expires_at = None
+        if entitlement.valid_until is not None:
+            expires_at = entitlement.valid_until
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=dt_timezone.utc)
+
+        for _ in range(10):
+            license_key = _generate_license_key(settings.LICENSE_KEY_PREFIX)
+            existing_key = db.execute(
+                select(EntitlementLicense).where(
+                    EntitlementLicense.license_key == license_key
+                )
+            ).scalar_one_or_none()
+            if existing_key is None:
+                break
+        else:
+            raise RuntimeError("Failed to generate unique license key after 10 attempts")
+
+        new_license = EntitlementLicense(
+            uuid=str(_uuid.uuid4()),
+            license_key=license_key,
+            customer_id=old_license.customer_id,
+            entitlement_id=old_license.entitlement_id,
+            product_id=old_license.product_id,
+            edition=old_license.edition,
+            status=LicenseStatus.ACTIVE.value,
+            activation_type=old_license.activation_type,
+            issued_at=now,
+            expires_at=expires_at,
+            last_refreshed_at=now,
+            signature="",
+            public_metadata=old_license.public_metadata,
+            private_metadata=old_license.private_metadata,
+        )
+
+        signer = LicenseSigner()
+        new_license.signature = signer.sign(_build_license_payload(new_license))
+
+        db.add(new_license)
+        db.commit()
+        db.refresh(new_license)
+
+        return _to_admin_dict(new_license)
+
+    # ── Revoke ────────────────────────────────────────────────
+
+    @staticmethod
+    def revoke(db: Session, license_id: int) -> dict[str, Any]:
+        """Revoke a license. Sets status to REVOKED.
+
+        Raises:
+            ValueError: If license not found.
+        """
+        license = db.execute(
+            select(EntitlementLicense).where(
+                EntitlementLicense.id == license_id
+            )
+        ).scalar_one_or_none()
+        if license is None:
+            raise ValueError(f"License {license_id} not found")
+
+        license.status = LicenseStatus.REVOKED.value
+        db.commit()
+        db.refresh(license)
+        return _to_admin_dict(license)
+
+    # ── List (Admin) ──────────────────────────────────────────
+
+    @staticmethod
+    def listLicenses(
+        db: Session,
+        *,
+        customer_id: str | None = None,
+        product_id: int | None = None,
+        edition: str | None = None,
+        status: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """List licenses with optional filters."""
+        stmt = select(EntitlementLicense)
+
+        if customer_id is not None:
+            stmt = stmt.where(EntitlementLicense.customer_id == customer_id)
+        if product_id is not None:
+            stmt = stmt.where(EntitlementLicense.product_id == product_id)
+        if edition is not None:
+            stmt = stmt.where(EntitlementLicense.edition == edition)
+        if status is not None:
+            stmt = stmt.where(EntitlementLicense.status == status)
+
+        count_stmt = select(func.count()).select_from(stmt.subquery())
+        total = db.execute(count_stmt).scalar_one()
+
+        stmt = stmt.order_by(EntitlementLicense.created_at.desc()).limit(limit).offset(offset)
+        results = db.execute(stmt).scalars().all()
+
+        items = [_to_admin_dict(l) for l in results]
+        return {"items": items, "total": total}
+
+    # ── Get (Admin) ───────────────────────────────────────────
+
+    @staticmethod
+    def getLicense(db: Session, license_id: int) -> dict[str, Any]:
+        """Get a single license by ID.
+
+        Raises:
+            ValueError: If license not found.
+        """
+        license = db.execute(
+            select(EntitlementLicense).where(
+                EntitlementLicense.id == license_id
+            )
+        ).scalar_one_or_none()
+        if license is None:
+            raise ValueError(f"License {license_id} not found")
+        return _to_admin_dict(license)
