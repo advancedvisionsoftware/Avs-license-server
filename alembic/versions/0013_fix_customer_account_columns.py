@@ -1,6 +1,10 @@
 """add missing email_verified_at and phone_verified_at columns
 
+<<<<<<< HEAD
 Revision ID: 0013a1b2c3d4
+=======
+Revision ID: 0013_fix_customer_account_columns
+>>>>>>> c2733809cbf043dae44098e59c309dc950819fd5
 Revises: 0012_entitlement_licenses
 Create Date: 2025-07-26 00:00:00
 
@@ -17,7 +21,11 @@ from alembic import op
 import sqlalchemy as sa
 
 
+<<<<<<< HEAD
 revision: str = "0013a1b2c3d4"
+=======
+revision: str = "0013_fix_customer_account_columns"
+>>>>>>> c2733809cbf043dae44098e59c309dc950819fd5
 down_revision: Union[str, None] = "0012_entitlement_licenses"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
