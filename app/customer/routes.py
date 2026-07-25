@@ -15,11 +15,12 @@ Endpoints:
   GET    /api/customer/me
   PUT    /api/customer/profile
   POST   /api/customer/change-password
+  DELETE /api/customer/account
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.customer.dependencies import get_current_customer
@@ -27,6 +28,7 @@ from app.customer.schemas import (
     ChangePasswordRequest,
     CustomerRefreshRequest,
     CustomerResponse,
+    DeleteAccountRequest,
     ErrorResponse,
     ForgotPasswordRequest,
     LoginRequest,
@@ -56,6 +58,7 @@ router = APIRouter(prefix="/api/customer", tags=["Customer Auth"])
 )
 def register(
     body: RegisterRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> TokenResponse:
     """Register a new customer and return JWT tokens."""
@@ -73,6 +76,8 @@ def register(
             preferred_language=body.preferred_language,
             marketing_email_consent=body.marketing_email_consent,
             marketing_sms_consent=body.marketing_sms_consent,
+            registration_ip=request.client.host if request.client else None,
+            registration_user_agent=request.headers.get("user-agent"),
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
@@ -87,6 +92,7 @@ def register(
 )
 def login(
     body: LoginRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> TokenResponse:
     """Authenticate and receive JWT tokens.
@@ -94,7 +100,13 @@ def login(
     The ``identifier`` field accepts either an email address or a phone number.
     """
     try:
-        _, tokens = CustomerAuthService.login(db, body.identifier, body.password)
+        _, tokens = CustomerAuthService.login(
+            db,
+            body.identifier,
+            body.password,
+            ip=request.client.host if request.client else None,
+            user_agent=request.headers.get("user-agent"),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
     return tokens
@@ -245,6 +257,8 @@ def update_profile(
             preferred_language=body.preferred_language,
             marketing_email_consent=body.marketing_email_consent,
             marketing_sms_consent=body.marketing_sms_consent,
+            theme_preference=body.theme_preference,
+            notification_preferences=body.notification_preferences,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
@@ -269,3 +283,22 @@ def change_password(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     return MessageResponse(message="Password changed successfully.")
+
+
+@router.delete(
+    "/account",
+    response_model=MessageResponse,
+    summary="Delete customer account (soft delete)",
+    responses={400: {"model": ErrorResponse, "description": "Password incorrect"}},
+)
+def delete_account(
+    body: DeleteAccountRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Soft-delete the customer's account. Data is retained for audit."""
+    try:
+        CustomerAuthService.delete_account(db, current.id, body.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return MessageResponse(message="Account has been deleted.")

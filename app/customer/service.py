@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
+from datetime import timezone as dt_timezone
 from typing import Any
 
 from sqlalchemy import or_, select
@@ -28,7 +29,7 @@ from app.customer.security import (
     token_expiry,
     verify_password,
 )
-from app.models.customer_account import CustomerAccount
+from app.models.customer_account import AccountStatus, CustomerAccount
 
 logger = logging.getLogger(__name__)
 _settings = get_settings()
@@ -53,6 +54,8 @@ def _to_response(account: CustomerAccount) -> CustomerResponse:
         display_name=account.display_name,
         email_verified=account.email_verified,
         phone_verified=account.phone_verified,
+        email_verified_at=account.email_verified_at,
+        phone_verified_at=account.phone_verified_at,
         account_status=account.account_status,
         role=account.role,
         country=account.country,
@@ -60,22 +63,26 @@ def _to_response(account: CustomerAccount) -> CustomerResponse:
         preferred_language=account.preferred_language,
         marketing_email_consent=account.marketing_email_consent,
         marketing_sms_consent=account.marketing_sms_consent,
+        theme_preference=account.theme_preference,
+        notification_preferences=account.notification_preferences,
         last_login=account.last_login,
+        last_login_ip=account.last_login_ip,
+        last_password_change=account.last_password_change,
         created_at=account.created_at,
     )
 
 
 def _is_locked(account: CustomerAccount) -> bool:
     """Check if the account is currently locked due to rate limiting."""
-    if account.locked_until is None:
+    if account.account_locked_until is None:
         return False
-    return _utcnow(account.locked_until) > _utcnow(datetime.now(timezone.utc))
+    return _utcnow(account.account_locked_until) > _utcnow(datetime.now(dt_timezone.utc))
 
 
 def _utcnow(dt: datetime) -> datetime:
     """Normalize a datetime to timezone-aware UTC (SQLite returns naive)."""
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
+        return dt.replace(tzinfo=dt_timezone.utc)
     return dt
 
 
@@ -83,7 +90,7 @@ def _is_expired(expiry: datetime | None) -> bool:
     """Check if an expiry datetime has passed (handles naive/aware)."""
     if expiry is None:
         return True
-    return _utcnow(expiry) < _utcnow(datetime.now(timezone.utc))
+    return _utcnow(expiry) < _utcnow(datetime.now(dt_timezone.utc))
 
 
 def _issue_tokens(account: CustomerAccount) -> TokenResponse:
@@ -117,6 +124,8 @@ class CustomerAuthService:
         preferred_language: str | None = None,
         marketing_email_consent: bool = False,
         marketing_sms_consent: bool = False,
+        registration_ip: str | None = None,
+        registration_user_agent: str | None = None,
     ) -> tuple[CustomerResponse, TokenResponse]:
         """Register a new customer account.
 
@@ -135,6 +144,7 @@ class CustomerAuthService:
         if existing_phone is not None:
             raise ValueError("An account with this phone number already exists")
 
+        now = datetime.now(dt_timezone.utc)
         account = CustomerAccount(
             email=email.lower(),
             phone_number=phone_number,
@@ -144,13 +154,17 @@ class CustomerAuthService:
             display_name=display_name,
             email_verified=False,
             phone_verified=False,
-            account_status="active",
+            account_status=AccountStatus.PENDING_EMAIL_VERIFICATION.value,
             role="CUSTOMER",
             country=country,
             timezone=timezone,
             preferred_language=preferred_language,
             marketing_email_consent=marketing_email_consent,
             marketing_sms_consent=marketing_sms_consent,
+            theme_preference="system",
+            registration_ip=registration_ip,
+            registration_user_agent=registration_user_agent,
+            last_password_change=now,
             email_verify_token=generate_secure_token(),
             email_verify_expires=token_expiry(),
             phone_verify_token=generate_secure_token(),
@@ -163,7 +177,13 @@ class CustomerAuthService:
         return _to_response(account), _issue_tokens(account)
 
     @staticmethod
-    def login(db: Session, identifier: str, password: str) -> tuple[CustomerResponse, TokenResponse]:
+    def login(
+        db: Session,
+        identifier: str,
+        password: str,
+        ip: str | None = None,
+        user_agent: str | None = None,
+    ) -> tuple[CustomerResponse, TokenResponse]:
         """Authenticate a customer and issue tokens.
 
         The ``identifier`` can be either an email address or a phone number.
@@ -185,11 +205,17 @@ class CustomerAuthService:
         if account is None:
             raise ValueError("Invalid credentials")
 
-        if account.account_status == "disabled":
+        if account.account_status == AccountStatus.DELETED.value:
+            raise ValueError("Invalid credentials")
+
+        if account.account_status == AccountStatus.DISABLED.value:
             raise ValueError("This account has been disabled. Contact support.")
 
+        if account.account_status == AccountStatus.SUSPENDED.value:
+            raise ValueError("This account has been suspended. Contact support.")
+
         if _is_locked(account):
-            remaining = _utcnow(account.locked_until) - _utcnow(datetime.now(timezone.utc))
+            remaining = _utcnow(account.account_locked_until) - _utcnow(datetime.now(dt_timezone.utc))
             raise ValueError(
                 f"Account locked due to too many failed attempts. "
                 f"Try again in {int(remaining.total_seconds() / 60)} minutes."
@@ -197,16 +223,26 @@ class CustomerAuthService:
 
         if not verify_password(password, account.password_hash):
             account.failed_login_attempts += 1
+            account.last_failed_login = datetime.now(dt_timezone.utc)
             if account.failed_login_attempts >= MAX_ATTEMPTS:
-                account.locked_until = datetime.now(timezone.utc) + timedelta(minutes=LOCK_MINUTES)
+                account.account_locked_until = datetime.now(dt_timezone.utc) + timedelta(minutes=LOCK_MINUTES)
+                account.account_status = AccountStatus.LOCKED.value
                 logger.warning("Customer locked: %s (attempts=%d)", account.email, account.failed_login_attempts)
             db.commit()
             raise ValueError("Invalid credentials")
 
-        # Success — reset counters
+        # Success — reset counters and security fields
         account.failed_login_attempts = 0
-        account.locked_until = None
-        account.last_login = datetime.now(timezone.utc)
+        account.account_locked_until = None
+        account.last_login = datetime.now(dt_timezone.utc)
+        account.last_login_ip = ip
+        account.last_login_user_agent = user_agent
+        # Restore status from LOCKED back to appropriate value
+        if account.account_status == AccountStatus.LOCKED.value:
+            if account.email_verified:
+                account.account_status = AccountStatus.ACTIVE.value
+            else:
+                account.account_status = AccountStatus.PENDING_EMAIL_VERIFICATION.value
         db.commit()
         db.refresh(account)
         logger.info("Customer logged in: %s", account.email)
@@ -236,7 +272,7 @@ class CustomerAuthService:
         ).scalar_one_or_none()
         if account is None:
             raise ValueError("Account not found.")
-        if account.account_status == "disabled":
+        if account.account_status in (AccountStatus.DISABLED.value, AccountStatus.DELETED.value):
             raise ValueError("This account has been disabled.")
 
         return _issue_tokens(account)
@@ -267,6 +303,8 @@ class CustomerAuthService:
         preferred_language: str | None = None,
         marketing_email_consent: bool | None = None,
         marketing_sms_consent: bool | None = None,
+        theme_preference: str | None = None,
+        notification_preferences: dict | None = None,
     ) -> CustomerResponse:
         """Update the customer's profile.
 
@@ -294,6 +332,10 @@ class CustomerAuthService:
             account.marketing_email_consent = marketing_email_consent
         if marketing_sms_consent is not None:
             account.marketing_sms_consent = marketing_sms_consent
+        if theme_preference is not None:
+            account.theme_preference = theme_preference
+        if notification_preferences is not None:
+            account.notification_preferences = notification_preferences
         db.commit()
         db.refresh(account)
         return _to_response(account)
@@ -318,6 +360,7 @@ class CustomerAuthService:
         if not verify_password(current_password, account.password_hash):
             raise ValueError("Current password is incorrect.")
         account.password_hash = hash_password(new_password)
+        account.last_password_change = datetime.now(dt_timezone.utc)
         db.commit()
         logger.info("Customer password changed: %s", account.email)
 
@@ -339,6 +382,8 @@ class CustomerAuthService:
                 select(CustomerAccount).where(CustomerAccount.phone_number == identifier)
             ).scalar_one_or_none()
         if account is None:
+            return None
+        if account.account_status == AccountStatus.DELETED.value:
             return None
         token = generate_secure_token()
         account.password_reset_token = token
@@ -365,7 +410,14 @@ class CustomerAuthService:
         account.password_reset_token = None
         account.password_reset_expires = None
         account.failed_login_attempts = 0
-        account.locked_until = None
+        account.account_locked_until = None
+        account.last_password_change = datetime.now(dt_timezone.utc)
+        if account.account_status == AccountStatus.LOCKED.value:
+            account.account_status = (
+                AccountStatus.ACTIVE.value
+                if account.email_verified
+                else AccountStatus.PENDING_EMAIL_VERIFICATION.value
+            )
         db.commit()
         logger.info("Customer password reset: %s", account.email)
 
@@ -384,8 +436,11 @@ class CustomerAuthService:
         if _is_expired(account.email_verify_expires):
             raise ValueError("Verification token has expired. Please request a new one.")
         account.email_verified = True
+        account.email_verified_at = datetime.now(dt_timezone.utc)
         account.email_verify_token = None
         account.email_verify_expires = None
+        if account.account_status == AccountStatus.PENDING_EMAIL_VERIFICATION.value:
+            account.account_status = AccountStatus.ACTIVE.value
         db.commit()
         logger.info("Customer email verified: %s", account.email)
 
@@ -404,3 +459,29 @@ class CustomerAuthService:
         account.email_verify_expires = token_expiry()
         db.commit()
         return token
+
+    @staticmethod
+    def delete_account(
+        db: Session,
+        customer_id: str,
+        password: str,
+    ) -> None:
+        """Soft-delete a customer account.
+
+        Sets ``account_status`` to DELETED and records ``deleted_at``.
+        The record is retained for audit and future data retention compliance.
+
+        Raises:
+            ValueError: If the customer is not found or the password is wrong.
+        """
+        account = db.execute(
+            select(CustomerAccount).where(CustomerAccount.id == customer_id)
+        ).scalar_one_or_none()
+        if account is None:
+            raise ValueError("Customer not found.")
+        if not verify_password(password, account.password_hash):
+            raise ValueError("Password is incorrect.")
+        account.account_status = AccountStatus.DELETED.value
+        account.deleted_at = datetime.now(dt_timezone.utc)
+        db.commit()
+        logger.info("Customer account soft-deleted: %s", account.email)

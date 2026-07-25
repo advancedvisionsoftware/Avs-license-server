@@ -2,19 +2,24 @@
 
 Covers:
 - Registration (success, duplicate email, duplicate phone, weak password, invalid email, invalid phone, confirm password mismatch)
-- Login (success via email, success via phone, invalid credentials, locked account, disabled account)
+- Login (success via email, success via phone, invalid credentials, locked account, disabled account, suspended account, deleted account)
 - Password hashing verification
 - JWT token validation
 - Role separation (customer vs admin)
-- Profile update (name, display_name, country, timezone, language, marketing consents)
-- Password change
+- Profile update (name, display_name, country, timezone, language, marketing consents, theme, notifications)
+- Password change (updates last_password_change)
 - Forgot/reset password flow (via email and phone identifier)
-- Email verification flow
+- Email verification flow (sets email_verified_at, transitions status to ACTIVE)
 - Token refresh
 - Protected endpoint access without token
+- Account status enum (PENDING_EMAIL_VERIFICATION, ACTIVE, LOCKED, DISABLED, SUSPENDED, DELETED)
+- Soft delete (account retention, login blocked after deletion)
+- Login security tracking (last_failed_login, last_login_ip, last_password_change)
 """
 
 from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -221,12 +226,43 @@ class TestLogin:
         account = db_session.execute(
             select(CustomerAccount).where(CustomerAccount.email == VALID_EMAIL)
         ).scalar_one()
-        account.account_status = "disabled"
+        account.account_status = "DISABLED"
         db_session.commit()
 
         r = _login(api_client)
         assert r.status_code == 401
         assert "disabled" in r.json()["detail"].lower()
+
+    def test_login_suspended_account(self, api_client: TestClient, db_session):
+        _register(api_client)
+        from app.models.customer_account import CustomerAccount
+        from sqlalchemy import select
+
+        account = db_session.execute(
+            select(CustomerAccount).where(CustomerAccount.email == VALID_EMAIL)
+        ).scalar_one()
+        account.account_status = "SUSPENDED"
+        db_session.commit()
+
+        r = _login(api_client)
+        assert r.status_code == 401
+        assert "suspended" in r.json()["detail"].lower()
+
+    def test_login_deleted_account_returns_invalid_credentials(self, api_client: TestClient, db_session):
+        _register(api_client)
+        from app.models.customer_account import CustomerAccount
+        from sqlalchemy import select
+
+        account = db_session.execute(
+            select(CustomerAccount).where(CustomerAccount.email == VALID_EMAIL)
+        ).scalar_one()
+        account.account_status = "DELETED"
+        account.deleted_at = datetime.now(timezone.utc)
+        db_session.commit()
+
+        r = _login(api_client)
+        assert r.status_code == 401
+        assert "invalid" in r.json()["detail"].lower()
 
     def test_login_rate_limiting_locks_account(self, api_client: TestClient):
         """After 5 failed attempts, the account should be locked."""
@@ -261,6 +297,51 @@ class TestLogin:
         r = _login(api_client, identifier=VALID_PHONE, password="WrongPass123")
         assert r.status_code == 401
         assert "locked" in r.json()["detail"].lower()
+
+    def test_login_failed_records_last_failed_login(self, api_client: TestClient, db_session):
+        """Failed login should set last_failed_login timestamp."""
+        _register(api_client)
+        _login(api_client, password="WrongPass123")
+        from app.models.customer_account import CustomerAccount
+        from sqlalchemy import select
+
+        account = db_session.execute(
+            select(CustomerAccount).where(CustomerAccount.email == VALID_EMAIL)
+        ).scalar_one()
+        assert account.last_failed_login is not None
+        assert account.failed_login_attempts == 1
+
+    def test_login_success_records_ip_and_user_agent(self, api_client: TestClient, db_session):
+        """Successful login should record IP and user agent."""
+        _register(api_client)
+        _login(api_client)
+        from app.models.customer_account import CustomerAccount
+        from sqlalchemy import select
+
+        account = db_session.execute(
+            select(CustomerAccount).where(CustomerAccount.email == VALID_EMAIL)
+        ).scalar_one()
+        assert account.last_login_ip is not None
+        assert account.last_login_user_agent is not None
+
+    def test_login_success_restores_locked_status(self, api_client: TestClient, db_session):
+        """After lock expires, successful login should restore status from LOCKED."""
+        _register(api_client)
+        from app.models.customer_account import AccountStatus, CustomerAccount
+        from sqlalchemy import select
+
+        account = db_session.execute(
+            select(CustomerAccount).where(CustomerAccount.email == VALID_EMAIL)
+        ).scalar_one()
+        account.account_status = AccountStatus.LOCKED.value
+        account.account_locked_until = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db_session.commit()
+
+        r = _login(api_client)
+        assert r.status_code == 200
+
+        db_session.refresh(account)
+        assert account.account_status == AccountStatus.PENDING_EMAIL_VERIFICATION.value
 
 
 # ── Password Hashing Tests ────────────────────────────────────
@@ -377,8 +458,12 @@ class TestProfile:
         assert data["last_name"] == "Wonderland"
         assert data["email_verified"] is False
         assert data["phone_verified"] is False
-        assert data["account_status"] == "active"
+        assert data["account_status"] == "PENDING_EMAIL_VERIFICATION"
         assert data["role"] == "CUSTOMER"
+        assert data["theme_preference"] == "system"
+        assert data["email_verified_at"] is None
+        assert data["phone_verified_at"] is None
+        assert data["last_password_change"] is not None
 
     def test_update_profile(self, api_client: TestClient):
         _register(api_client)
@@ -418,6 +503,8 @@ class TestProfile:
                 "preferred_language": "es",
                 "marketing_email_consent": True,
                 "marketing_sms_consent": True,
+                "theme_preference": "dark",
+                "notification_preferences": {"email": True, "sms": False, "push": True},
             },
             headers=_auth_header(tokens["access_token"]),
         )
@@ -429,6 +516,8 @@ class TestProfile:
         assert data["preferred_language"] == "es"
         assert data["marketing_email_consent"] is True
         assert data["marketing_sms_consent"] is True
+        assert data["theme_preference"] == "dark"
+        assert data["notification_preferences"] == {"email": True, "sms": False, "push": True}
 
 
 # ── Change Password Tests ─────────────────────────────────────
@@ -455,6 +544,33 @@ class TestChangePassword:
         # New password should work
         r = _login(api_client, password="NewSecurePass456")
         assert r.status_code == 200
+
+    def test_change_password_updates_last_password_change(self, api_client: TestClient, db_session):
+        _register(api_client)
+        tokens = _login(api_client).json()
+        from app.models.customer_account import CustomerAccount
+        from sqlalchemy import select
+
+        account = db_session.execute(
+            select(CustomerAccount).where(CustomerAccount.email == VALID_EMAIL)
+        ).scalar_one()
+        original_ts = account.last_password_change
+
+        import time
+        time.sleep(0.01)
+
+        api_client.post(
+            "/api/customer/change-password",
+            json={
+                "current_password": VALID_PASSWORD,
+                "new_password": "NewSecurePass456",
+            },
+            headers=_auth_header(tokens["access_token"]),
+        )
+
+        db_session.refresh(account)
+        assert account.last_password_change is not None
+        assert account.last_password_change != original_ts
 
     def test_change_password_wrong_current(self, api_client: TestClient):
         _register(api_client)
@@ -599,7 +715,9 @@ class TestEmailVerification:
 
         db_session.refresh(account)
         assert account.email_verified is True
+        assert account.email_verified_at is not None
         assert account.email_verify_token is None
+        assert account.account_status == "ACTIVE"
 
     def test_verify_email_invalid_token(self, api_client: TestClient):
         r = api_client.post(
@@ -639,6 +757,108 @@ class TestEmailVerification:
             headers=_auth_header(tokens["access_token"]),
         )
         assert r.status_code == 200
+
+
+def test_register_sets_registration_audit_fields(api_client: TestClient, db_session):
+    """Registration should capture IP and user agent from the request."""
+    _register(api_client)
+    from app.models.customer_account import CustomerAccount
+    from sqlalchemy import select
+
+    account = db_session.execute(
+        select(CustomerAccount).where(CustomerAccount.email == VALID_EMAIL)
+    ).scalar_one()
+    assert account.registration_ip is not None
+    assert account.registration_user_agent is not None
+
+
+class TestSoftDelete:
+    """Tests for DELETE /api/customer/account (soft delete)."""
+
+    def test_soft_delete_success(self, api_client: TestClient, db_session):
+        _register(api_client)
+        tokens = _login(api_client).json()
+        r = api_client.request(
+            "DELETE",
+            "/api/customer/account",
+            json={"password": VALID_PASSWORD},
+            headers=_auth_header(tokens["access_token"]),
+        )
+        assert r.status_code == 200
+        assert "deleted" in r.json()["message"].lower()
+
+        from app.models.customer_account import CustomerAccount
+        from sqlalchemy import select
+
+        account = db_session.execute(
+            select(CustomerAccount).where(CustomerAccount.email == VALID_EMAIL)
+        ).scalar_one()
+        assert account.account_status == "DELETED"
+        assert account.deleted_at is not None
+
+    def test_soft_delete_wrong_password(self, api_client: TestClient):
+        _register(api_client)
+        tokens = _login(api_client).json()
+        r = api_client.request(
+            "DELETE",
+            "/api/customer/account",
+            json={"password": "WrongPassword123"},
+            headers=_auth_header(tokens["access_token"]),
+        )
+        assert r.status_code == 400
+
+    def test_soft_delete_blocks_login(self, api_client: TestClient):
+        _register(api_client)
+        tokens = _login(api_client).json()
+        api_client.request(
+            "DELETE",
+            "/api/customer/account",
+            json={"password": VALID_PASSWORD},
+            headers=_auth_header(tokens["access_token"]),
+        )
+        r = _login(api_client)
+        assert r.status_code == 401
+        assert "invalid" in r.json()["detail"].lower()
+
+    def test_soft_delete_blocks_token_refresh(self, api_client: TestClient):
+        _register(api_client)
+        tokens = _login(api_client).json()
+        api_client.request(
+            "DELETE",
+            "/api/customer/account",
+            json={"password": VALID_PASSWORD},
+            headers=_auth_header(tokens["access_token"]),
+        )
+        r = api_client.post(
+            "/api/customer/auth/refresh",
+            json={"refresh_token": tokens["refresh_token"]},
+        )
+        assert r.status_code == 401
+
+    def test_soft_delete_blocks_forgot_password(self, api_client: TestClient):
+        _register(api_client)
+        tokens = _login(api_client).json()
+        api_client.request(
+            "DELETE",
+            "/api/customer/account",
+            json={"password": VALID_PASSWORD},
+            headers=_auth_header(tokens["access_token"]),
+        )
+        r = api_client.post(
+            "/api/customer/auth/forgot-password",
+            json={"identifier": VALID_EMAIL},
+        )
+        assert r.status_code == 200  # Always returns success
+        # But no token should be set in DB
+        from app.models.customer_account import CustomerAccount
+        from sqlalchemy import select
+        from app.database.connection import SessionLocal
+
+        with SessionLocal() as session:
+            account = session.execute(
+                select(CustomerAccount).where(CustomerAccount.email == VALID_EMAIL)
+            ).scalar_one()
+            assert account.password_reset_token is None
 
 
 # ── Logout Tests ──────────────────────────────────────────────

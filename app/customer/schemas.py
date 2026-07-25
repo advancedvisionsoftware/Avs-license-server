@@ -148,9 +148,17 @@ class UpdateProfileRequest(BaseModel):
     preferred_language: str | None = Field(None, max_length=10)
     marketing_email_consent: bool | None = None
     marketing_sms_consent: bool | None = None
+    theme_preference: str | None = Field(None, max_length=20)
+    notification_preferences: dict | None = None
 
 
 # ── Responses ─────────────────────────────────────────────────
+
+
+class DeleteAccountRequest(BaseModel):
+    """Request body for DELETE /api/customer/account."""
+
+    password: str = Field(..., min_length=1)
 
 
 class CustomerResponse(BaseModel):
@@ -164,6 +172,8 @@ class CustomerResponse(BaseModel):
     display_name: str | None
     email_verified: bool
     phone_verified: bool
+    email_verified_at: datetime | None
+    phone_verified_at: datetime | None
     account_status: str
     role: str
     country: str | None
@@ -171,7 +181,11 @@ class CustomerResponse(BaseModel):
     preferred_language: str | None
     marketing_email_consent: bool
     marketing_sms_consent: bool
+    theme_preference: str | None
+    notification_preferences: dict | None
     last_login: datetime | None
+    last_login_ip: str | None
+    last_password_change: datetime | None
     created_at: datetime
 
 
