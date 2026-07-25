@@ -28,6 +28,7 @@ from app.customer.dashboard_schemas import DashboardResponse
 from app.customer.dashboard_service import get_dashboard
 from app.customer.entitlement_schemas import CustomerEntitlementListResponse
 from app.customer.entitlement_service import list_customer_entitlements
+from app.customer.provisioning_service import provision_free_entitlement
 from app.customer.schemas import (
     ChangePasswordRequest,
     CustomerRefreshRequest,
@@ -268,6 +269,32 @@ def get_customer_entitlements(
     """Return the authenticated customer's entitlements."""
     items = list_customer_entitlements(db, current.id)
     return CustomerEntitlementListResponse(items=items, total=len(items))
+
+
+@router.post(
+    "/products/{code}/provision",
+    summary="Provision free product entitlement",
+)
+def provision_product(
+    code: str,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Automatically provision a FREE entitlement for the given product.
+
+    If an ACTIVE entitlement already exists (any edition), it is returned.
+    If a paid entitlement exists in any status, it is returned without
+    creating a FREE one. Otherwise, a new FREE entitlement is created.
+
+    This endpoint is idempotent — repeated calls never create duplicates.
+    """
+    try:
+        return provision_free_entitlement(db, current.id, code)
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
 
 
 @router.put(
