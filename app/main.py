@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,14 +27,19 @@ from app.database.schema_check import validate_schema
 log = logging.getLogger("avs_license_server")
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    # Validate database schema matches ORM models before serving requests.
+    # This catches missing columns/tables early instead of causing HTTP 500s.
+    # Runs at app startup (after test fixtures have run migrations).
+    validate_schema(engine)
+    yield
+
+
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application instance."""
     settings = get_settings()
     setup_logging()
-
-    # Validate database schema matches ORM models before serving requests.
-    # This catches missing columns/tables early instead of causing HTTP 500s.
-    validate_schema(engine)
 
     app = FastAPI(
         title=settings.APP_NAME,
@@ -42,6 +48,7 @@ def create_app() -> FastAPI:
         docs_url="/docs",
         redoc_url="/redoc",
         openapi_url="/openapi.json",
+        lifespan=_lifespan,
     )
 
     # ── CORS ──────────────────────────────────────────────────
