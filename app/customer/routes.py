@@ -24,6 +24,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.customer.dependencies import get_current_customer
+from app.customer.dashboard_schemas import DashboardResponse
+from app.customer.dashboard_service import get_dashboard
 from app.customer.schemas import (
     ChangePasswordRequest,
     CustomerRefreshRequest,
@@ -232,6 +234,24 @@ def get_me(
     """Return the authenticated customer's profile."""
     from app.customer.service import _to_response
     return _to_response(current)
+
+
+@router.get(
+    "/dashboard",
+    response_model=DashboardResponse,
+    summary="Get customer dashboard",
+)
+def get_customer_dashboard(
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> DashboardResponse:
+    """Return the authenticated customer's dashboard data.
+
+    Includes customer summary, product catalog, licenses, devices,
+    downloads, and account preferences.
+    """
+    data = get_dashboard(db, current)
+    return DashboardResponse(**data)
 
 
 @router.put(
