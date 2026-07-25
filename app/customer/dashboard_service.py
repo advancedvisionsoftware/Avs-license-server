@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.customer_account import CustomerAccount
 from app.models.product import Product, ProductDownload
+from app.customer.entitlement_service import get_customer_edition_map
 
 
 def _utcnow(dt: datetime) -> datetime:
@@ -54,10 +55,14 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
         .options(selectinload(Product.downloads))
     ).scalars().all()
 
+    # ── Entitlements (single query for ownership + edition) ──
+    edition_map = get_customer_edition_map(db, customer.id)
+
     products: list[dict[str, Any]] = []
     downloads: list[dict[str, Any]] = []
 
     for p in products_result:
+        owned = p.internal_code in edition_map
         products.append({
             "code": p.internal_code,
             "name": p.name,
@@ -65,8 +70,8 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
             "platform": p.platform,
             "current_version": p.current_version,
             "download_url": p.download_url,
-            "owned": False,
-            "edition": None,
+            "owned": owned,
+            "edition": edition_map.get(p.internal_code),
             "trial_available": p.supports_trial,
             "subscription_available": p.supports_subscription,
         })

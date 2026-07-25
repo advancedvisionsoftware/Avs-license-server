@@ -7,6 +7,7 @@ before Alembic autogenerate or ``create_all()`` runs.
 from app.models.activation import Activation
 from app.models.audit_log import AuditLog
 from app.models.customer_account import CustomerAccount
+from app.models.customer_entitlement import CustomerEntitlement
 from app.models.customer_note import CustomerNote
 from app.models.device import Device
 from app.models.license import License
@@ -20,6 +21,7 @@ __all__ = [
     "Activation",
     "AuditLog",
     "CustomerAccount",
+    "CustomerEntitlement",
     "CustomerNote",
     "Device",
     "License",

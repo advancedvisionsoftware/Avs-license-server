@@ -26,6 +26,8 @@ from sqlalchemy.orm import Session
 from app.customer.dependencies import get_current_customer
 from app.customer.dashboard_schemas import DashboardResponse
 from app.customer.dashboard_service import get_dashboard
+from app.customer.entitlement_schemas import CustomerEntitlementListResponse
+from app.customer.entitlement_service import list_customer_entitlements
 from app.customer.schemas import (
     ChangePasswordRequest,
     CustomerRefreshRequest,
@@ -252,6 +254,20 @@ def get_customer_dashboard(
     """
     data = get_dashboard(db, current)
     return DashboardResponse(**data)
+
+
+@router.get(
+    "/entitlements",
+    response_model=CustomerEntitlementListResponse,
+    summary="Get customer entitlements",
+)
+def get_customer_entitlements(
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> CustomerEntitlementListResponse:
+    """Return the authenticated customer's entitlements."""
+    items = list_customer_entitlements(db, current.id)
+    return CustomerEntitlementListResponse(items=items, total=len(items))
 
 
 @router.put(

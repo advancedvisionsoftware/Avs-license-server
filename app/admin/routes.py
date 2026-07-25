@@ -1439,3 +1439,122 @@ async def api_test_email(
     if not is_authenticated(request):
         raise HTTPException(status_code=401, detail="Not authenticated")
     return JSONResponse(admin_service.test_email_config(db))
+
+
+# ── Customer Entitlement Management ───────────────────────────
+
+
+@router.get("/api/entitlements")
+async def api_list_entitlements(
+    request: Request,
+    customer_id: str | None = None,
+    product_id: int | None = None,
+    status: str | None = None,
+    edition: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from app.customer.entitlement_service import list_entitlements
+
+    return JSONResponse(list_entitlements(
+        db,
+        customer_id=customer_id,
+        product_id=product_id,
+        status=status,
+        edition=edition,
+        limit=limit,
+        offset=offset,
+    ))
+
+
+@router.get("/api/entitlements/{entitlement_id}")
+async def api_get_entitlement(
+    request: Request,
+    entitlement_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from app.customer.entitlement_service import get_entitlement
+
+    result = get_entitlement(db, entitlement_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Entitlement not found")
+    return JSONResponse(result)
+
+
+@router.post("/api/entitlements")
+async def api_create_entitlement(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from app.customer.entitlement_service import create_entitlement
+
+    form = await request.form()
+    try:
+        result = create_entitlement(
+            db,
+            customer_id=form.get("customer_id", ""),
+            product_id=int(form.get("product_id", 0)),
+            edition=form.get("edition", ""),
+            status=form.get("status", "ACTIVE"),
+            source=form.get("source", "ADMIN"),
+            activation_type=form.get("activation_type", "LIFETIME"),
+            auto_renew=form.get("auto_renew", "false").lower() in ("true", "1", "yes"),
+            subscription_id=form.get("subscription_id") or None,
+            order_id=form.get("order_id") or None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result, status_code=201)
+
+
+@router.put("/api/entitlements/{entitlement_id}")
+async def api_update_entitlement(
+    request: Request,
+    entitlement_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from app.customer.entitlement_service import update_entitlement
+
+    form = await request.form()
+    kwargs: dict = {}
+    for field in ("edition", "status", "source", "activation_type", "subscription_id", "order_id"):
+        val = form.get(field)
+        if val:
+            kwargs[field] = val
+    if "auto_renew" in form:
+        kwargs["auto_renew"] = form["auto_renew"].lower() in ("true", "1", "yes")
+
+    try:
+        result = update_entitlement(db, entitlement_id, **kwargs)
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=400, detail=msg)
+    return JSONResponse(result)
+
+
+@router.delete("/api/entitlements/{entitlement_id}")
+async def api_delete_entitlement(
+    request: Request,
+    entitlement_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from app.customer.entitlement_service import delete_entitlement
+
+    try:
+        result = delete_entitlement(db, entitlement_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return JSONResponse(result)
