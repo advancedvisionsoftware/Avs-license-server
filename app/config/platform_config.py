@@ -11,12 +11,20 @@ from __future__ import annotations
 # ── Company ──────────────────────────────────────────────────────
 
 COMPANY = {
+    "legal_company_name": "Advanced Vision Software LLC",
     "company_name": "AVS Shield",
     "brand_name": "AVS Shield",
     "vendor": "AVS Shield",
     "publisher_name": "AVS Shield",
-    "copyright": "© 2024-2026 AVS Shield. All rights reserved.",
+    "copyright": "© 2024-2026 Advanced Vision Software LLC. All rights reserved.",
     "description": "Windows performance, cleanup, and privacy utility.",
+    "address": {
+        "street": "30 N Gould St, Ste 4000",
+        "city": "Sheridan",
+        "state": "WY",
+        "zip": "82801",
+        "country": "USA",
+    },
 }
 
 # ── URLs ─────────────────────────────────────────────────────────

@@ -3183,7 +3183,7 @@ def track_download(
 
 SETTING_DEFAULTS: dict[str, dict[str, tuple[str, str, str]]] = {
     "general": {
-        "company_name": ("AVS Shield", "string", "Company legal name"),
+        "company_name": ("Advanced Vision Software LLC", "string", "Company legal name"),
         "brand_name": ("AVS Shield", "string", "Brand name shown to users"),
         "website": ("https://www.avsshield.com", "string", "Company website URL"),
         "support_email": ("help@avsshield.com", "string", "Support email address"),
@@ -3197,8 +3197,8 @@ SETTING_DEFAULTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "favicon_url": ("", "string", "Favicon URL"),
         "admin_portal_name": ("AVS Admin", "string", "Admin portal display name"),
         "footer_text": ("AVS Shield", "string", "Footer text"),
-        "copyright": ("© 2024-2026 AVS Shield. All rights reserved.", "string", "Copyright notice"),
-        "company_address": ("", "string", "Company physical address"),
+        "copyright": ("© 2024-2026 Advanced Vision Software LLC. All rights reserved.", "string", "Copyright notice"),
+        "company_address": ("30 N Gould St, Ste 4000, Sheridan, WY 82801", "string", "Company physical address"),
     },
     "license_defaults": {
         "default_trial_days": ("30", "int", "Default trial duration in days"),
@@ -3254,7 +3254,7 @@ SETTING_DEFAULTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "api_token_lifetime": ("24", "int", "API token lifetime in hours"),
         "rate_limiting_enabled": ("true", "bool", "Enable rate limiting"),
         "rate_limit_requests": ("100", "int", "Max requests per minute"),
-        "allowed_origins": ("*", "string", "Comma-separated allowed CORS origins"),
+        "allowed_origins": ("https://www.avsshield.com,https://avsshield.com", "string", "Comma-separated allowed CORS origins"),
     },
     "logging": {
         "log_level": ("INFO", "string", "Log level (DEBUG, INFO, WARNING, ERROR, CRITICAL)"),

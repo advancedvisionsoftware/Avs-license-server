@@ -11,6 +11,7 @@ This is idempotent — repeated calls never create duplicates.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from datetime import timezone as dt_timezone
 from typing import Any
@@ -26,6 +27,8 @@ from app.models.customer_entitlement import (
     EntitlementStatus,
 )
 from app.models.product import Product
+
+log = logging.getLogger("avs_license_server.provisioning")
 
 
 # ── Paid editions that should block FREE provisioning ────────
@@ -82,6 +85,7 @@ def provision_free_entitlement(db: Session, customer_id: str, product_code: str)
             return _format_result(ent, product, created=False)
 
     # 5. No active or paid entitlement — create FREE
+    log.info("Creating FREE entitlement: customer=%s, product=%s", customer_id, product_code)
     now = datetime.now(dt_timezone.utc)
     entitlement = CustomerEntitlement(
         customer_id=customer_id,

@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     CUSTOMER_TOKEN_EXPIRE_HOURS: int = 24
     PASSWORD_MIN_LENGTH: int = 8
 
+    # ── CORS ────────────────────────────────────────────────
+    CORS_ALLOWED_ORIGINS: str = "https://www.avsshield.com,https://avsshield.com"
+
     # ── Logging ──────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"
 

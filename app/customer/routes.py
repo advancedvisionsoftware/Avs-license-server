@@ -20,6 +20,8 @@ Endpoints:
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
@@ -51,6 +53,7 @@ from app.database.dependencies import get_db
 from app.models.customer_account import CustomerAccount
 
 router = APIRouter(prefix="/api/customer", tags=["Customer Auth"])
+log = logging.getLogger("avs_license_server.customer")
 
 
 # ── Auth Endpoints ────────────────────────────────────────────
@@ -69,6 +72,7 @@ def register(
     db: Session = Depends(get_db),
 ) -> TokenResponse:
     """Register a new customer and return JWT tokens."""
+    log.info("Registration request: email=%s, phone=%s, ip=%s", body.email, body.phone_number, request.client.host if request.client else "unknown")
     try:
         _, tokens = CustomerAuthService.register(
             db,
@@ -87,7 +91,9 @@ def register(
             registration_user_agent=request.headers.get("user-agent"),
         )
     except ValueError as exc:
+        log.warning("Registration failed: email=%s, reason=%s", body.email, str(exc))
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    log.info("Registration successful: email=%s", body.email)
     return tokens
 
 
@@ -290,10 +296,14 @@ def provision_product(
 
     This endpoint is idempotent — repeated calls never create duplicates.
     """
+    log.info("Provision request: customer=%s, product=%s", current.id, code)
     try:
-        return provision_free_entitlement(db, current.id, code)
+        result = provision_free_entitlement(db, current.id, code)
+        log.info("Provision result: customer=%s, product=%s, created=%s", current.id, code, result.get("created", False))
+        return result
     except ValueError as exc:
         msg = str(exc)
+        log.warning("Provision failed: customer=%s, product=%s, reason=%s", current.id, code, msg)
         if "not found" in msg.lower():
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
@@ -390,13 +400,16 @@ def issue_license(
     Returns 404 if the product is not found.
     Returns 400 if no ACTIVE entitlement exists for the product.
     """
+    log.info("License issue request: customer=%s, product=%s", current.id, code)
     try:
         result = LicenseService.issueLicense(db, current.id, code)
     except ValueError as exc:
         msg = str(exc)
+        log.warning("License issue failed: customer=%s, product=%s, reason=%s", current.id, code, msg)
         if "not found" in msg.lower():
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+    log.info("License issued: customer=%s, product=%s, issued=%s", current.id, code, result.get("issued", False))
     return LicenseIssueResponse(
         license=LicenseResponse(**result["license"]),
         issued=result["issued"],

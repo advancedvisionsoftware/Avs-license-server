@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import __version__
@@ -18,6 +21,8 @@ from app.config.settings import get_settings
 from app.customer.routes import router as customer_router
 from app.customer.product_routes import router as product_router
 
+log = logging.getLogger("avs_license_server")
+
 
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application instance."""
@@ -31,6 +36,23 @@ def create_app() -> FastAPI:
         docs_url="/docs",
         redoc_url="/redoc",
         openapi_url="/openapi.json",
+    )
+
+    # ── CORS ──────────────────────────────────────────────────
+    # Parse allowed origins from the CORS_ALLOWED_ORIGINS env var.
+    # Default: https://www.avsshield.com,https://avsshield.com
+    cors_origins = [
+        origin.strip()
+        for origin in settings.CORS_ALLOWED_ORIGINS.split(",")
+        if origin.strip()
+    ]
+    log.info("CORS allowed origins: %s", cors_origins)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
     app.add_middleware(SessionMiddleware, secret_key=settings.ADMIN_SECRET_KEY)

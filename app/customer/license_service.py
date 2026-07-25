@@ -22,6 +22,7 @@ Methods:
 
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 import uuid as _uuid
@@ -39,6 +40,8 @@ from app.models.customer_entitlement import (
 )
 from app.models.entitlement_license import EntitlementLicense, LicenseStatus
 from app.models.product import Product
+
+log = logging.getLogger("avs_license_server.license")
 
 
 # ── Helpers ───────────────────────────────────────────────────
@@ -268,6 +271,7 @@ class LicenseService:
         db.commit()
         db.refresh(license)
 
+        log.info("License created: customer=%s, product=%s, edition=%s, key=%s", customer_id, product_code, entitlement.edition, license.license_key)
         return {"license": _to_customer_dict(license), "issued": True}
 
     # ── Reissue ───────────────────────────────────────────────
