@@ -23,18 +23,18 @@ depends_on = None
 
 def upgrade() -> None:
     # ── Fix customer_notes FK: users.id → customer_accounts.id ──
-    op.drop_constraint("customer_notes_customer_id_fkey", "customer_notes", type_="foreignkey")
-    op.alter_column("customer_notes", "customer_id",
-                     existing_type=sa.Integer(),
-                     type_=sa.String(36),
-                     existing_nullable=False)
-    op.create_foreign_key(
-        "customer_notes_customer_id_fkey",
+    # The original table had an unnamed FK to users.id (Integer).
+    # We need to change both the FK target and the column type (Integer → String(36)).
+    # Simplest approach: drop and recreate the table.
+    op.drop_table("customer_notes")
+    op.create_table(
         "customer_notes",
-        "customer_accounts",
-        ["customer_id"],
-        ["id"],
-        ondelete="CASCADE",
+        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+        sa.Column("customer_id", sa.String(36), sa.ForeignKey("customer_accounts.id", ondelete="CASCADE"), nullable=False, index=True),
+        sa.Column("author", sa.String(100), nullable=False, server_default=sa.text("'admin'")),
+        sa.Column("content", sa.Text(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
     )
 
     # ── Drop tables with FKs to legacy tables (order matters) ──

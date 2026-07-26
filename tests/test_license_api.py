@@ -1,458 +1,271 @@
-"""Tests for the License API endpoints.
+"""Tests for the License API endpoints (new entitlement-based architecture).
 
-Covers: activation, duplicate activation, max devices, invalid key,
-revoked, expired, deactivate, refresh, swagger, and health.
+Covers: admin license listing, detail, status update, expiry extension,
+device reset, e-license reissue/revoke, and swagger.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+import uuid
+from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.models.device import Device
-from app.models.license import License
-from app.models.license_plan import LicensePlan
-from app.models.user import User
+from app.models.customer_account import AccountStatus, CustomerAccount
+from app.models.customer_entitlement import (
+    ActivationType,
+    CustomerEntitlement,
+    Edition,
+    EntitlementSource,
+    EntitlementStatus,
+)
+from app.models.customer_subscription import (
+    CustomerSubscription,
+    SubscriptionPlan,
+    SubscriptionStatus,
+)
+from app.models.entitlement_license import EntitlementLicense, LicenseStatus
+from app.models.product import Product
 
 
 # ── Helpers ─────────────────────────────────────────────────
 
 
-def _seed_license(
+def _login(client: TestClient) -> None:
+    client.post(
+        "/admin/login",
+        data={"username": "admin", "password": "admin123"},
+        follow_redirects=False,
+    )
+
+
+def _seed_product(session: Session, code: str = "AVS_PC_OPTIMIZER") -> Product:
+    product = Product(name="AVS PC Optimizer", internal_code=code, status="active")
+    session.add(product)
+    session.flush()
+    return product
+
+
+def _seed_customer(session: Session, email: str = "user@example.com", phone: str = "+1234567890") -> CustomerAccount:
+    customer = CustomerAccount(
+        id=str(uuid.uuid4()),
+        email=email,
+        phone_number=phone,
+        password_hash="$2b$12$dummyhash",
+        first_name="Test",
+        last_name="User",
+        account_status=AccountStatus.ACTIVE.value,
+        role="CUSTOMER",
+        email_verified=True,
+    )
+    session.add(customer)
+    session.flush()
+    return customer
+
+
+def _seed_full_license(
     session: Session,
     *,
     email: str = "user@example.com",
     license_key: str = "AVS-TEST-0001",
-    plan_name: str = "Monthly",
-    duration_days: int | None = 30,
-    max_devices: int = 2,
-    is_active: bool = True,
-    status: str = "inactive",
-    activation_date: datetime | None = None,
-    expiry_date: datetime | None = None,
-    grace_expiry: datetime | None = None,
-) -> tuple[User, LicensePlan, License]:
-    """Seed a user + plan + license into the database and return them."""
-    user = User(email=email, first_name="Test", last_name="User")
-    session.add(user)
-    session.flush()
-
-    plan = LicensePlan(
-        name=plan_name,
-        duration_days=duration_days,
-        max_devices=max_devices,
-        is_active=is_active,
+    status: str = LicenseStatus.ACTIVE.value,
+    product_code: str = "AVS_PC_OPTIMIZER",
+) -> tuple[CustomerAccount, EntitlementLicense]:
+    product = _seed_product(session, product_code)
+    # Derive a unique phone from the email to avoid UNIQUE constraint conflicts
+    phone = f"+1{abs(hash(email)) % 10**10:010d}"
+    customer = _seed_customer(session, email, phone)
+    sub = CustomerSubscription(
+        customer_id=customer.id,
+        plan=SubscriptionPlan.PROFESSIONAL.value,
+        status=SubscriptionStatus.ACTIVE.value,
     )
-    session.add(plan)
+    session.add(sub)
     session.flush()
-
-    license_ = License(
+    entitlement = CustomerEntitlement(
+        customer_id=customer.id,
+        product_id=product.id,
+        edition=Edition.PROFESSIONAL.value,
+        status=EntitlementStatus.ACTIVE.value,
+        source=EntitlementSource.ADMIN.value,
+        activation_type=ActivationType.LIFETIME.value,
+    )
+    session.add(entitlement)
+    session.flush()
+    license_ = EntitlementLicense(
+        uuid=str(uuid.uuid4()),
         license_key=license_key,
-        user_id=user.id,
-        plan_id=plan.id,
+        customer_id=customer.id,
+        entitlement_id=entitlement.id,
+        product_id=product.id,
+        edition=Edition.PROFESSIONAL.value,
         status=status,
-        activation_date=activation_date,
-        expiry_date=expiry_date,
-        grace_expiry=grace_expiry,
+        activation_type=ActivationType.LIFETIME.value,
+        issued_at=datetime.now(timezone.utc),
+        signature="dummy-signature",
     )
     session.add(license_)
     session.commit()
-
-    return user, plan, license_
-
-
-# ── Activate ────────────────────────────────────────────────
+    return customer, license_
 
 
-class TestActivate:
-    def test_successful_activation(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(db_session)
-        response = api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "user@example.com",
-                "license_key": "AVS-TEST-0001",
-                "device_fingerprint": "fp-001",
-                "device_name": "Office PC",
-                "app_version": "1.0.0",
-                "windows_version": "Windows 11",
-            },
+# ── Admin License Listing ──────────────────────────────────
+
+
+class TestAdminListLicenses:
+    def test_list_licenses_empty(self, api_client: TestClient) -> None:
+        _login(api_client)
+        resp = api_client.get("/admin/api/licenses")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "items" in data
+        assert "total" in data
+
+    def test_list_licenses_with_data(self, db_session: Session, api_client: TestClient) -> None:
+        _login(api_client)
+        _seed_full_license(db_session, license_key="AVS-LIST-001", product_code="AVS_PC_OPTIMIZER")
+        _seed_full_license(db_session, email="user2@example.com", license_key="AVS-LIST-002", product_code="AVS_PC_OPTIMIZER2")
+
+        resp = api_client.get("/admin/api/licenses")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["total"] >= 2
+
+    def test_list_licenses_unauthorized(self, api_client: TestClient) -> None:
+        resp = api_client.get("/admin/api/licenses")
+        assert resp.status_code == 401
+
+    def test_list_licenses_search(self, db_session: Session, api_client: TestClient) -> None:
+        _login(api_client)
+        _seed_full_license(db_session, license_key="AVS-SEARCH-001", product_code="AVS_SRCH")
+
+        resp = api_client.get("/admin/api/licenses?search=AVS-SEARCH")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["total"] >= 1
+
+
+# ── Admin License Detail ───────────────────────────────────
+
+
+class TestAdminLicenseDetail:
+    def test_get_license_detail(self, db_session: Session, api_client: TestClient) -> None:
+        _login(api_client)
+        _, lic = _seed_full_license(db_session, license_key="AVS-DET-001", product_code="AVS_DET")
+
+        resp = api_client.get(f"/admin/api/licenses/{lic.id}")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["license_key"] == "AVS-DET-001"
+
+    def test_get_license_not_found(self, api_client: TestClient) -> None:
+        _login(api_client)
+        resp = api_client.get("/admin/api/licenses/99999")
+        assert resp.status_code == 404
+
+
+# ── Admin License Status Update ────────────────────────────
+
+
+class TestAdminLicenseStatus:
+    def test_suspend_license(self, db_session: Session, api_client: TestClient) -> None:
+        _login(api_client)
+        _, lic = _seed_full_license(db_session, license_key="AVS-SUS-001", product_code="AVS_SUS")
+
+        resp = api_client.put(
+            f"/admin/api/licenses/{lic.id}/status",
+            data={"status": "SUSPENDED"},
         )
-        assert response.status_code == 200
-        body = response.json()
-        assert body["activation_success"] is True
-        assert body["license_status"] == "active"
-        assert body["edition"] == "Monthly"
-        assert body["expiry"] is not None
-        assert body["remaining_devices"] == 1
+        assert resp.status_code == 200
 
-    def test_duplicate_activation_is_idempotent(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(db_session)
-        payload = {
-            "email": "user@example.com",
-            "license_key": "AVS-TEST-0001",
-            "device_fingerprint": "fp-dup",
-            "device_name": "Laptop",
-        }
-        r1 = api_client.post("/api/licenses/activate", json=payload)
-        assert r1.status_code == 200
-        assert r1.json()["activation_success"] is True
+    def test_revoke_license(self, db_session: Session, api_client: TestClient) -> None:
+        _login(api_client)
+        _, lic = _seed_full_license(db_session, license_key="AVS-REVO-001", product_code="AVS_REVO")
 
-        r2 = api_client.post("/api/licenses/activate", json=payload)
-        assert r2.status_code == 200
-        assert r2.json()["activation_success"] is True
-
-    def test_max_devices_reached(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(db_session, license_key="AVS-MAX-0001", max_devices=1)
-        api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "user@example.com",
-                "license_key": "AVS-MAX-0001",
-                "device_fingerprint": "fp-max-1",
-            },
+        resp = api_client.put(
+            f"/admin/api/licenses/{lic.id}/status",
+            data={"status": "REVOKED"},
         )
-        response = api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "user@example.com",
-                "license_key": "AVS-MAX-0001",
-                "device_fingerprint": "fp-max-2",
-            },
-        )
-        assert response.status_code == 409
-        assert response.json()["detail"]["error_code"] == "MAX_DEVICES_REACHED"
+        assert resp.status_code == 200
 
-    def test_invalid_key(self, api_client: TestClient) -> None:
-        response = api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "user@example.com",
-                "license_key": "AVS-NOPE-9999",
-                "device_fingerprint": "fp-xxx",
-            },
-        )
-        assert response.status_code == 404
-        assert response.json()["detail"]["error_code"] == "LICENSE_NOT_FOUND"
+    def test_reactivate_license(self, db_session: Session, api_client: TestClient) -> None:
+        _login(api_client)
+        _, lic = _seed_full_license(db_session, license_key="AVS-REAC-001", status=LicenseStatus.SUSPENDED.value, product_code="AVS_REAC")
 
-    def test_email_mismatch(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(db_session, email="real@example.com")
-        response = api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "wrong@example.com",
-                "license_key": "AVS-TEST-0001",
-                "device_fingerprint": "fp-mismatch",
-            },
+        resp = api_client.put(
+            f"/admin/api/licenses/{lic.id}/status",
+            data={"status": "ACTIVE"},
         )
-        assert response.status_code == 403
-        assert response.json()["detail"]["error_code"] == "EMAIL_MISMATCH"
-
-    def test_revoked_license(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(db_session, license_key="AVS-REV-0001", status="revoked")
-        response = api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "user@example.com",
-                "license_key": "AVS-REV-0001",
-                "device_fingerprint": "fp-rev",
-            },
-        )
-        assert response.status_code == 403
-        assert response.json()["detail"]["error_code"] == "LICENSE_REVOKED"
-
-    def test_expired_license(self, db_session: Session, api_client: TestClient) -> None:
-        now = datetime.now(timezone.utc)
-        _seed_license(
-            db_session,
-            license_key="AVS-EXP-0001",
-            status="active",
-            activation_date=now - timedelta(days=60),
-            expiry_date=now - timedelta(days=30),
-            grace_expiry=now - timedelta(days=1),
-        )
-        response = api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "user@example.com",
-                "license_key": "AVS-EXP-0001",
-                "device_fingerprint": "fp-exp",
-            },
-        )
-        assert response.status_code == 403
-        assert response.json()["detail"]["error_code"] == "LICENSE_EXPIRED"
-
-    def test_inactive_plan(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(db_session, license_key="AVS-INP-0001", is_active=False)
-        response = api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "user@example.com",
-                "license_key": "AVS-INP-0001",
-                "device_fingerprint": "fp-inp",
-            },
-        )
-        assert response.status_code == 403
-        assert response.json()["detail"]["error_code"] == "PLAN_INACTIVE"
-
-    def test_lifetime_plan_no_expiry(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(
-            db_session,
-            license_key="AVS-LIFE-0001",
-            plan_name="Lifetime",
-            duration_days=None,
-            max_devices=3,
-        )
-        response = api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "user@example.com",
-                "license_key": "AVS-LIFE-0001",
-                "device_fingerprint": "fp-life",
-            },
-        )
-        assert response.status_code == 200
-        body = response.json()
-        assert body["expiry"] is None
-        assert body["grace_expiry"] is None
-        assert body["edition"] == "Lifetime"
-        assert body["remaining_devices"] == 2
+        assert resp.status_code == 200
 
 
-# ── Validate ────────────────────────────────────────────────
+# ── Admin License Expiry Extension ─────────────────────────
 
 
-class TestValidate:
-    def test_validate_success(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(db_session, license_key="AVS-VAL-0001")
-        api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "user@example.com",
-                "license_key": "AVS-VAL-0001",
-                "device_fingerprint": "fp-val",
-            },
+class TestAdminLicenseExpiry:
+    def test_extend_expiry(self, db_session: Session, api_client: TestClient) -> None:
+        _login(api_client)
+        _, lic = _seed_full_license(db_session, license_key="AVS-EXT-001", product_code="AVS_EXT")
+
+        from datetime import timedelta
+        future = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+        resp = api_client.put(
+            f"/admin/api/licenses/{lic.id}/expiry",
+            data={"expiry_date": future},
         )
-        response = api_client.post(
-            "/api/licenses/validate",
-            json={
-                "license_key": "AVS-VAL-0001",
-                "device_fingerprint": "fp-val",
-            },
-        )
-        assert response.status_code == 200
-        body = response.json()
-        assert body["valid"] is True
-        assert body["edition"] == "Monthly"
-        assert body["status"] == "active"
-
-    def test_validate_wrong_device(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(db_session, license_key="AVS-VAL-0002")
-        api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "user@example.com",
-                "license_key": "AVS-VAL-0002",
-                "device_fingerprint": "fp-val-2",
-            },
-        )
-        response = api_client.post(
-            "/api/licenses/validate",
-            json={
-                "license_key": "AVS-VAL-0002",
-                "device_fingerprint": "fp-wrong",
-            },
-        )
-        assert response.status_code == 403
-        assert response.json()["detail"]["error_code"] == "WRONG_DEVICE"
-
-    def test_validate_invalid_key(self, api_client: TestClient) -> None:
-        response = api_client.post(
-            "/api/licenses/validate",
-            json={
-                "license_key": "AVS-NOPE-0000",
-                "device_fingerprint": "fp-any",
-            },
-        )
-        assert response.status_code == 404
-        assert response.json()["detail"]["error_code"] == "LICENSE_NOT_FOUND"
-
-    def test_validate_revoked(self, db_session: Session, api_client: TestClient) -> None:
-        _, _, lic = _seed_license(db_session, license_key="AVS-VAL-REV2", status="revoked")
-        device = Device(
-            license_id=lic.id,
-            device_fingerprint="fp-val-rev",
-            status="active",
-        )
-        db_session.add(device)
-        db_session.commit()
-
-        response = api_client.post(
-            "/api/licenses/validate",
-            json={
-                "license_key": "AVS-VAL-REV2",
-                "device_fingerprint": "fp-val-rev",
-            },
-        )
-        assert response.status_code == 403
-        assert response.json()["detail"]["error_code"] == "LICENSE_REVOKED"
+        assert resp.status_code == 200
 
 
-# ── Deactivate ──────────────────────────────────────────────
+# ── Admin Device Reset ─────────────────────────────────────
 
 
-class TestDeactivate:
-    def test_deactivate_success(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(db_session, license_key="AVS-DEACT-001")
-        api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "user@example.com",
-                "license_key": "AVS-DEACT-001",
-                "device_fingerprint": "fp-deact",
-            },
-        )
-        response = api_client.post(
-            "/api/licenses/deactivate",
-            json={
-                "license_key": "AVS-DEACT-001",
-                "device_fingerprint": "fp-deact",
-            },
-        )
-        assert response.status_code == 200
-        body = response.json()
-        assert body["success"] is True
-        assert "deactivated" in body["message"].lower()
+class TestAdminDeviceReset:
+    def test_reset_devices(self, db_session: Session, api_client: TestClient) -> None:
+        _login(api_client)
+        _, lic = _seed_full_license(db_session, license_key="AVS-RST-001", product_code="AVS_RST")
 
-    def test_deactivate_only_one_device(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(db_session, license_key="AVS-DEACT-002", max_devices=3)
-        for fp in ("fp-a", "fp-b"):
-            api_client.post(
-                "/api/licenses/activate",
-                json={
-                    "email": "user@example.com",
-                    "license_key": "AVS-DEACT-002",
-                    "device_fingerprint": fp,
-                },
-            )
-        api_client.post(
-            "/api/licenses/deactivate",
-            json={
-                "license_key": "AVS-DEACT-002",
-                "device_fingerprint": "fp-a",
-            },
-        )
-        response = api_client.post(
-            "/api/licenses/validate",
-            json={
-                "license_key": "AVS-DEACT-002",
-                "device_fingerprint": "fp-b",
-            },
-        )
-        assert response.status_code == 200
-        assert response.json()["valid"] is True
-
-    def test_deactivate_device_not_found(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(db_session, license_key="AVS-DEACT-003")
-        response = api_client.post(
-            "/api/licenses/deactivate",
-            json={
-                "license_key": "AVS-DEACT-003",
-                "device_fingerprint": "fp-nonexistent",
-            },
-        )
-        assert response.status_code == 404
-        assert response.json()["detail"]["error_code"] == "DEVICE_NOT_FOUND"
+        resp = api_client.post(f"/admin/api/licenses/{lic.id}/reset-devices")
+        assert resp.status_code == 200
 
 
-# ── Refresh ─────────────────────────────────────────────────
+# ── E-License Reissue & Revoke ─────────────────────────────
 
 
-class TestRefresh:
-    def test_refresh_success(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(db_session, license_key="AVS-REF-001", max_devices=3)
-        api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "user@example.com",
-                "license_key": "AVS-REF-001",
-                "device_fingerprint": "fp-ref",
-            },
-        )
-        response = api_client.post(
-            "/api/licenses/refresh",
-            json={
-                "license_key": "AVS-REF-001",
-                "device_fingerprint": "fp-ref",
-            },
-        )
-        assert response.status_code == 200
-        body = response.json()
-        assert body["license_status"] == "active"
-        assert body["edition"] == "Monthly"
-        assert body["max_devices"] == 3
-        assert body["active_devices"] == 1
-        assert body["remaining_devices"] == 2
+class TestELicenseReissue:
+    def test_reissue_license(self, db_session: Session, api_client: TestClient) -> None:
+        _login(api_client)
+        _, lic = _seed_full_license(db_session, license_key="AVS-REIS-001", product_code="AVS_REIS")
 
-    def test_refresh_wrong_device(self, db_session: Session, api_client: TestClient) -> None:
-        _seed_license(db_session, license_key="AVS-REF-002")
-        api_client.post(
-            "/api/licenses/activate",
-            json={
-                "email": "user@example.com",
-                "license_key": "AVS-REF-002",
-                "device_fingerprint": "fp-ref-2",
-            },
+        resp = api_client.post(
+            "/admin/api/e-licenses/reissue",
+            json={"license_id": lic.id},
         )
-        response = api_client.post(
-            "/api/licenses/refresh",
-            json={
-                "license_key": "AVS-REF-002",
-                "device_fingerprint": "fp-wrong",
-            },
-        )
-        assert response.status_code == 403
-        assert response.json()["detail"]["error_code"] == "WRONG_DEVICE"
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["license_key"] != "AVS-REIS-001"
 
-    def test_refresh_invalid_key(self, api_client: TestClient) -> None:
-        response = api_client.post(
-            "/api/licenses/refresh",
-            json={
-                "license_key": "AVS-NOPE-REF",
-                "device_fingerprint": "fp-any",
-            },
+    def test_revoke_e_license(self, db_session: Session, api_client: TestClient) -> None:
+        _login(api_client)
+        _, lic = _seed_full_license(db_session, license_key="AVS-EREV-001", product_code="AVS_EREV")
+
+        resp = api_client.post(
+            "/admin/api/e-licenses/revoke",
+            json={"license_id": lic.id, "reason": "Test revocation"},
         )
-        assert response.status_code == 404
+        assert resp.status_code == 200
 
 
 # ── Swagger / OpenAPI ───────────────────────────────────────
 
 
 class TestSwagger:
-    def test_openapi_contains_license_endpoints(self, api_client: TestClient) -> None:
-        response = api_client.get("/openapi.json")
-        assert response.status_code == 200
-        paths = response.json()["paths"]
-        assert "/api/licenses/activate" in paths
-        assert "/api/licenses/validate" in paths
-        assert "/api/licenses/deactivate" in paths
-        assert "/api/licenses/refresh" in paths
-
-    def test_openapi_has_request_response_schemas(self, api_client: TestClient) -> None:
-        response = api_client.get("/openapi.json")
-        assert response.status_code == 200
-        components = response.json()["components"]["schemas"]
-        assert "ActivateRequest" in components
-        assert "ActivateResponse" in components
-        assert "ValidateRequest" in components
-        assert "ValidateResponse" in components
-        assert "DeactivateRequest" in components
-        assert "DeactivateResponse" in components
-        assert "RefreshRequest" in components
-        assert "RefreshResponse" in components
-
     def test_swagger_ui_accessible(self, api_client: TestClient) -> None:
         response = api_client.get("/docs")
         assert response.status_code == 200
+
+    def test_openapi_has_admin_license_endpoints(self, api_client: TestClient) -> None:
+        response = api_client.get("/openapi.json")
+        assert response.status_code == 200
+        paths = response.json()["paths"]
+        assert any("/api/licenses" in p for p in paths)

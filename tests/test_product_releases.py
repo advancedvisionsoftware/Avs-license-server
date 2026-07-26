@@ -278,7 +278,7 @@ class TestAdminListReleases:
         _create_release(db_session, product.id, version="1.0.0")
         db_session.commit()
 
-        resp = api_client.get(f"/admin/api/releases?product_id={product.id}")
+        resp = api_client.get(f"/admin/api/product-releases?product_id={product.id}")
         assert resp.status_code == 200
         data = resp.json()
         assert all(item["product_id"] == product.id for item in data["items"])
@@ -290,7 +290,7 @@ class TestAdminListReleases:
         _create_release(db_session, product.id, version="2.0.0", channel="BETA")
         db_session.commit()
 
-        resp = api_client.get("/admin/api/releases?release_channel=STABLE")
+        resp = api_client.get("/admin/api/product-releases?release_channel=STABLE")
         assert resp.status_code == 200
         data = resp.json()
         assert all(item["release_channel"] == "STABLE" for item in data["items"])
@@ -302,7 +302,7 @@ class TestAdminListReleases:
         _create_release(db_session, product.id, version="2.0.0", platform="MAC_ARM")
         db_session.commit()
 
-        resp = api_client.get("/admin/api/releases?platform=WINDOWS_X64")
+        resp = api_client.get("/admin/api/product-releases?platform=WINDOWS_X64")
         assert resp.status_code == 200
         data = resp.json()
         assert all(item["platform"] == "WINDOWS_X64" for item in data["items"])

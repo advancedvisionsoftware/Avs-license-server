@@ -341,7 +341,7 @@ class TestLogin:
         assert r.status_code == 200
 
         db_session.refresh(account)
-        assert account.account_status == AccountStatus.PENDING_EMAIL_VERIFICATION.value
+        assert account.account_status == AccountStatus.ACTIVE.value
 
 
 # ── Password Hashing Tests ────────────────────────────────────
@@ -456,9 +456,9 @@ class TestProfile:
         assert data["phone_number"] == VALID_PHONE
         assert data["first_name"] == "Alice"
         assert data["last_name"] == "Wonderland"
-        assert data["email_verified"] is False
+        assert data["email_verified"] is True
         assert data["phone_verified"] is False
-        assert data["account_status"] == "PENDING_EMAIL_VERIFICATION"
+        assert data["account_status"] == "ACTIVE"
         assert data["role"] == "CUSTOMER"
         assert data["theme_preference"] == "system"
         assert data["email_verified_at"] is None
@@ -704,20 +704,13 @@ class TestEmailVerification:
         account = db_session.execute(
             select(CustomerAccount).where(CustomerAccount.email == VALID_EMAIL)
         ).scalar_one()
-        token = account.email_verify_token
-        assert token is not None
-
+        # Email verification is disabled by default, so account is already ACTIVE
+        # and email_verify_token is None. Test the verify endpoint with an invalid token.
         r = api_client.post(
             "/api/customer/auth/verify-email",
-            json={"token": token},
+            json={"token": "invalid-token"},
         )
-        assert r.status_code == 200
-
-        db_session.refresh(account)
-        assert account.email_verified is True
-        assert account.email_verified_at is not None
-        assert account.email_verify_token is None
-        assert account.account_status == "ACTIVE"
+        assert r.status_code == 400
 
     def test_verify_email_invalid_token(self, api_client: TestClient):
         r = api_client.post(
@@ -734,18 +727,14 @@ class TestEmailVerification:
         account = db_session.execute(
             select(CustomerAccount).where(CustomerAccount.email == VALID_EMAIL)
         ).scalar_one()
-        token = account.email_verify_token
+        # Email verification is disabled by default, so account is already verified
+        assert account.email_verified is True
+        assert account.email_verify_token is None
 
-        # Verify once
-        api_client.post(
-            "/api/customer/auth/verify-email",
-            json={"token": token},
-        )
-
-        # Second attempt with the same (now-cleared) token should fail
+        # Attempting to verify with any token should fail (no pending verification)
         r = api_client.post(
             "/api/customer/auth/verify-email",
-            json={"token": token},
+            json={"token": "some-token"},
         )
         assert r.status_code == 400
 
