@@ -20,9 +20,12 @@ from app.models.device import Device
 from app.models.license import License
 from app.models.license_plan import LicensePlan
 from app.models.product import Product
+from app.models.product import ProductDownload
 from app.models.release import Release, ReleaseDownload
 from app.models.setting import Setting
 from app.models.user import User
+from app.models.customer_account import CustomerAccount
+from app.models.entitlement_license import EntitlementLicense
 
 GRACE_PERIOD_DAYS = 7
 
@@ -1286,6 +1289,27 @@ def _user_to_dict(user: User) -> dict[str, Any]:
     }
 
 
+def _customer_account_to_dict(acct: CustomerAccount) -> dict[str, Any]:
+    """Serialize a CustomerAccount to the same dict format as _user_to_dict."""
+    return {
+        "id": acct.id,
+        "email": acct.email,
+        "first_name": acct.first_name,
+        "last_name": acct.last_name,
+        "company": None,
+        "phone": acct.phone_number,
+        "country": acct.country,
+        "address": None,
+        "city": None,
+        "state": None,
+        "postal_code": None,
+        "notes": None,
+        "status": acct.account_status.lower() if acct.account_status else "active",
+        "created_at": _ensure_aware(acct.created_at).isoformat() if acct.created_at else None,
+        "updated_at": _ensure_aware(acct.updated_at).isoformat() if acct.updated_at else None,
+    }
+
+
 def get_customer_dashboard_stats(session: Session) -> dict[str, Any]:
     """Return summary statistics for the customer dashboard."""
     now = datetime.now(timezone.utc)
@@ -1353,7 +1377,12 @@ def list_customers(
     limit: int = 25,
     offset: int = 0,
 ) -> dict[str, Any]:
-    """List customers with search, filters, sorting, and pagination."""
+    """List customers with search, filters, sorting, and pagination.
+
+    Merges legacy User records (admin-portal customers) with CustomerAccount
+    records (self-registered customers) into a single unified list.
+    """
+    # ── Query legacy User records ─────────────────────────────
     base_q = select(User)
 
     if search:
@@ -1406,28 +1435,7 @@ def list_customers(
             ~User.id.in_(select(License.user_id).where(License.status == "expired"))
         )
 
-    sort_map = {
-        "name": (User.first_name, User.last_name),
-        "email": (User.email,),
-        "created_at": (User.created_at,),
-        "updated_at": (User.updated_at,),
-    }
-    sort_cols = sort_map.get(sort_by, (User.created_at,))
-    if sort_dir == "asc":
-        for col in reversed(sort_cols):
-            base_q = base_q.order_by(col.asc())
-    else:
-        for col in reversed(sort_cols):
-            base_q = base_q.order_by(col.desc())
-
-    total = session.execute(
-        select(sa_func.count()).select_from(base_q.subquery())
-    ).scalar_one()
-
-    if limit > 0:
-        users = session.execute(base_q.offset(offset).limit(limit)).scalars().all()
-    else:
-        users = session.execute(base_q.offset(offset)).scalars().all()
+    users = session.execute(base_q).scalars().all()
 
     customers = []
     for user in users:
@@ -1461,7 +1469,66 @@ def list_customers(
         d["suspended_licenses"] = suspended_count
         d["active_devices"] = device_count
         d["last_activity"] = _ensure_aware(last_activity).isoformat() if last_activity else None
+        d["source"] = "admin"
         customers.append(d)
+
+    # ── Query CustomerAccount records (self-registered) ──────
+    acct_q = select(CustomerAccount)
+
+    if search:
+        search_term = f"%{search}%"
+        acct_q = acct_q.where(
+            or_(
+                CustomerAccount.email.ilike(search_term),
+                CustomerAccount.first_name.ilike(search_term),
+                CustomerAccount.last_name.ilike(search_term),
+            )
+        )
+
+    if status_filter:
+        acct_q = acct_q.where(CustomerAccount.account_status == status_filter.upper())
+
+    if country:
+        acct_q = acct_q.where(CustomerAccount.country.ilike(f"%{country}%"))
+
+    acct_q = acct_q.order_by(CustomerAccount.created_at.desc())
+    accounts = session.execute(acct_q).scalars().all()
+
+    for acct in accounts:
+        ent_licenses = session.execute(
+            select(EntitlementLicense).where(EntitlementLicense.customer_id == acct.id)
+        ).scalars().all()
+
+        active_count = sum(1 for l in ent_licenses if l.status == "ACTIVE")
+        total_count = len(ent_licenses)
+
+        d = _customer_account_to_dict(acct)
+        d["license_count"] = total_count
+        d["active_licenses"] = active_count
+        d["expired_licenses"] = 0
+        d["suspended_licenses"] = 0
+        d["active_devices"] = 0
+        d["last_activity"] = _ensure_aware(acct.last_login).isoformat() if acct.last_login else None
+        d["source"] = "self-registered"
+        customers.append(d)
+
+    # ── Sort merged list ─────────────────────────────────────
+    sort_key_map = {
+        "name": lambda c: (c.get("first_name") or "", c.get("last_name") or ""),
+        "email": lambda c: (c.get("email") or "",),
+        "created_at": lambda c: (c.get("created_at") or "",),
+        "updated_at": lambda c: (c.get("updated_at") or "",),
+    }
+    sort_key_fn = sort_key_map.get(sort_by, sort_key_map["created_at"])
+    customers.sort(key=sort_key_fn, reverse=(sort_dir == "desc"))
+
+    total = len(customers)
+
+    # ── Paginate ─────────────────────────────────────────────
+    if limit > 0:
+        customers = customers[offset:offset + limit]
+    else:
+        customers = customers[offset:]
 
     return {"customers": customers, "total": total, "limit": limit, "offset": offset}
 
@@ -3559,4 +3626,74 @@ def test_storage_connection_db(session: Session) -> dict[str, Any]:
         "backend": backend,
         "connected": False,
         "message": f"Unknown storage backend: {backend}",
+    }
+
+
+# ── Product Downloads ────────────────────────────────────────
+
+
+def list_product_downloads(session: Session, product_id: int) -> dict[str, Any] | None:
+    """List all downloads for a product."""
+    product = session.get(Product, product_id)
+    if product is None:
+        return None
+    downloads = session.execute(
+        select(ProductDownload)
+        .where(ProductDownload.product_id == product_id)
+        .order_by(ProductDownload.created_at.desc())
+    ).scalars().all()
+    return {
+        "product_id": product_id,
+        "downloads": [
+            {
+                "id": dl.id,
+                "platform": dl.platform,
+                "download_url": dl.download_url,
+                "version": dl.version,
+                "file_size": dl.file_size,
+                "checksum": dl.checksum,
+                "is_active": dl.is_active,
+            }
+            for dl in downloads
+        ],
+    }
+
+
+def create_product_download(
+    session: Session,
+    product_id: int,
+    *,
+    platform: str,
+    download_url: str,
+    version: str | None = None,
+    file_size: str | None = None,
+    checksum: str | None = None,
+    is_active: bool = True,
+) -> dict[str, Any]:
+    """Create a download record for a product."""
+    product = session.get(Product, product_id)
+    if product is None:
+        raise ValueError(f"Product {product_id} not found")
+
+    dl = ProductDownload(
+        product_id=product_id,
+        platform=platform,
+        download_url=download_url,
+        version=version,
+        file_size=file_size,
+        checksum=checksum,
+        is_active=is_active,
+    )
+    session.add(dl)
+    session.commit()
+    session.refresh(dl)
+    return {
+        "id": dl.id,
+        "product_id": product_id,
+        "platform": dl.platform,
+        "download_url": dl.download_url,
+        "version": dl.version,
+        "file_size": dl.file_size,
+        "checksum": dl.checksum,
+        "is_active": dl.is_active,
     }

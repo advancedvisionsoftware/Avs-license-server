@@ -1063,6 +1063,52 @@ async def api_product_devices(
     return JSONResponse(result)
 
 
+# ── API: Product Downloads ──────────────────────────────────
+
+
+@router.get("/api/products/{product_id}/downloads")
+async def api_list_product_downloads(
+    request: Request,
+    product_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.list_product_downloads(db, product_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return JSONResponse(result)
+
+
+@router.post("/api/products/{product_id}/downloads")
+async def api_create_product_download(
+    request: Request,
+    product_id: int,
+    platform: str = Form(...),
+    download_url: str = Form(...),
+    version: str = Form(None),
+    file_size: str = Form(None),
+    checksum: str = Form(None),
+    is_active: bool = Form(True),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.create_product_download(
+            db, product_id,
+            platform=platform,
+            download_url=download_url,
+            version=version,
+            file_size=file_size,
+            checksum=checksum,
+            is_active=is_active,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result, status_code=201)
+
+
 # ── API: Customer Notes ─────────────────────────────────────
 
 

@@ -33,6 +33,7 @@ from app.customer.entitlement_service import list_customer_entitlements
 from app.customer.license_schemas import LicenseIssueResponse, LicenseResponse
 from app.customer.license_service import LicenseService
 from app.customer.provisioning_service import provision_free_entitlement
+from app.config.platform_config import PRODUCT_CODES
 from app.customer.schemas import (
     ChangePasswordRequest,
     CustomerRefreshRequest,
@@ -54,6 +55,13 @@ from app.models.customer_account import CustomerAccount
 
 router = APIRouter(prefix="/api/customer", tags=["Customer Auth"])
 log = logging.getLogger("avs_license_server.customer")
+
+
+def _extract_customer_id(access_token: str) -> str:
+    """Extract customer_id from a JWT access token's 'sub' claim."""
+    from app.customer.security import decode_token
+    payload = decode_token(access_token)
+    return payload["sub"]
 
 
 # ── Auth Endpoints ────────────────────────────────────────────
@@ -93,6 +101,18 @@ def register(
     except ValueError as exc:
         log.warning("Registration failed: email=%s, reason=%s", body.email, str(exc))
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+
+    # ── Auto-onboarding: provision FREE entitlement + license ──
+    customer_id = _extract_customer_id(tokens.access_token)
+    optimizer_code = PRODUCT_CODES.get("optimizer", "AVS_PC_OPTIMIZER")
+    try:
+        prov = provision_free_entitlement(db, customer_id, optimizer_code)
+        log.info("Auto-provisioned FREE entitlement: customer=%s, created=%s", customer_id, prov.get("created", False))
+        lic = LicenseService.issueLicense(db, customer_id, optimizer_code)
+        log.info("Auto-issued license: customer=%s, issued=%s", customer_id, lic.get("issued", False))
+    except Exception as exc:
+        log.error("Auto-onboarding failed for %s: %s", body.email, exc, exc_info=True)
+
     log.info("Registration successful: email=%s", body.email)
     return tokens
 

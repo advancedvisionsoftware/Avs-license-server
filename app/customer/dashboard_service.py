@@ -1,8 +1,8 @@
 """Customer Dashboard service layer.
 
 Builds the aggregated dashboard response using optimized queries
-to avoid N+1 patterns. Products and downloads are fetched in bulk;
-licenses and devices are empty arrays at this milestone but the
+to avoid N+1 patterns. Products, downloads, and licenses are fetched
+in bulk; devices remains an empty array at this milestone but the
 architecture supports adding them later without changing the response shape.
 """
 
@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.customer_account import CustomerAccount
 from app.models.product import Product, ProductDownload
+from app.models.entitlement_license import EntitlementLicense
 from app.customer.entitlement_service import get_customer_edition_map
 
 
@@ -85,6 +86,39 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
                     "version": dl.version,
                 })
 
+        # Fallback: if no ProductDownload records, use the product's download_url
+        if not any(d["product"] == p.internal_code for d in downloads) and p.download_url:
+            downloads.append({
+                "product": p.internal_code,
+                "platform": p.platform or "Windows",
+                "download_url": p.download_url,
+                "version": p.current_version,
+            })
+
+    # ── Licenses (single query with product eager-loaded) ────
+    licenses_result = db.execute(
+        select(EntitlementLicense)
+        .where(EntitlementLicense.customer_id == customer.id)
+        .order_by(EntitlementLicense.created_at.desc())
+    ).scalars().all()
+
+    licenses: list[dict[str, Any]] = []
+    for lic in licenses_result:
+        product_name = lic.product.name if lic.product else None
+        product_code = lic.product.internal_code if lic.product else None
+        licenses.append({
+            "uuid": lic.uuid,
+            "license_key": lic.license_key,
+            "product_code": product_code,
+            "product_name": product_name,
+            "edition": lic.edition,
+            "status": lic.status,
+            "activation_type": lic.activation_type,
+            "issued_at": _utcnow(lic.issued_at).isoformat() if lic.issued_at else None,
+            "expires_at": _utcnow(lic.expires_at).isoformat() if lic.expires_at else None,
+            "signature": lic.signature,
+        })
+
     # ── Account Summary ──────────────────────────────────────
     account: dict[str, Any] = {
         "theme": customer.theme_preference,
@@ -96,7 +130,7 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
     return {
         "customer": customer_summary,
         "products": products,
-        "licenses": [],
+        "licenses": licenses,
         "devices": [],
         "downloads": downloads,
         "account": account,
