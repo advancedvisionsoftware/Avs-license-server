@@ -254,6 +254,19 @@ def get_me(
 
 
 @router.get(
+    "/profile",
+    response_model=CustomerResponse,
+    summary="Get current customer profile (alias)",
+)
+def get_profile(
+    current: CustomerAccount = Depends(get_current_customer),
+) -> CustomerResponse:
+    """Return the authenticated customer's profile (alias for /me)."""
+    from app.customer.service import _to_response
+    return _to_response(current)
+
+
+@router.get(
     "/dashboard",
     response_model=DashboardResponse,
     summary="Get customer dashboard",

@@ -48,6 +48,12 @@ class Settings(BaseSettings):
     CUSTOMER_TOKEN_EXPIRE_HOURS: int = 24
     PASSWORD_MIN_LENGTH: int = 8
 
+    # ── Email Verification ───────────────────────────────────
+    # When False (MVP default), new customers are created with ACTIVE status
+    # and can log in immediately without email verification.
+    # Set to True once email service is configured.
+    EMAIL_VERIFICATION_REQUIRED: bool = False
+
     # ── CORS ────────────────────────────────────────────────
     CORS_ALLOWED_ORIGINS: str = "https://www.avsshield.com,https://avsshield.com"
 

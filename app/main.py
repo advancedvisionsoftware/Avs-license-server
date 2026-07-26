@@ -67,6 +67,26 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    # ── Electron CORS workaround ──────────────────────────────
+    # Electron renderer makes requests from file:// protocol which sends
+    # Origin: null or no Origin header. Standard CORS middleware rejects these.
+    # We add a middleware that injects CORS headers for non-browser requests
+    # (Electron desktop app, Postman, curl) that don't send a browser Origin.
+    from starlette.middleware.base import BaseHTTPMiddleware
+
+    class ElectronCorsMiddleware(BaseHTTPMiddleware):
+        async def dispatch(self, request, call_next):
+            response = await call_next(request)
+            origin = request.headers.get("origin")
+            # Allow requests with no Origin (desktop apps, curl) or Origin: null (Electron file://)
+            if not origin or origin == "null":
+                response.headers["Access-Control-Allow-Origin"] = "*"
+                response.headers["Access-Control-Allow-Methods"] = "*"
+                response.headers["Access-Control-Allow-Headers"] = "*"
+            return response
+
+    app.add_middleware(ElectronCorsMiddleware)
+
     app.add_middleware(SessionMiddleware, secret_key=settings.ADMIN_SECRET_KEY)
 
     app.include_router(router)

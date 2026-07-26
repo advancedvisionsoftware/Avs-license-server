@@ -146,6 +146,15 @@ class CustomerAuthService:
             raise ValueError("An account with this phone number already exists")
 
         now = datetime.now(dt_timezone.utc)
+
+        # Determine initial account status based on email verification setting
+        if _settings.EMAIL_VERIFICATION_REQUIRED:
+            initial_status = AccountStatus.PENDING_EMAIL_VERIFICATION.value
+            email_verified = False
+        else:
+            initial_status = AccountStatus.ACTIVE.value
+            email_verified = True
+
         account = CustomerAccount(
             email=email.lower(),
             phone_number=phone_number,
@@ -153,9 +162,9 @@ class CustomerAuthService:
             first_name=first_name,
             last_name=last_name,
             display_name=display_name,
-            email_verified=False,
+            email_verified=email_verified,
             phone_verified=False,
-            account_status=AccountStatus.PENDING_EMAIL_VERIFICATION.value,
+            account_status=initial_status,
             role="CUSTOMER",
             country=country,
             timezone=timezone,
@@ -166,10 +175,10 @@ class CustomerAuthService:
             registration_ip=registration_ip,
             registration_user_agent=registration_user_agent,
             last_password_change=now,
-            email_verify_token=generate_secure_token(),
-            email_verify_expires=token_expiry(),
-            phone_verify_token=generate_secure_token(),
-            phone_verify_expires=token_expiry(),
+            email_verify_token=generate_secure_token() if _settings.EMAIL_VERIFICATION_REQUIRED else None,
+            email_verify_expires=token_expiry() if _settings.EMAIL_VERIFICATION_REQUIRED else None,
+            phone_verify_token=generate_secure_token() if _settings.EMAIL_VERIFICATION_REQUIRED else None,
+            phone_verify_expires=token_expiry() if _settings.EMAIL_VERIFICATION_REQUIRED else None,
         )
         db.add(account)
         db.flush()
@@ -224,6 +233,13 @@ class CustomerAuthService:
         if account.account_status == AccountStatus.SUSPENDED.value:
             raise ValueError("This account has been suspended. Contact support.")
 
+        if account.account_status == AccountStatus.PENDING_EMAIL_VERIFICATION.value:
+            if _settings.EMAIL_VERIFICATION_REQUIRED:
+                raise ValueError("Please verify your email address before signing in.")
+            # Email verification disabled — auto-activate
+            account.account_status = AccountStatus.ACTIVE.value
+            account.email_verified = True
+
         if _is_locked(account):
             remaining = _utcnow(account.account_locked_until) - _utcnow(datetime.now(dt_timezone.utc))
             raise ValueError(
@@ -249,10 +265,10 @@ class CustomerAuthService:
         account.last_login_user_agent = user_agent
         # Restore status from LOCKED back to appropriate value
         if account.account_status == AccountStatus.LOCKED.value:
-            if account.email_verified:
-                account.account_status = AccountStatus.ACTIVE.value
-            else:
+            if _settings.EMAIL_VERIFICATION_REQUIRED and not account.email_verified:
                 account.account_status = AccountStatus.PENDING_EMAIL_VERIFICATION.value
+            else:
+                account.account_status = AccountStatus.ACTIVE.value
         db.commit()
         db.refresh(account)
         logger.info("Customer logged in: %s", account.email)
