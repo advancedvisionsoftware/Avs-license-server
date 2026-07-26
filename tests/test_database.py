@@ -20,7 +20,7 @@ def test_migration_version_recorded() -> None:
         result = conn.execute(text("SELECT version_num FROM alembic_version"))
         row = result.fetchone()
         assert row is not None
-        assert row[0] == "0013a1b2c3d4"
+        assert row[0] == "0014b1c2d3e4"
 
 
 def test_all_tables_created() -> None:
