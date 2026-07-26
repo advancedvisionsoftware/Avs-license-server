@@ -430,8 +430,11 @@ def get_customer_subscription(
     current: CustomerAccount = Depends(get_current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Return the authenticated customer's current subscription."""
-    return get_subscription_summary(db, current.id)
+    """Return the authenticated customer's current subscription with feature flags."""
+    summary = get_subscription_summary(db, current.id)
+    from app.config.feature_catalog import get_features_for_plan
+    summary["features"] = get_features_for_plan(summary["plan"])
+    return summary
 
 
 # ── Desktop Authentication ────────────────────────────────────
