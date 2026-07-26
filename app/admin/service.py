@@ -979,6 +979,35 @@ def export_customers_csv(session: Session) -> str:
 # ── Customer Notes CRUD ─────────────────────────────────────
 
 
+def reset_customer_password(
+    session: Session, customer_id: str, new_password: str
+) -> dict[str, Any] | None:
+    """Reset a customer's password from the admin panel.
+
+    Hashes the new password with bcrypt, clears failed login attempts,
+    and unlocks the account if it was locked.
+    """
+    from app.customer.security import hash_password
+
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        return None
+    acct.password_hash = hash_password(new_password)
+    acct.failed_login_attempts = 0
+    acct.account_locked_until = None
+    acct.last_password_change = datetime.now(timezone.utc)
+    if acct.account_status == "LOCKED":
+        acct.account_status = "ACTIVE"
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.customer.password_reset",
+        description=f"Admin reset password for customer {acct.email}",
+        metadata={"customer_id": customer_id},
+    )
+    session.commit()
+    return {"success": True, "customer_id": customer_id, "email": acct.email}
+
+
 def add_customer_note(
     session: Session, customer_id: str, content: str, author: str = "admin"
 ) -> dict[str, Any] | None:

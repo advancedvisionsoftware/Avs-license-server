@@ -65,6 +65,7 @@ function renderProfile(d) {
     var html = '<div class="d-flex justify-content-between align-items-center mb-4">';
     html += '<h3 class="text-light mb-0"><i class="bi bi-person-circle"></i> ' + esc(d.first_name) + ' ' + esc(d.last_name) + ' ' + statusBadge(d.status) + '</h3>';
     html += '<div><a href="/admin/customers" class="btn btn-outline-secondary btn-sm me-1"><i class="bi bi-arrow-left"></i> Back</a>';
+    html += '<button class="btn btn-outline-warning btn-sm me-1" onclick="resetPassword()"><i class="bi bi-key"></i> Reset Password</button>';
     if (d.plan !== 'PROFESSIONAL') {
         html += '<button class="btn btn-outline-success btn-sm" onclick="upgradeCustomer()"><i class="bi bi-arrow-up-circle"></i> Upgrade to PRO</button>';
     }
@@ -148,6 +149,20 @@ function upgradeCustomer() {
     }).then(function() {
         showToast('Customer upgraded to PROFESSIONAL', 'success');
         loadProfile();
+    }).catch(function(err) { showToast(err.message, 'danger'); });
+}
+
+function resetPassword() {
+    var newPass = prompt('Enter new password for this customer (min 8 characters):');
+    if (newPass === null) return;
+    if (newPass.length < 8) { showToast('Password must be at least 8 characters', 'danger'); return; }
+    var fd = new FormData();
+    fd.append('new_password', newPass);
+    fetch('/admin/api/customers/' + CUSTOMER_ID + '/reset-password', { method: 'POST', body: fd }).then(function(r) {
+        if (r.ok) return r.json();
+        return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() {
+        showToast('Password reset successfully', 'success');
     }).catch(function(err) { showToast(err.message, 'danger'); });
 }
 

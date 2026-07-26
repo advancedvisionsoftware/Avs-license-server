@@ -560,6 +560,23 @@ async def api_upgrade_customer(
 # ── API: Customer Notes ─────────────────────────────────────
 
 
+@router.post("/api/customers/{customer_id}/reset-password")
+async def api_reset_customer_password(
+    request: Request,
+    customer_id: str,
+    new_password: str = Form(...),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    if len(new_password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+    result = admin_service.reset_customer_password(db, customer_id, new_password)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return JSONResponse(result)
+
+
 @router.post("/api/customers/{customer_id}/notes")
 async def api_add_customer_note(
     request: Request,
