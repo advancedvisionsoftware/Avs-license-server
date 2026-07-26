@@ -20,14 +20,14 @@ def test_migration_version_recorded() -> None:
         result = conn.execute(text("SELECT version_num FROM alembic_version"))
         row = result.fetchone()
         assert row is not None
-        assert row[0] == "0015c2d3e4f5"
+        assert row[0] == "0016d3e4f5a6"
 
 
 def test_all_tables_created() -> None:
     """All six expected tables should exist after migration."""
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
-    expected = {"users", "license_plans", "licenses", "devices", "activations", "audit_logs", "customer_notes", "products", "releases", "release_downloads", "settings", "customer_accounts", "product_downloads", "customer_entitlements", "product_releases", "entitlement_licenses"}
+    expected = {"users", "license_plans", "licenses", "devices", "activations", "audit_logs", "customer_notes", "products", "releases", "release_downloads", "settings", "customer_accounts", "product_downloads", "customer_entitlements", "product_releases", "entitlement_licenses", "customer_plans"}
     assert expected.issubset(tables)
 
 

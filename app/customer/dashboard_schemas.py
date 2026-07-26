@@ -23,6 +23,9 @@ class CustomerSummary(BaseModel):
     phone_verified: bool
     created_at: datetime
     last_login: datetime | None
+    plan: str = "FREE"
+    plan_status: str = "ACTIVE"
+    plan_started_at: datetime | None = None
 
 
 # ── Products ──────────────────────────────────────────────────

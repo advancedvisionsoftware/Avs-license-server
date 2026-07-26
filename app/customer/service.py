@@ -30,6 +30,7 @@ from app.customer.security import (
     verify_password,
 )
 from app.models.customer_account import AccountStatus, CustomerAccount
+from app.models.customer_plan import CustomerPlan, PlanStatus, PlanType
 
 logger = logging.getLogger(__name__)
 _settings = get_settings()
@@ -171,6 +172,15 @@ class CustomerAuthService:
             phone_verify_expires=token_expiry(),
         )
         db.add(account)
+        db.flush()
+
+        # ── Assign FREE plan (no entitlement, no license) ──
+        plan = CustomerPlan(
+            customer_id=account.id,
+            plan=PlanType.FREE.value,
+            status=PlanStatus.ACTIVE.value,
+        )
+        db.add(plan)
         db.commit()
         db.refresh(account)
         logger.info("Customer registered: %s", account.email)

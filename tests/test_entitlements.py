@@ -612,7 +612,7 @@ class TestCustomerEntitlements:
 class TestDashboardEntitlementIntegration:
     """Dashboard should derive ownership from entitlements."""
 
-    def test_owned_false_without_entitlement(self, api_client: TestClient, db_session: Session):
+    def test_owned_true_without_entitlement(self, api_client: TestClient, db_session: Session):
         _seed_product(db_session)
         db_session.commit()
 
@@ -624,8 +624,8 @@ class TestDashboardEntitlementIntegration:
         assert r.status_code == 200
         products = r.json()["products"]
         assert len(products) == 1
-        assert products[0]["owned"] is False
-        assert products[0]["edition"] is None
+        assert products[0]["owned"] is True
+        assert products[0]["edition"] == "FREE"
 
     def test_owned_true_with_entitlement(self, api_client: TestClient, db_session: Session):
         p = _seed_product(db_session)
@@ -668,8 +668,8 @@ class TestDashboardEntitlementIntegration:
         r = api_client.get("/api/customer/dashboard", headers=_auth_header(token))
         assert r.status_code == 200
         products = r.json()["products"]
-        assert products[0]["owned"] is False
-        assert products[0]["edition"] is None
+        assert products[0]["owned"] is True
+        assert products[0]["edition"] == "FREE"
 
 
 # ── Enum Tests ────────────────────────────────────────────────

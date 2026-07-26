@@ -1109,6 +1109,30 @@ async def api_create_product_download(
     return JSONResponse(result, status_code=201)
 
 
+# ── API: Customer Upgrade ───────────────────────────────────
+
+
+@router.post("/api/customers/{customer_id}/upgrade")
+async def api_upgrade_customer(
+    request: Request,
+    customer_id: str,
+    reason: str = Form("admin_upgrade"),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.upgrade_customer_to_professional(
+            db, customer_id, reason=reason,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=400, detail=msg)
+    return JSONResponse(result, status_code=200)
+
+
 # ── API: Customer Notes ─────────────────────────────────────
 
 

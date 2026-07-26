@@ -7,7 +7,7 @@ Covers:
 - Dashboard with no products
 - Response schema validation
 - Admin access denied (non-customer token)
-- Products show owned=false, edition=null
+- Products show owned=true, edition=FREE for FREE customers
 - Downloads included for active products
 - Account preferences returned
 """
@@ -146,6 +146,8 @@ class TestDashboardResponse:
         assert "phone_verified" in customer
         assert "created_at" in customer
         assert "last_login" in customer
+        assert customer["plan"] == "FREE"
+        assert customer["plan_status"] == "ACTIVE"
 
     def test_customer_display_name(self, api_client: TestClient):
         """Customer summary should include display_name."""
@@ -221,8 +223,8 @@ class TestDashboardProducts:
         assert product["category"] == "Utility"
         assert product["platform"] == "Windows"
         assert product["current_version"] == "1.0.0"
-        assert product["owned"] is False
-        assert product["edition"] is None
+        assert product["owned"] is True
+        assert product["edition"] == "FREE"
         assert product["trial_available"] is False
         assert product["subscription_available"] is True
 
@@ -271,7 +273,7 @@ class TestDashboardProducts:
         assert products[0]["code"] == "a_code"
         assert products[1]["code"] == "z_code"
 
-    def test_owned_always_false(self, api_client: TestClient, db_session: Session):
+    def test_free_customer_owns_products(self, api_client: TestClient, db_session: Session):
         _seed_product(db_session, internal_code="optimizer")
         db_session.commit()
 
@@ -282,8 +284,8 @@ class TestDashboardProducts:
         r = api_client.get("/api/customer/dashboard", headers=_auth_header(token))
         assert r.status_code == 200
         for product in r.json()["products"]:
-            assert product["owned"] is False
-            assert product["edition"] is None
+            assert product["owned"] is True
+            assert product["edition"] == "FREE"
 
 
 class TestDashboardDownloads:

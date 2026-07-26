@@ -19,6 +19,7 @@ from app.models.customer_account import CustomerAccount
 from app.models.product import Product, ProductDownload
 from app.models.entitlement_license import EntitlementLicense
 from app.customer.entitlement_service import get_customer_edition_map
+from app.customer.plan_service import get_plan_summary
 
 
 def _utcnow(dt: datetime) -> datetime:
@@ -33,7 +34,8 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
     Uses a single query with selectinload to fetch products + their
     active downloads in one go, avoiding N+1 queries.
     """
-    # ── Customer Summary ─────────────────────────────────────
+    # ── Customer Summary + Plan ───────────────────────────────
+    plan_info = get_plan_summary(db, customer.id)
     customer_summary: dict[str, Any] = {
         "id": customer.id,
         "first_name": customer.first_name,
@@ -46,6 +48,9 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
         "phone_verified": customer.phone_verified,
         "created_at": _utcnow(customer.created_at).isoformat() if customer.created_at else None,
         "last_login": _utcnow(customer.last_login).isoformat() if customer.last_login else None,
+        "plan": plan_info["plan"],
+        "plan_status": plan_info["status"],
+        "plan_started_at": plan_info["started_at"],
     }
 
     # ── Products + Downloads (single query, eager-loaded) ────
@@ -56,14 +61,16 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
         .options(selectinload(Product.downloads))
     ).scalars().all()
 
-    # ── Entitlements (single query for ownership + edition) ──
+    # ── Ownership: all customers own active products ──
+    # FREE customers get FREE edition; PRO customers get PROFESSIONAL edition
     edition_map = get_customer_edition_map(db, customer.id)
+    is_pro = plan_info["plan"] == "PROFESSIONAL"
 
     products: list[dict[str, Any]] = []
     downloads: list[dict[str, Any]] = []
 
     for p in products_result:
-        owned = p.internal_code in edition_map
+        owned = True  # All authenticated customers can use the product
         products.append({
             "code": p.internal_code,
             "name": p.name,
@@ -72,7 +79,7 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
             "current_version": p.current_version,
             "download_url": p.download_url,
             "owned": owned,
-            "edition": edition_map.get(p.internal_code),
+            "edition": edition_map.get(p.internal_code) or ("PROFESSIONAL" if is_pro else "FREE"),
             "trial_available": p.supports_trial,
             "subscription_available": p.supports_subscription,
         })

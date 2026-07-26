@@ -21,7 +21,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, JSON, String, func, text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.connection import Base
 
@@ -207,4 +207,10 @@ class CustomerAccount(Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    # ── Relationships ────────────────────────────────────────
+    plans: Mapped[list["CustomerPlan"]] = relationship(
+        "CustomerPlan", back_populates="customer",
+        order_by="CustomerPlan.created_at.desc()",
     )

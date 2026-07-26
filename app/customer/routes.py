@@ -13,9 +13,14 @@ Endpoints:
   POST   /api/customer/auth/verify-email
   POST   /api/customer/auth/resend-verification
   GET    /api/customer/me
+  GET    /api/customer/dashboard
+  GET    /api/customer/entitlements
+  GET    /api/customer/plan
+  POST   /api/customer/products/{code}/license
   PUT    /api/customer/profile
   POST   /api/customer/change-password
   DELETE /api/customer/account
+  POST   /api/customer/desktop/auth
 """
 
 from __future__ import annotations
@@ -32,8 +37,7 @@ from app.customer.entitlement_schemas import CustomerEntitlementListResponse
 from app.customer.entitlement_service import list_customer_entitlements
 from app.customer.license_schemas import LicenseIssueResponse, LicenseResponse
 from app.customer.license_service import LicenseService
-from app.customer.provisioning_service import provision_free_entitlement
-from app.config.platform_config import PRODUCT_CODES
+from app.customer.plan_service import get_plan_summary
 from app.customer.schemas import (
     ChangePasswordRequest,
     CustomerRefreshRequest,
@@ -55,13 +59,6 @@ from app.models.customer_account import CustomerAccount
 
 router = APIRouter(prefix="/api/customer", tags=["Customer Auth"])
 log = logging.getLogger("avs_license_server.customer")
-
-
-def _extract_customer_id(access_token: str) -> str:
-    """Extract customer_id from a JWT access token's 'sub' claim."""
-    from app.customer.security import decode_token
-    payload = decode_token(access_token)
-    return payload["sub"]
 
 
 # ── Auth Endpoints ────────────────────────────────────────────
@@ -101,17 +98,6 @@ def register(
     except ValueError as exc:
         log.warning("Registration failed: email=%s, reason=%s", body.email, str(exc))
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
-
-    # ── Auto-onboarding: provision FREE entitlement + license ──
-    customer_id = _extract_customer_id(tokens.access_token)
-    optimizer_code = PRODUCT_CODES.get("optimizer", "AVS_PC_OPTIMIZER")
-    try:
-        prov = provision_free_entitlement(db, customer_id, optimizer_code)
-        log.info("Auto-provisioned FREE entitlement: customer=%s, created=%s", customer_id, prov.get("created", False))
-        lic = LicenseService.issueLicense(db, customer_id, optimizer_code)
-        log.info("Auto-issued license: customer=%s, issued=%s", customer_id, lic.get("issued", False))
-    except Exception as exc:
-        log.error("Auto-onboarding failed for %s: %s", body.email, exc, exc_info=True)
 
     log.info("Registration successful: email=%s", body.email)
     return tokens
@@ -299,36 +285,6 @@ def get_customer_entitlements(
     return CustomerEntitlementListResponse(items=items, total=len(items))
 
 
-@router.post(
-    "/products/{code}/provision",
-    summary="Provision free product entitlement",
-)
-def provision_product(
-    code: str,
-    current: CustomerAccount = Depends(get_current_customer),
-    db: Session = Depends(get_db),
-) -> dict:
-    """Automatically provision a FREE entitlement for the given product.
-
-    If an ACTIVE entitlement already exists (any edition), it is returned.
-    If a paid entitlement exists in any status, it is returned without
-    creating a FREE one. Otherwise, a new FREE entitlement is created.
-
-    This endpoint is idempotent — repeated calls never create duplicates.
-    """
-    log.info("Provision request: customer=%s, product=%s", current.id, code)
-    try:
-        result = provision_free_entitlement(db, current.id, code)
-        log.info("Provision result: customer=%s, product=%s, created=%s", current.id, code, result.get("created", False))
-        return result
-    except ValueError as exc:
-        msg = str(exc)
-        log.warning("Provision failed: customer=%s, product=%s, reason=%s", current.id, code, msg)
-        if "not found" in msg.lower():
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
-
-
 @router.put(
     "/profile",
     response_model=CustomerResponse,
@@ -434,3 +390,92 @@ def issue_license(
         license=LicenseResponse(**result["license"]),
         issued=result["issued"],
     )
+
+
+# ── Plan ──────────────────────────────────────────────────────
+
+
+@router.get(
+    "/plan",
+    summary="Get current plan",
+)
+def get_customer_plan(
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Return the authenticated customer's current plan."""
+    return get_plan_summary(db, current.id)
+
+
+# ── Desktop Authentication ────────────────────────────────────
+
+
+@router.post(
+    "/desktop/auth",
+    summary="Desktop application authentication",
+)
+def desktop_auth(
+    body: LoginRequest,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Authenticate from the desktop application.
+
+    Accepts email (or phone) + password and returns:
+    - Customer information
+    - Current plan
+    - Enabled features
+    - License key (if PROFESSIONAL)
+
+    This endpoint does NOT return JWT tokens. The desktop app
+    should use the customer's account credentials to authenticate
+    and determine which features to unlock.
+    """
+    try:
+        customer, _ = CustomerAuthService.login(
+            db,
+            body.identifier,
+            body.password,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
+
+    plan_info = get_plan_summary(db, customer.id)
+    is_pro = plan_info["plan"] == "PROFESSIONAL"
+
+    # Get license if PRO
+    license_info = None
+    if is_pro:
+        from app.models.entitlement_license import EntitlementLicense, LicenseStatus
+        from sqlalchemy import select as sa_select
+        lic = db.execute(
+            sa_select(EntitlementLicense).where(
+                EntitlementLicense.customer_id == customer.id,
+                EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+            )
+        ).scalar_one_or_none()
+        if lic:
+            license_info = {
+                "license_key": lic.license_key,
+                "edition": lic.edition,
+                "status": lic.status,
+                "expires_at": lic.expires_at.isoformat() if lic.expires_at else None,
+            }
+
+    # Define features per plan
+    free_features = ["pc_scan", "junk_cleaner", "startup_manager", "basic_optimization"]
+    pro_features = free_features + ["deep_clean", "real_time_protection", "auto_update", "driver_updater", "priority_support"]
+
+    return {
+        "customer": {
+            "id": customer.id,
+            "email": customer.email,
+            "first_name": customer.first_name,
+            "last_name": customer.last_name,
+            "display_name": customer.display_name,
+            "account_status": customer.account_status,
+        },
+        "plan": plan_info["plan"],
+        "plan_status": plan_info["status"],
+        "features": pro_features if is_pro else free_features,
+        "license": license_info,
+    }

@@ -25,6 +25,7 @@ from app.models.release import Release, ReleaseDownload
 from app.models.setting import Setting
 from app.models.user import User
 from app.models.customer_account import CustomerAccount
+from app.models.customer_plan import CustomerPlan, PlanStatus, PlanType
 from app.models.entitlement_license import EntitlementLicense
 
 GRACE_PERIOD_DAYS = 7
@@ -1289,7 +1290,7 @@ def _user_to_dict(user: User) -> dict[str, Any]:
     }
 
 
-def _customer_account_to_dict(acct: CustomerAccount) -> dict[str, Any]:
+def _customer_account_to_dict(acct: CustomerAccount, plan: str = "FREE") -> dict[str, Any]:
     """Serialize a CustomerAccount to the same dict format as _user_to_dict."""
     return {
         "id": acct.id,
@@ -1305,6 +1306,7 @@ def _customer_account_to_dict(acct: CustomerAccount) -> dict[str, Any]:
         "postal_code": None,
         "notes": None,
         "status": acct.account_status.lower() if acct.account_status else "active",
+        "plan": plan,
         "created_at": _ensure_aware(acct.created_at).isoformat() if acct.created_at else None,
         "updated_at": _ensure_aware(acct.updated_at).isoformat() if acct.updated_at else None,
     }
@@ -1502,7 +1504,16 @@ def list_customers(
         active_count = sum(1 for l in ent_licenses if l.status == "ACTIVE")
         total_count = len(ent_licenses)
 
-        d = _customer_account_to_dict(acct)
+        # Get plan
+        plan_record = session.execute(
+            select(CustomerPlan).where(
+                CustomerPlan.customer_id == acct.id,
+                CustomerPlan.status == PlanStatus.ACTIVE.value,
+            )
+        ).scalar_one_or_none()
+        plan_name = plan_record.plan if plan_record else PlanType.FREE.value
+
+        d = _customer_account_to_dict(acct, plan=plan_name)
         d["license_count"] = total_count
         d["active_licenses"] = active_count
         d["expired_licenses"] = 0
@@ -3696,4 +3707,102 @@ def create_product_download(
         "file_size": dl.file_size,
         "checksum": dl.checksum,
         "is_active": dl.is_active,
+    }
+
+
+# ── Customer Upgrade ─────────────────────────────────────────
+
+
+def upgrade_customer_to_professional(
+    session: Session,
+    customer_id: str,
+    *,
+    reason: str = "admin_upgrade",
+) -> dict[str, Any]:
+    """Upgrade a customer from FREE to PROFESSIONAL.
+
+    1. Mark existing FREE plan as UPGRADED.
+    2. Create new PROFESSIONAL plan.
+    3. Create PROFESSIONAL entitlement for AVS_PC_OPTIMIZER.
+    4. Issue a license from the entitlement.
+
+    Raises:
+        ValueError: If customer not found or already PROFESSIONAL.
+    """
+    from app.customer.plan_service import upgrade_to_professional
+    from app.customer.license_service import LicenseService
+    from app.config.platform_config import PRODUCT_CODES
+
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        raise ValueError(f"Customer {customer_id} not found")
+
+    # Check current plan
+    current_plan = session.execute(
+        select(CustomerPlan).where(
+            CustomerPlan.customer_id == customer_id,
+            CustomerPlan.status == PlanStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if current_plan and current_plan.plan == PlanType.PROFESSIONAL.value:
+        raise ValueError("Customer is already on PROFESSIONAL plan")
+
+    # 1. Upgrade plan
+    new_plan = upgrade_to_professional(session, customer_id, reason=reason)
+
+    # 2. Create PROFESSIONAL entitlement
+    from app.models.customer_entitlement import (
+        CustomerEntitlement,
+        Edition,
+        EntitlementSource,
+        EntitlementStatus,
+        ActivationType,
+    )
+    from datetime import datetime, timezone
+
+    product_code = PRODUCT_CODES.get("optimizer", "AVS_PC_OPTIMIZER")
+    product = session.execute(
+        select(Product).where(Product.internal_code == product_code)
+    ).scalar_one_or_none()
+    if product is None:
+        raise ValueError(f"Product '{product_code}' not found")
+
+    # Check for existing entitlement
+    existing_ent = session.execute(
+        select(CustomerEntitlement).where(
+            CustomerEntitlement.customer_id == customer_id,
+            CustomerEntitlement.product_id == product.id,
+            CustomerEntitlement.status == EntitlementStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if existing_ent is None:
+        entitlement = CustomerEntitlement(
+            customer_id=customer_id,
+            product_id=product.id,
+            edition=Edition.PROFESSIONAL.value,
+            status=EntitlementStatus.ACTIVE.value,
+            source=EntitlementSource.ADMIN.value,
+            activation_type=ActivationType.LIFETIME.value,
+            valid_from=datetime.now(timezone.utc),
+        )
+        session.add(entitlement)
+        session.flush()
+    else:
+        # Update existing entitlement to PROFESSIONAL
+        existing_ent.edition = Edition.PROFESSIONAL.value
+        session.flush()
+
+    session.commit()
+
+    # 3. Issue license
+    license_result = LicenseService.issueLicense(session, customer_id, product_code)
+
+    return {
+        "customer_id": customer_id,
+        "plan": new_plan.plan,
+        "plan_status": new_plan.status,
+        "license": license_result.get("license"),
+        "issued": license_result.get("issued", False),
     }
