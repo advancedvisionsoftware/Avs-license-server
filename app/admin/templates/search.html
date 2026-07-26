@@ -5,36 +5,16 @@
 
 <div class="card p-3 mb-4">
     <div class="input-group">
-        <input type="text" id="searchInput" class="form-control" placeholder="Search by email, license key, or license ID...">
+        <input type="text" id="searchInput" class="form-control" placeholder="Search by email, name, or license key...">
         <button class="btn btn-primary" onclick="doSearch()"><i class="bi bi-search"></i> Search</button>
     </div>
 </div>
 
 <div id="searchResults"></div>
-
-<div class="card p-3 mb-4 mt-4">
-    <h6 class="text-light mb-3"><i class="bi bi-plus-circle"></i> Generate New License</h6>
-    <form id="genLicenseForm" class="row g-2">
-        <div class="col-md-3"><input type="text" name="email" class="form-control" placeholder="Email" required></div>
-        <div class="col-md-2"><input type="text" name="first_name" class="form-control" placeholder="First Name" required></div>
-        <div class="col-md-2"><input type="text" name="last_name" class="form-control" placeholder="Last Name" required></div>
-        <div class="col-md-2"><select name="plan_id" id="planSelect" class="form-select" required></select></div>
-        <div class="col-md-2"><button type="submit" class="btn btn-success w-100"><i class="bi bi-plus-circle"></i> Generate</button></div>
-    </form>
-    <div id="genResult" class="mt-2"></div>
-</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-// Load plans
-fetch('/admin/api/plans').then(r => r.json()).then(plans => {
-    const sel = document.getElementById('planSelect');
-    plans.forEach(p => {
-        sel.innerHTML += `<option value="${p.id}">${p.name} (${p.max_devices} devices)</option>`;
-    });
-});
-
 function doSearch() {
     const q = document.getElementById('searchInput').value.trim();
     if (!q) return;
@@ -45,33 +25,25 @@ function doSearch() {
             return;
         }
         container.innerHTML = '';
-        data.forEach(user => {
+        data.forEach(customer => {
             let html = `<div class="card p-3 mb-3">
-                <h6 class="text-light">${user.first_name} ${user.last_name} <span class="text-secondary">(${user.email})</span></h6>
-                <table class="table table-sm">
-                    <thead><tr><th>License Key</th><th>Plan</th><th>Status</th><th>Expiry</th><th>Devices</th><th></th></tr></thead><tbody>`;
-            user.licenses.forEach(l => {
-                const badge = `badge-${l.status}`;
-                html += `<tr><td>${l.license_key}</td><td>${l.plan_name}</td><td><span class="badge ${badge}">${l.status}</span></td><td>${l.expiry || 'Lifetime'}</td><td>${l.active_devices}/${l.max_devices}</td><td><a href="/admin/licenses/${l.id}" class="btn btn-sm btn-outline-primary">Manage</a></td></tr>`;
-            });
-            html += '</tbody></table></div>';
+                <h6 class="text-light">${customer.first_name || ''} ${customer.last_name || ''} <span class="text-secondary">(${customer.email})</span></h6>
+                <p class="mb-2"><a href="/admin/customers/${customer.id}" class="btn btn-sm btn-outline-primary">View Profile</a></p>`;
+            if (customer.licenses && customer.licenses.length > 0) {
+                html += `<table class="table table-sm">
+                    <thead><tr><th>License Key</th><th>Edition</th><th>Status</th><th>Expires</th><th></th></tr></thead><tbody>`;
+                customer.licenses.forEach(l => {
+                    const badge = `badge-${l.status.toLowerCase()}`;
+                    html += `<tr><td>${l.license_key}</td><td>${l.edition || '—'}</td><td><span class="badge ${badge}">${l.status}</span></td><td>${l.expires_at ? l.expires_at.substring(0,10) : 'Lifetime'}</td><td><a href="/admin/licenses/${l.id}" class="btn btn-sm btn-outline-primary">Manage</a></td></tr>`;
+                });
+                html += '</tbody></table>';
+            }
+            html += '</div>';
             container.innerHTML += html;
         });
     });
 }
 
 document.getElementById('searchInput').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
-
-document.getElementById('genLicenseForm').addEventListener('submit', e => {
-    e.preventDefault();
-    const form = e.target;
-    const data = new FormData(form);
-    fetch('/admin/api/licenses', { method: 'POST', body: data }).then(r => r.json()).then(result => {
-        document.getElementById('genResult').innerHTML = `<div class="alert alert-success">License generated: <strong>${result.license_key}</strong> (Plan: ${result.plan_name})</div>`;
-        form.reset();
-    }).catch(() => {
-        document.getElementById('genResult').innerHTML = '<div class="alert alert-danger">Failed to generate license.</div>';
-    });
-});
 </script>
 {% endblock %}

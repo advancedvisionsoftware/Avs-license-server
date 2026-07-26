@@ -1,4 +1,8 @@
-"""Device model for the AVS License Server."""
+"""Device model for the AVS License Server.
+
+A Device is bound to an EntitlementLicense (Professional customers only).
+FREE customers do not have device records — they authenticate by email+password.
+"""
 
 from __future__ import annotations
 
@@ -12,15 +16,15 @@ from app.database.connection import Base
 
 
 class Device(Base):
-    """Represents a physical device bound to a license."""
+    """Represents a physical device bound to an entitlement license."""
 
     __tablename__ = "devices"
 
     id: Mapped[uuid.UUID] = mapped_column(
         primary_key=True, default=uuid.uuid4
     )
-    license_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("licenses.id", ondelete="CASCADE"), nullable=False, index=True
+    license_id: Mapped[int] = mapped_column(
+        ForeignKey("entitlement_licenses.id", ondelete="CASCADE"), nullable=False, index=True
     )
     device_fingerprint: Mapped[str] = mapped_column(
         String(255), unique=True, nullable=False, index=True
@@ -45,10 +49,7 @@ class Device(Base):
     )
 
     # ── Relationships ────────────────────────────────────────
-    license: Mapped["License"] = relationship("License", back_populates="devices")
-    activations: Mapped[list["Activation"]] = relationship(
-        "Activation", back_populates="device", cascade="all, delete-orphan"
-    )
+    license: Mapped["EntitlementLicense"] = relationship("EntitlementLicense", back_populates="devices")
     audit_logs: Mapped[list["AuditLog"]] = relationship(
         "AuditLog", back_populates="device", foreign_keys="AuditLog.device_id"
     )

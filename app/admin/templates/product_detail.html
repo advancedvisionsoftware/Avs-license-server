@@ -187,7 +187,7 @@ function loadLicenses() {
         tbody.innerHTML = '';
         if (data.items.length === 0) { tbody.innerHTML = '<tr><td colspan="5" class="text-secondary">No licenses for this product</td></tr>'; return; }
         data.items.forEach(l => {
-            tbody.innerHTML += `<tr><td><a href="/admin/licenses/${l.id}" class="text-info text-decoration-none">${l.license_key}</a></td><td>${l.email}</td><td>${l.plan_name}</td><td>${l.status}</td><td>${l.expiry||'—'}</td></tr>`;
+            tbody.innerHTML += `<tr><td><a href="/admin/licenses/${l.id}" class="text-info text-decoration-none">${l.license_key}</a></td><td>${l.email || '—'}</td><td>${l.edition || '—'}</td><td>${l.status}</td><td>${l.expires_at ? l.expires_at.substring(0,10) : 'Lifetime'}</td></tr>`;
         });
     });
 }

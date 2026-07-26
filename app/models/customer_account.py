@@ -214,3 +214,6 @@ class CustomerAccount(Base):
         "CustomerPlan", back_populates="customer",
         order_by="CustomerPlan.created_at.desc()",
     )
+    notes: Mapped[list["CustomerNote"]] = relationship(
+        "CustomerNote", back_populates="customer", cascade="all, delete-orphan"
+    )

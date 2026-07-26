@@ -16,8 +16,8 @@ class CustomerNote(Base):
     __tablename__ = "customer_notes"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    customer_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    customer_id: Mapped[str] = mapped_column(
+        ForeignKey("customer_accounts.id", ondelete="CASCADE"), nullable=False, index=True
     )
     author: Mapped[str] = mapped_column(String(100), nullable=False, default="admin", server_default=text("'admin'"))
     content: Mapped[str] = mapped_column(Text, nullable=False)
@@ -29,6 +29,6 @@ class CustomerNote(Base):
     )
 
     # ── Relationships ────────────────────────────────────────
-    customer: Mapped["User"] = relationship(
-        "User", back_populates="customer_notes", foreign_keys=[customer_id]
+    customer: Mapped["CustomerAccount"] = relationship(
+        "CustomerAccount", back_populates="notes", foreign_keys=[customer_id]
     )

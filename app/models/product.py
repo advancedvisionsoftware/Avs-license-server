@@ -67,15 +67,6 @@ class Product(Base):
     )
 
     # ── Relationships ────────────────────────────────────────
-    plans: Mapped[list["LicensePlan"]] = relationship(
-        "LicensePlan", back_populates="product"
-    )
-    licenses: Mapped[list["License"]] = relationship(
-        "License", back_populates="product"
-    )
-    releases: Mapped[list["Release"]] = relationship(
-        "Release", back_populates="product", cascade="all, delete-orphan"
-    )
     downloads: Mapped[list["ProductDownload"]] = relationship(
         "ProductDownload", back_populates="product", cascade="all, delete-orphan"
     )

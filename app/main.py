@@ -13,7 +13,6 @@ from app import __version__
 from app.admin.routes import router as admin_router
 from app.admin.license_routes import router as admin_license_router
 from app.admin.release_routes import router as admin_release_router
-from app.api.license_routes import router as license_router
 from app.api.routes import router
 from app.api.settings_routes import router as settings_router
 from app.api.update_routes import router as update_router
@@ -71,7 +70,6 @@ def create_app() -> FastAPI:
     app.add_middleware(SessionMiddleware, secret_key=settings.ADMIN_SECRET_KEY)
 
     app.include_router(router)
-    app.include_router(license_router)
     app.include_router(update_router)
     app.include_router(settings_router)
     app.include_router(admin_router)

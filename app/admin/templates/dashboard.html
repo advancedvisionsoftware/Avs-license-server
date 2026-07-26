@@ -461,12 +461,12 @@ async function loadExpiringLicenses(days) {
         tb.innerHTML = d.map(l => {
             const urgency = l.days_remaining <= 7 ? 'text-danger' : l.days_remaining <= 15 ? 'text-warning' : 'text-info';
             return `<tr>
-                <td><a href="/admin/customers/${l.user_id}" class="text-info">${l.customer_name}</a></td>
+                <td><a href="/admin/customers/${l.customer_id}" class="text-info">${l.customer_name}</a></td>
                 <td><a href="/admin/licenses/${l.license_id}" class="text-info">${l.license_key}</a></td>
-                <td>${l.plan_name}</td>
-                <td class="small">${fmtDay(l.expiry)}</td>
+                <td>${l.edition || '—'}</td>
+                <td class="small">${fmtDay(l.expires_at)}</td>
                 <td class="${urgency} fw-bold">${l.days_remaining}</td>
-                <td><a href="/admin/licenses/${l.license_id}" class="btn btn-sm btn-outline-warning">Extend</a> <a href="/admin/customers/${l.user_id}" class="btn btn-sm btn-outline-info">Customer</a> <button class="btn btn-sm btn-outline-secondary" onclick="showToast('Renewal email sent (placeholder)', 'Email')">Email</button></td>
+                <td><a href="/admin/licenses/${l.license_id}" class="btn btn-sm btn-outline-warning">Extend</a> <a href="/admin/customers/${l.customer_id}" class="btn btn-sm btn-outline-info">Customer</a></td>
             </tr>`;
         }).join('');
     } catch (e) { showToast('Failed to load expiring licenses'); }

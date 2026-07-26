@@ -107,3 +107,9 @@ class EntitlementLicense(Base):
         "CustomerEntitlement", lazy="joined",
     )
     product: Mapped["Product"] = relationship("Product", lazy="joined")
+    devices: Mapped[list["Device"]] = relationship(
+        "Device", back_populates="license", cascade="all, delete-orphan"
+    )
+    audit_logs: Mapped[list["AuditLog"]] = relationship(
+        "AuditLog", back_populates="license", foreign_keys="AuditLog.license_id"
+    )

@@ -25,11 +25,11 @@ class AuditLog(Base):
     entity_type: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     entity_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    performed_by: Mapped[int | None] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    performed_by: Mapped[str | None] = mapped_column(
+        String(100), nullable=True, index=True
     )
-    license_id: Mapped[str | None] = mapped_column(
-        ForeignKey("licenses.id", ondelete="SET NULL"), nullable=True, index=True
+    license_id: Mapped[int | None] = mapped_column(
+        ForeignKey("entitlement_licenses.id", ondelete="SET NULL"), nullable=True, index=True
     )
     device_id: Mapped[str | None] = mapped_column(
         ForeignKey("devices.id", ondelete="SET NULL"), nullable=True, index=True
@@ -41,11 +41,8 @@ class AuditLog(Base):
     )
 
     # ── Relationships ────────────────────────────────────────
-    user: Mapped["User | None"] = relationship(
-        "User", back_populates="audit_logs", foreign_keys=[performed_by]
-    )
-    license: Mapped["License | None"] = relationship(
-        "License", back_populates="audit_logs", foreign_keys=[license_id]
+    license: Mapped["EntitlementLicense | None"] = relationship(
+        "EntitlementLicense", back_populates="audit_logs", foreign_keys=[license_id]
     )
     device: Mapped["Device | None"] = relationship(
         "Device", back_populates="audit_logs", foreign_keys=[device_id]
