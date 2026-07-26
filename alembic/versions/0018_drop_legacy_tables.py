@@ -22,6 +22,21 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # ── Fix customer_notes FK: users.id → customer_accounts.id ──
+    op.drop_constraint("customer_notes_customer_id_fkey", "customer_notes", type_="foreignkey")
+    op.alter_column("customer_notes", "customer_id",
+                     existing_type=sa.Integer(),
+                     type_=sa.String(36),
+                     existing_nullable=False)
+    op.create_foreign_key(
+        "customer_notes_customer_id_fkey",
+        "customer_notes",
+        "customer_accounts",
+        ["customer_id"],
+        ["id"],
+        ondelete="CASCADE",
+    )
+
     # ── Drop tables with FKs to legacy tables (order matters) ──
     op.drop_table("activations")
     op.drop_table("release_downloads")
