@@ -3408,7 +3408,7 @@ def get_public_branding(session: Session) -> dict[str, Any]:
     branding = get_settings_by_category(session, "branding")
     general = get_settings_by_category(session, "general")
     return {
-        "brand_name": branding.get("brand_name", {}).get("value", "AVS"),
+        "brand_name": general.get("brand_name", {}).get("value", "AVS"),
         "company_name": general.get("company_name", {}).get("value", ""),
         "logo_url": branding.get("logo_url", {}).get("value", ""),
         "favicon_url": branding.get("favicon_url", {}).get("value", ""),
