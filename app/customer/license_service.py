@@ -268,7 +268,7 @@ class LicenseService:
         license.signature = signer.sign(_build_license_payload(license))
 
         db.add(license)
-        db.commit()
+        db.flush()
         db.refresh(license)
 
         log.info("License created: customer=%s, product=%s, edition=%s, key=%s", customer_id, product_code, entitlement.edition, license.license_key)

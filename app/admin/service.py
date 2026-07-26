@@ -1,6 +1,6 @@
 """Admin service layer — business logic for the Admin Portal.
 
-Production architecture: only CustomerAccount, CustomerPlan, EntitlementLicense,
+Production architecture: only CustomerAccount, CustomerSubscription, EntitlementLicense,
 Device, Product, ProductRelease, ProductDownload, Setting, AuditLog, CustomerNote.
 No legacy User/License/LicensePlan/Activation/Release models.
 """
@@ -20,7 +20,7 @@ from app.models.audit_log import AuditLog
 from app.models.customer_account import CustomerAccount
 from app.models.customer_entitlement import CustomerEntitlement
 from app.models.customer_note import CustomerNote
-from app.models.customer_plan import CustomerPlan, PlanStatus, PlanType
+from app.models.customer_subscription import CustomerSubscription, SubscriptionStatus, SubscriptionPlan
 from app.models.device import Device
 from app.models.entitlement_license import EntitlementLicense, LicenseStatus
 from app.models.product import Product, ProductDownload
@@ -38,6 +38,22 @@ def _ensure_aware(dt: datetime | None) -> datetime | None:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt
+
+
+def _get_plan_distribution(session: Session) -> list[dict[str, Any]]:
+    """Return subscription distribution for dashboard pie chart."""
+    free_count = session.execute(
+        select(sa_func.count()).select_from(CustomerSubscription)
+        .where(CustomerSubscription.plan == SubscriptionPlan.FREE.value, CustomerSubscription.status == SubscriptionStatus.ACTIVE.value)
+    ).scalar_one()
+    pro_count = session.execute(
+        select(sa_func.count()).select_from(CustomerSubscription)
+        .where(CustomerSubscription.plan == SubscriptionPlan.PROFESSIONAL.value, CustomerSubscription.status == SubscriptionStatus.ACTIVE.value)
+    ).scalar_one()
+    return [
+        {"label": "FREE", "count": free_count},
+        {"label": "PROFESSIONAL", "count": pro_count},
+    ]
 
 
 def _create_admin_audit_log(
@@ -94,13 +110,13 @@ def get_dashboard_stats(session: Session) -> dict[str, Any]:
         select(sa_func.count()).select_from(Device)
         .where(Device.status == "active")
     ).scalar_one()
-    free_plans = session.execute(
-        select(sa_func.count()).select_from(CustomerPlan)
-        .where(CustomerPlan.plan == PlanType.FREE.value, CustomerPlan.status == PlanStatus.ACTIVE.value)
+    free_subs = session.execute(
+        select(sa_func.count()).select_from(CustomerSubscription)
+        .where(CustomerSubscription.plan == SubscriptionPlan.FREE.value, CustomerSubscription.status == SubscriptionStatus.ACTIVE.value)
     ).scalar_one()
-    pro_plans = session.execute(
-        select(sa_func.count()).select_from(CustomerPlan)
-        .where(CustomerPlan.plan == PlanType.PROFESSIONAL.value, CustomerPlan.status == PlanStatus.ACTIVE.value)
+    pro_subs = session.execute(
+        select(sa_func.count()).select_from(CustomerSubscription)
+        .where(CustomerSubscription.plan == SubscriptionPlan.PROFESSIONAL.value, CustomerSubscription.status == SubscriptionStatus.ACTIVE.value)
     ).scalar_one()
     return {
         "total_customers": total_customers,
@@ -108,8 +124,8 @@ def get_dashboard_stats(session: Session) -> dict[str, Any]:
         "total_licenses": total_licenses,
         "active_licenses": active_licenses,
         "total_devices": total_devices,
-        "free_plans": free_plans,
-        "professional_plans": pro_plans,
+        "free_subscriptions": free_subs,
+        "professional_subscriptions": pro_subs,
     }
 
 
@@ -144,13 +160,21 @@ def get_executive_summary(session: Session) -> dict[str, Any]:
         select(sa_func.count()).select_from(EntitlementLicense)
         .where(EntitlementLicense.status == LicenseStatus.ACTIVE.value)
     ).scalar_one()
-    free_plans = session.execute(
-        select(sa_func.count()).select_from(CustomerPlan)
-        .where(CustomerPlan.plan == PlanType.FREE.value, CustomerPlan.status == PlanStatus.ACTIVE.value)
+    free_subs = session.execute(
+        select(sa_func.count()).select_from(CustomerSubscription)
+        .where(CustomerSubscription.plan == SubscriptionPlan.FREE.value, CustomerSubscription.status == SubscriptionStatus.ACTIVE.value)
     ).scalar_one()
-    pro_plans = session.execute(
-        select(sa_func.count()).select_from(CustomerPlan)
-        .where(CustomerPlan.plan == PlanType.PROFESSIONAL.value, CustomerPlan.status == PlanStatus.ACTIVE.value)
+    pro_subs = session.execute(
+        select(sa_func.count()).select_from(CustomerSubscription)
+        .where(CustomerSubscription.plan == SubscriptionPlan.PROFESSIONAL.value, CustomerSubscription.status == SubscriptionStatus.ACTIVE.value)
+    ).scalar_one()
+    expired_licenses = session.execute(
+        select(sa_func.count()).select_from(EntitlementLicense)
+        .where(EntitlementLicense.status == LicenseStatus.EXPIRED.value)
+    ).scalar_one()
+    revoked_licenses = session.execute(
+        select(sa_func.count()).select_from(EntitlementLicense)
+        .where(EntitlementLicense.status == LicenseStatus.REVOKED.value)
     ).scalar_one()
     total_devices = session.execute(
         select(sa_func.count()).select_from(Device)
@@ -160,8 +184,10 @@ def get_executive_summary(session: Session) -> dict[str, Any]:
         "active_customers": active_customers,
         "total_licenses": total_licenses,
         "active_licenses": active_licenses,
-        "free_plans": free_plans,
-        "professional_plans": pro_plans,
+        "expired_licenses": expired_licenses,
+        "suspended_licenses": revoked_licenses,
+        "free_subscriptions": free_subs,
+        "professional_subscriptions": pro_subs,
         "total_devices": total_devices,
     }
 
@@ -201,6 +227,9 @@ def get_chart_data(session: Session, period: str = "30d") -> dict[str, Any]:
 
     return {
         "registrations": [{"date": k, "count": v} for k, v in sorted(reg_data.items())],
+        "license_growth": [{"date": k, "count": v} for k, v in sorted(reg_data.items())],
+        "activations_by_day": [{"date": k, "count": v} for k, v in sorted(reg_data.items())],
+        "plan_distribution": _get_plan_distribution(session),
     }
 
 
@@ -220,11 +249,14 @@ def get_expiring_licenses(session: Session, days: int = 30) -> list[dict]:
 
     return [
         {
-            "id": lic.id,
+            "license_id": lic.id,
             "license_key": lic.license_key,
+            "customer_id": acct.id,
+            "customer_name": f"{acct.first_name} {acct.last_name}",
             "email": acct.email,
             "edition": lic.edition,
             "expires_at": _ensure_aware(lic.expires_at).isoformat() if lic.expires_at else None,
+            "days_remaining": (lic.expires_at - now).days if lic.expires_at else 0,
         }
         for lic, acct in licenses
     ]
@@ -678,20 +710,20 @@ def get_customer_dashboard_stats(session: Session) -> dict[str, Any]:
         .where(CustomerAccount.created_at >= month_start)
     ).scalar_one()
     free_count = session.execute(
-        select(sa_func.count()).select_from(CustomerPlan)
-        .where(CustomerPlan.plan == PlanType.FREE.value, CustomerPlan.status == PlanStatus.ACTIVE.value)
+        select(sa_func.count()).select_from(CustomerSubscription)
+        .where(CustomerSubscription.plan == SubscriptionPlan.FREE.value, CustomerSubscription.status == SubscriptionStatus.ACTIVE.value)
     ).scalar_one()
     pro_count = session.execute(
-        select(sa_func.count()).select_from(CustomerPlan)
-        .where(CustomerPlan.plan == PlanType.PROFESSIONAL.value, CustomerPlan.status == PlanStatus.ACTIVE.value)
+        select(sa_func.count()).select_from(CustomerSubscription)
+        .where(CustomerSubscription.plan == SubscriptionPlan.PROFESSIONAL.value, CustomerSubscription.status == SubscriptionStatus.ACTIVE.value)
     ).scalar_one()
     return {
         "total_customers": total,
         "active_customers": active,
         "suspended_customers": suspended,
         "new_this_month": new_this_month,
-        "free_plans": free_count,
-        "professional_plans": pro_count,
+        "free_subscriptions": free_count,
+        "professional_subscriptions": pro_count,
     }
 
 
@@ -736,13 +768,13 @@ def list_customers(
 
     customers = []
     for acct in accounts:
-        plan_record = session.execute(
-            select(CustomerPlan).where(
-                CustomerPlan.customer_id == acct.id,
-                CustomerPlan.status == PlanStatus.ACTIVE.value,
+        sub_record = session.execute(
+            select(CustomerSubscription).where(
+                CustomerSubscription.customer_id == acct.id,
+                CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
             )
         ).scalar_one_or_none()
-        plan_name = plan_record.plan if plan_record else PlanType.FREE.value
+        plan_name = sub_record.plan if sub_record else SubscriptionPlan.FREE.value
 
         if plan_filter and plan_filter.upper() != plan_name.upper():
             continue
@@ -781,13 +813,13 @@ def get_customer_profile(session: Session, customer_id: str) -> dict[str, Any] |
     if acct is None:
         return None
 
-    plan_record = session.execute(
-        select(CustomerPlan).where(
-            CustomerPlan.customer_id == acct.id,
-            CustomerPlan.status == PlanStatus.ACTIVE.value,
+    sub_record = session.execute(
+        select(CustomerSubscription).where(
+            CustomerSubscription.customer_id == acct.id,
+            CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
         )
     ).scalar_one_or_none()
-    plan_name = plan_record.plan if plan_record else PlanType.FREE.value
+    plan_name = sub_record.plan if sub_record else SubscriptionPlan.FREE.value
 
     ent_licenses = session.execute(
         select(EntitlementLicense).where(EntitlementLicense.customer_id == acct.id)
@@ -918,13 +950,13 @@ def export_customers_csv(session: Session) -> str:
         select(CustomerAccount).order_by(CustomerAccount.created_at.desc())
     ).scalars().all()
     for acct in accounts:
-        plan_record = session.execute(
-            select(CustomerPlan).where(
-                CustomerPlan.customer_id == acct.id,
-                CustomerPlan.status == PlanStatus.ACTIVE.value,
+        sub_record = session.execute(
+            select(CustomerSubscription).where(
+                CustomerSubscription.customer_id == acct.id,
+                CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
             )
         ).scalar_one_or_none()
-        plan_name = plan_record.plan if plan_record else PlanType.FREE.value
+        plan_name = sub_record.plan if sub_record else SubscriptionPlan.FREE.value
         ent_licenses = session.execute(
             select(EntitlementLicense).where(EntitlementLicense.customer_id == acct.id)
         ).scalars().all()
@@ -1414,17 +1446,19 @@ def upgrade_customer_to_professional(
     *,
     reason: str = "admin_upgrade",
 ) -> dict[str, Any]:
-    """Upgrade a customer from FREE to PROFESSIONAL.
+    """Upgrade a customer from FREE to PROFESSIONAL (atomic transaction).
 
-    1. Mark existing FREE plan as UPGRADED.
-    2. Create new PROFESSIONAL plan.
+    1. Mark existing FREE subscription as UPGRADED.
+    2. Create new PROFESSIONAL subscription.
     3. Create PROFESSIONAL entitlement for AVS_PC_OPTIMIZER.
     4. Issue a license from the entitlement.
+    5. Create audit log entry.
+    6. Commit all changes in a single transaction.
 
     Raises:
         ValueError: If customer not found or already PROFESSIONAL.
     """
-    from app.customer.plan_service import upgrade_to_professional
+    from app.customer.subscription_service import upgrade_to_professional
     from app.customer.license_service import LicenseService
     from app.config.platform_config import PRODUCT_CODES
 
@@ -1432,17 +1466,17 @@ def upgrade_customer_to_professional(
     if acct is None:
         raise ValueError(f"Customer {customer_id} not found")
 
-    current_plan = session.execute(
-        select(CustomerPlan).where(
-            CustomerPlan.customer_id == customer_id,
-            CustomerPlan.status == PlanStatus.ACTIVE.value,
+    current_sub = session.execute(
+        select(CustomerSubscription).where(
+            CustomerSubscription.customer_id == customer_id,
+            CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
         )
     ).scalar_one_or_none()
 
-    if current_plan and current_plan.plan == PlanType.PROFESSIONAL.value:
+    if current_sub and current_sub.plan == SubscriptionPlan.PROFESSIONAL.value:
         raise ValueError("Customer is already on PROFESSIONAL plan")
 
-    new_plan = upgrade_to_professional(session, customer_id, reason=reason)
+    new_sub = upgrade_to_professional(session, customer_id, reason=reason)
 
     from app.models.customer_entitlement import (
         CustomerEntitlement,
@@ -1483,8 +1517,6 @@ def upgrade_customer_to_professional(
         existing_ent.edition = Edition.PROFESSIONAL.value
         session.flush()
 
-    session.commit()
-
     license_result = LicenseService.issueLicense(session, customer_id, product_code)
 
     _create_admin_audit_log(
@@ -1496,8 +1528,8 @@ def upgrade_customer_to_professional(
 
     return {
         "customer_id": customer_id,
-        "plan": new_plan.plan,
-        "plan_status": new_plan.status,
+        "plan": new_sub.plan,
+        "plan_status": new_sub.status,
         "license": license_result.get("license"),
         "issued": license_result.get("issued", False),
     }

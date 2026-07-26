@@ -210,9 +210,9 @@ class CustomerAccount(Base):
     )
 
     # ── Relationships ────────────────────────────────────────
-    plans: Mapped[list["CustomerPlan"]] = relationship(
-        "CustomerPlan", back_populates="customer",
-        order_by="CustomerPlan.created_at.desc()",
+    subscriptions: Mapped[list["CustomerSubscription"]] = relationship(
+        "CustomerSubscription", back_populates="customer",
+        order_by="CustomerSubscription.created_at.desc()",
     )
     notes: Mapped[list["CustomerNote"]] = relationship(
         "CustomerNote", back_populates="customer", cascade="all, delete-orphan"

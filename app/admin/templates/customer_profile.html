@@ -80,7 +80,7 @@ function renderProfile(d) {
     html += '<div class="mb-2"><span class="text-secondary small">Country:</span><br><span class="text-light">' + (esc(d.country) || '\u2014') + '</span></div>';
     html += '<div class="mb-2"><span class="text-secondary small">Address:</span><br><span class="text-light">' + (esc(d.address) || '\u2014') + '</span></div>';
     html += '<div class="mb-2"><span class="text-secondary small">Created:</span><br><span class="text-light">' + fmtDate(d.created_at) + '</span></div>';
-    html += '<div class="mb-0"><span class="text-secondary small">Plan:</span><br><span class="badge ' + (d.plan === 'PROFESSIONAL' ? 'bg-primary' : 'bg-secondary') + '">' + (d.plan || 'FREE') + '</span></div>';
+    html += '<div class="mb-0"><span class="text-secondary small">Subscription:</span><br><span class="badge ' + (d.plan === 'PROFESSIONAL' ? 'bg-primary' : 'bg-secondary') + '">' + (d.plan || 'FREE') + '</span></div>';
     html += '</div></div>';
 
     html += '<div class="col-md-8"><div class="row g-2">';
@@ -139,7 +139,7 @@ function copyText(text) {
 }
 
 function upgradeCustomer() {
-    if (!confirm('Upgrade this customer to PROFESSIONAL plan? This will create an entitlement and issue a license.')) return;
+    if (!confirm('Upgrade this customer to PROFESSIONAL subscription? This will create an entitlement and issue a license.')) return;
     var fd = new FormData();
     fd.append('reason', 'admin_upgrade');
     fetch('/admin/api/customers/' + CUSTOMER_ID + '/upgrade', { method: 'POST', body: fd }).then(function(r) {

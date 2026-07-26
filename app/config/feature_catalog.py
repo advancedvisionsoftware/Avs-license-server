@@ -1,0 +1,44 @@
+"""Feature catalog — config-driven feature flags per subscription tier.
+
+Instead of hard-coding plan behavior in the application, each subscription
+plan maps to a set of enabled features. The desktop application requests
+the enabled feature set after login and enables/disables functionality
+accordingly.
+
+To add a new plan (Business, Family, Lifetime, Trial, Beta), simply add
+an entry to FEATURE_CATALOG below — no application logic changes needed.
+"""
+
+from __future__ import annotations
+
+from app.models.customer_subscription import SubscriptionPlan
+
+
+FEATURE_CATALOG: dict[str, list[str]] = {
+    SubscriptionPlan.FREE.value: [
+        "pc_scan",
+        "junk_cleaner",
+        "startup_manager",
+        "basic_optimization",
+    ],
+    SubscriptionPlan.PROFESSIONAL.value: [
+        "pc_scan",
+        "junk_cleaner",
+        "startup_manager",
+        "basic_optimization",
+        "deep_clean",
+        "real_time_protection",
+        "auto_update",
+        "driver_updater",
+        "scheduled_cleaning",
+        "priority_support",
+    ],
+}
+
+
+def get_features_for_plan(plan: str) -> list[str]:
+    """Return the list of enabled feature keys for a subscription plan.
+
+    Falls back to FREE features if the plan is not recognized.
+    """
+    return FEATURE_CATALOG.get(plan, FEATURE_CATALOG[SubscriptionPlan.FREE.value])

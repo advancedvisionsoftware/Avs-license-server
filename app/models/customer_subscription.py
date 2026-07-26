@@ -1,14 +1,13 @@
-"""Customer Plan model for the AVS Shield platform.
+"""Customer Subscription model for the AVS Shield platform.
 
-Tracks the customer's current plan assignment (FREE, PROFESSIONAL, etc.).
-This is separate from the CustomerAccount to allow future plans (Business,
-Lifetime, Beta, Trial) without redesigning the database.
+The subscription is the single source of truth for what a customer can access.
+Every customer has exactly one ACTIVE subscription at any time.
 
-    CustomerAccount → CustomerPlan (1:many, but only one ACTIVE at a time)
+    CustomerAccount → CustomerSubscription (1:many, but only one ACTIVE at a time)
     CustomerAccount → CustomerEntitlement → EntitlementLicense (PRO only)
 
-FREE customers have a CustomerPlan but no entitlement or license.
-PROFESSIONAL customers have a CustomerPlan + entitlement + license.
+FREE customers have a subscription but no entitlement or license.
+PROFESSIONAL customers have a subscription + entitlement + license.
 """
 
 from __future__ import annotations
@@ -23,29 +22,29 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.connection import Base
 
 
-class PlanType(str, enum.Enum):
-    """Available plan tiers."""
+class SubscriptionPlan(str, enum.Enum):
+    """Available subscription tiers."""
     FREE = "FREE"
     PROFESSIONAL = "PROFESSIONAL"
 
 
-class PlanStatus(str, enum.Enum):
-    """Lifecycle status of a plan assignment."""
+class SubscriptionStatus(str, enum.Enum):
+    """Lifecycle status of a subscription."""
     ACTIVE = "ACTIVE"
     EXPIRED = "EXPIRED"
     CANCELLED = "CANCELLED"
     UPGRADED = "UPGRADED"
 
 
-class CustomerPlan(Base):
-    """A customer's plan assignment.
+class CustomerSubscription(Base):
+    """A customer's subscription — the source of truth for feature access.
 
-    Only one plan should be ACTIVE per customer at any time.
-    When a customer upgrades from FREE to PROFESSIONAL, the FREE plan
-    is marked UPGRADED and a new PROFESSIONAL plan is created.
+    Only one subscription should be ACTIVE per customer at any time.
+    When a customer upgrades from FREE to PROFESSIONAL, the FREE subscription
+    is marked UPGRADED and a new PROFESSIONAL subscription is created.
     """
 
-    __tablename__ = "customer_plans"
+    __tablename__ = "customer_subscriptions"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     uuid: Mapped[str] = mapped_column(
@@ -60,11 +59,14 @@ class CustomerPlan(Base):
         String(30), nullable=False, index=True,
     )
     status: Mapped[str] = mapped_column(
-        String(20), nullable=False, default=PlanStatus.ACTIVE.value,
+        String(20), nullable=False, default=SubscriptionStatus.ACTIVE.value,
         server_default=text("'ACTIVE'"), index=True,
     )
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
     )
     ended_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True,
@@ -82,5 +84,5 @@ class CustomerPlan(Base):
 
     # ── Relationships ────────────────────────────────────────
     customer: Mapped["CustomerAccount"] = relationship(
-        "CustomerAccount", back_populates="plans",
+        "CustomerAccount", back_populates="subscriptions",
     )

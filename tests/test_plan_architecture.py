@@ -1,11 +1,11 @@
-"""Tests for the new plan-based architecture.
+"""Tests for the subscription-based architecture.
 
 Covers:
-- Registration creates FREE plan (no entitlement, no license)
+- Registration creates FREE subscription (no entitlement, no license)
 - Dashboard shows plan=FREE for new customers
-- Desktop auth returns plan + features
+- Desktop auth returns subscription + features
 - No license for FREE customers
-- Plan endpoint returns correct plan
+- Subscription endpoint returns correct plan
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.customer_account import CustomerAccount
-from app.models.customer_plan import CustomerPlan, PlanStatus, PlanType
+from app.models.customer_subscription import CustomerSubscription, SubscriptionStatus, SubscriptionPlan
 from app.models.customer_entitlement import (
     CustomerEntitlement,
     EntitlementStatus,
@@ -107,25 +107,25 @@ def _seed_product(db_session: Session) -> Product:
     return p
 
 
-class TestRegistrationCreatesFreePlan:
-    """Registration should create a FREE plan but no entitlement or license."""
+class TestRegistrationCreatesFreeSubscription:
+    """Registration should create a FREE subscription but no entitlement or license."""
 
-    def test_registration_creates_free_plan(self, api_client: TestClient, db_session: Session):
+    def test_registration_creates_free_subscription(self, api_client: TestClient, db_session: Session):
         _register(api_client, email="plan1@example.com", phone="+1111111111")
 
         acct = db_session.execute(
             select(CustomerAccount).where(CustomerAccount.email == "plan1@example.com")
         ).scalar_one()
 
-        plan = db_session.execute(
-            select(CustomerPlan).where(
-                CustomerPlan.customer_id == acct.id,
-                CustomerPlan.status == PlanStatus.ACTIVE.value,
+        sub = db_session.execute(
+            select(CustomerSubscription).where(
+                CustomerSubscription.customer_id == acct.id,
+                CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
             )
         ).scalar_one()
 
-        assert plan.plan == PlanType.FREE.value
-        assert plan.status == PlanStatus.ACTIVE.value
+        assert sub.plan == SubscriptionPlan.FREE.value
+        assert sub.status == SubscriptionStatus.ACTIVE.value
 
     def test_registration_no_entitlement(self, api_client: TestClient, db_session: Session):
         _register(api_client, email="plan2@example.com", phone="+1222222222")
@@ -152,8 +152,8 @@ class TestRegistrationCreatesFreePlan:
         assert len(licenses) == 0
 
 
-class TestDashboardShowsPlan:
-    """Dashboard should show the customer's plan."""
+class TestDashboardShowsSubscription:
+    """Dashboard should show the customer's subscription plan."""
 
     def test_dashboard_shows_free_plan(self, api_client: TestClient, db_session: Session):
         _seed_product(db_session)
@@ -238,20 +238,20 @@ class TestDesktopAuth:
         assert r.status_code == 200
 
 
-class TestPlanEndpoint:
-    """GET /api/customer/plan endpoint."""
+class TestSubscriptionEndpoint:
+    """GET /api/customer/subscription endpoint."""
 
-    def test_plan_endpoint_returns_free(self, api_client: TestClient):
+    def test_subscription_endpoint_returns_free(self, api_client: TestClient):
         _register(api_client, email="planep1@example.com", phone="+1999999999")
         login = _login(api_client, email="planep1@example.com")
         token = login["access_token"]
 
-        r = api_client.get("/api/customer/plan", headers=_auth_header(token))
+        r = api_client.get("/api/customer/subscription", headers=_auth_header(token))
         assert r.status_code == 200
         data = r.json()
         assert data["plan"] == "FREE"
         assert data["status"] == "ACTIVE"
 
-    def test_plan_endpoint_requires_auth(self, api_client: TestClient):
-        r = api_client.get("/api/customer/plan")
+    def test_subscription_endpoint_requires_auth(self, api_client: TestClient):
+        r = api_client.get("/api/customer/subscription")
         assert r.status_code == 401

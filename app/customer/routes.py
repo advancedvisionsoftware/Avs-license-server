@@ -15,7 +15,7 @@ Endpoints:
   GET    /api/customer/me
   GET    /api/customer/dashboard
   GET    /api/customer/entitlements
-  GET    /api/customer/plan
+  GET    /api/customer/subscription
   POST   /api/customer/products/{code}/license
   PUT    /api/customer/profile
   POST   /api/customer/change-password
@@ -37,7 +37,7 @@ from app.customer.entitlement_schemas import CustomerEntitlementListResponse
 from app.customer.entitlement_service import list_customer_entitlements
 from app.customer.license_schemas import LicenseIssueResponse, LicenseResponse
 from app.customer.license_service import LicenseService
-from app.customer.plan_service import get_plan_summary
+from app.customer.subscription_service import get_subscription_summary
 from app.customer.schemas import (
     ChangePasswordRequest,
     CustomerRefreshRequest,
@@ -379,6 +379,7 @@ def issue_license(
     log.info("License issue request: customer=%s, product=%s", current.id, code)
     try:
         result = LicenseService.issueLicense(db, current.id, code)
+        db.commit()
     except ValueError as exc:
         msg = str(exc)
         log.warning("License issue failed: customer=%s, product=%s, reason=%s", current.id, code, msg)
@@ -392,19 +393,19 @@ def issue_license(
     )
 
 
-# ── Plan ──────────────────────────────────────────────────────
+# ── Subscription ──────────────────────────────────────────────
 
 
 @router.get(
-    "/plan",
-    summary="Get current plan",
+    "/subscription",
+    summary="Get current subscription",
 )
-def get_customer_plan(
+def get_customer_subscription(
     current: CustomerAccount = Depends(get_current_customer),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Return the authenticated customer's current plan."""
-    return get_plan_summary(db, current.id)
+    """Return the authenticated customer's current subscription."""
+    return get_subscription_summary(db, current.id)
 
 
 # ── Desktop Authentication ────────────────────────────────────
@@ -439,7 +440,7 @@ def desktop_auth(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
 
-    plan_info = get_plan_summary(db, customer.id)
+    plan_info = get_subscription_summary(db, customer.id)
     is_pro = plan_info["plan"] == "PROFESSIONAL"
 
     # Get license if PRO
@@ -461,9 +462,9 @@ def desktop_auth(
                 "expires_at": lic.expires_at.isoformat() if lic.expires_at else None,
             }
 
-    # Define features per plan
-    free_features = ["pc_scan", "junk_cleaner", "startup_manager", "basic_optimization"]
-    pro_features = free_features + ["deep_clean", "real_time_protection", "auto_update", "driver_updater", "priority_support"]
+    # Features determined by subscription plan via feature catalog
+    from app.config.feature_catalog import get_features_for_plan
+    features = get_features_for_plan(plan_info["plan"])
 
     return {
         "customer": {
@@ -476,6 +477,6 @@ def desktop_auth(
         },
         "plan": plan_info["plan"],
         "plan_status": plan_info["status"],
-        "features": pro_features if is_pro else free_features,
+        "features": features,
         "license": license_info,
     }

@@ -30,7 +30,7 @@ from app.customer.security import (
     verify_password,
 )
 from app.models.customer_account import AccountStatus, CustomerAccount
-from app.models.customer_plan import CustomerPlan, PlanStatus, PlanType
+from app.models.customer_subscription import CustomerSubscription, SubscriptionStatus, SubscriptionPlan
 
 logger = logging.getLogger(__name__)
 _settings = get_settings()
@@ -174,13 +174,13 @@ class CustomerAuthService:
         db.add(account)
         db.flush()
 
-        # ── Assign FREE plan (no entitlement, no license) ──
-        plan = CustomerPlan(
+        # ── Assign FREE subscription (no entitlement, no license) ──
+        sub = CustomerSubscription(
             customer_id=account.id,
-            plan=PlanType.FREE.value,
-            status=PlanStatus.ACTIVE.value,
+            plan=SubscriptionPlan.FREE.value,
+            status=SubscriptionStatus.ACTIVE.value,
         )
-        db.add(plan)
+        db.add(sub)
         db.commit()
         db.refresh(account)
         logger.info("Customer registered: %s", account.email)

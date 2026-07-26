@@ -19,7 +19,7 @@ from app.models.customer_account import CustomerAccount
 from app.models.product import Product, ProductDownload
 from app.models.entitlement_license import EntitlementLicense
 from app.customer.entitlement_service import get_customer_edition_map
-from app.customer.plan_service import get_plan_summary
+from app.customer.subscription_service import get_subscription_summary
 
 
 def _utcnow(dt: datetime) -> datetime:
@@ -34,8 +34,8 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
     Uses a single query with selectinload to fetch products + their
     active downloads in one go, avoiding N+1 queries.
     """
-    # ── Customer Summary + Plan ───────────────────────────────
-    plan_info = get_plan_summary(db, customer.id)
+    # ── Customer Summary + Subscription ───────────────────────
+    sub_info = get_subscription_summary(db, customer.id)
     customer_summary: dict[str, Any] = {
         "id": customer.id,
         "first_name": customer.first_name,
@@ -48,9 +48,10 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
         "phone_verified": customer.phone_verified,
         "created_at": _utcnow(customer.created_at).isoformat() if customer.created_at else None,
         "last_login": _utcnow(customer.last_login).isoformat() if customer.last_login else None,
-        "plan": plan_info["plan"],
-        "plan_status": plan_info["status"],
-        "plan_started_at": plan_info["started_at"],
+        "plan": sub_info["plan"],
+        "plan_status": sub_info["status"],
+        "plan_started_at": sub_info["started_at"],
+        "plan_expires_at": sub_info["expires_at"],
     }
 
     # ── Products + Downloads (single query, eager-loaded) ────
@@ -64,7 +65,7 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
     # ── Ownership: all customers own active products ──
     # FREE customers get FREE edition; PRO customers get PROFESSIONAL edition
     edition_map = get_customer_edition_map(db, customer.id)
-    is_pro = plan_info["plan"] == "PROFESSIONAL"
+    is_pro = sub_info["plan"] == "PROFESSIONAL"
 
     products: list[dict[str, Any]] = []
     downloads: list[dict[str, Any]] = []

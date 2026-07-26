@@ -14,7 +14,7 @@
     <div class="row g-2 align-items-end">
         <div class="col-md-4"><label class="form-label text-secondary small mb-1">Search</label><input type="text" id="searchInput" class="form-control" placeholder="Name, email, company..."></div>
         <div class="col-md-2"><label class="form-label text-secondary small mb-1">Status</label><select id="filterStatus" class="form-select"><option value="">All</option><option value="active">Active</option><option value="inactive">Inactive</option><option value="suspended">Suspended</option></select></div>
-        <div class="col-md-2"><label class="form-label text-secondary small mb-1">Plan</label><select id="filterPlan" class="form-select"><option value="">All</option><option value="FREE">FREE</option><option value="PROFESSIONAL">PROFESSIONAL</option></select></div>
+        <div class="col-md-2"><label class="form-label text-secondary small mb-1">Subscription</label><select id="filterPlan" class="form-select"><option value="">All</option><option value="FREE">FREE</option><option value="PROFESSIONAL">PROFESSIONAL</option></select></div>
         <div class="col-md-2"><label class="form-label text-secondary small mb-1">Sort By</label><select id="sortBy" class="form-select"><option value="created_at">Created Date</option><option value="name">Customer Name</option><option value="email">Email</option><option value="updated_at">Last Updated</option></select></div>
         <div class="col-md-2"><label class="form-label text-secondary small mb-1">Direction</label><select id="sortDir" class="form-select"><option value="desc">Descending</option><option value="asc">Ascending</option></select></div>
     </div>
@@ -26,7 +26,7 @@
 
 <div class="card p-3">
     <table class="table table-sm">
-        <thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Country</th><th>Plan</th><th>Licenses</th><th>Devices</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Country</th><th>Subscription</th><th>Licenses</th><th>Devices</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
         <tbody id="customersTable"></tbody>
     </table>
     <div id="pagination" class="d-flex justify-content-between align-items-center mt-2"></div>
