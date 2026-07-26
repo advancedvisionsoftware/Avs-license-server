@@ -92,6 +92,12 @@ class TokenResponse(BaseModel):
     expires_in: int = Field(..., description="Access token expiry in seconds")
 
 
+class LoginTokenResponse(TokenResponse):
+    """Response containing JWT tokens and customer info (for desktop app login)."""
+
+    customer: CustomerResponse
+
+
 class CustomerRefreshRequest(BaseModel):
     """Request body for POST /api/customer/auth/refresh."""
 

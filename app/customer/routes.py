@@ -46,6 +46,7 @@ from app.customer.schemas import (
     ErrorResponse,
     ForgotPasswordRequest,
     LoginRequest,
+    LoginTokenResponse,
     MessageResponse,
     RegisterRequest,
     ResetPasswordRequest,
@@ -66,7 +67,7 @@ log = logging.getLogger("avs_license_server.customer")
 
 @router.post(
     "/auth/register",
-    response_model=TokenResponse,
+    response_model=LoginTokenResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new customer account",
     responses={409: {"model": ErrorResponse, "description": "Email or phone already registered"}},
@@ -75,11 +76,11 @@ def register(
     body: RegisterRequest,
     request: Request,
     db: Session = Depends(get_db),
-) -> TokenResponse:
-    """Register a new customer and return JWT tokens."""
+) -> LoginTokenResponse:
+    """Register a new customer and return JWT tokens with customer info."""
     log.info("Registration request: email=%s, phone=%s, ip=%s", body.email, body.phone_number, request.client.host if request.client else "unknown")
     try:
-        _, tokens = CustomerAuthService.register(
+        customer, tokens = CustomerAuthService.register(
             db,
             first_name=body.first_name,
             last_name=body.last_name,
@@ -100,12 +101,18 @@ def register(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
     log.info("Registration successful: email=%s", body.email)
-    return tokens
+    return LoginTokenResponse(
+        access_token=tokens.access_token,
+        refresh_token=tokens.refresh_token,
+        token_type=tokens.token_type,
+        expires_in=tokens.expires_in,
+        customer=customer,
+    )
 
 
 @router.post(
     "/auth/login",
-    response_model=TokenResponse,
+    response_model=LoginTokenResponse,
     summary="Login with email or phone number and password",
     responses={401: {"model": ErrorResponse, "description": "Invalid credentials"}},
 )
@@ -113,13 +120,13 @@ def login(
     body: LoginRequest,
     request: Request,
     db: Session = Depends(get_db),
-) -> TokenResponse:
-    """Authenticate and receive JWT tokens.
+) -> LoginTokenResponse:
+    """Authenticate and receive JWT tokens with customer info.
 
     The ``identifier`` field accepts either an email address or a phone number.
     """
     try:
-        _, tokens = CustomerAuthService.login(
+        customer, tokens = CustomerAuthService.login(
             db,
             body.identifier,
             body.password,
@@ -128,7 +135,13 @@ def login(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
-    return tokens
+    return LoginTokenResponse(
+        access_token=tokens.access_token,
+        refresh_token=tokens.refresh_token,
+        token_type=tokens.token_type,
+        expires_in=tokens.expires_in,
+        customer=customer,
+    )
 
 
 @router.post(
