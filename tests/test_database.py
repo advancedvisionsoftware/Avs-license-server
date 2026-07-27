@@ -30,7 +30,7 @@ def test_migration_version_recorded() -> None:
         result = conn.execute(text("SELECT version_num FROM alembic_version"))
         row = result.fetchone()
         assert row is not None
-        assert row[0] == "0019a1b2c3d4"
+        assert row[0] == "0020a1b2c3d4"
 
 
 def test_all_tables_created() -> None:
@@ -49,6 +49,7 @@ def test_all_tables_created() -> None:
         "product_releases",
         "settings",
         "audit_logs",
+        "orders",
     }
     assert expected.issubset(tables)
 

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Customer Profile — AVS Admin{% endblock %}
+{% block title %}Customer 360 — AVS Admin{% endblock %}
 {% block content %}
 <div id="profileContainer">
     <div class="text-center text-secondary py-5">
@@ -9,11 +9,43 @@
 </div>
 
 <div id="toastContainer" style="position:fixed;top:20px;right:20px;z-index:9999;"></div>
+
+<div class="modal fade" id="editCustomerModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content bg-dark">
+            <div class="modal-header">
+                <h5 class="modal-title text-light">Edit Customer</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="editCustomerForm">
+                <div class="modal-body">
+                    <div class="row">
+                        <div class="col-6 mb-3"><label class="form-label small text-muted">First Name</label><input type="text" name="first_name" class="form-control form-control-sm"></div>
+                        <div class="col-6 mb-3"><label class="form-label small text-muted">Last Name</label><input type="text" name="last_name" class="form-control form-control-sm"></div>
+                    </div>
+                    <div class="mb-3"><label class="form-label small text-muted">Email</label><input type="email" name="email" class="form-control form-control-sm"></div>
+                    <div class="mb-3"><label class="form-label small text-muted">Phone</label><input type="text" name="phone_number" class="form-control form-control-sm"></div>
+                    <div class="mb-3"><label class="form-label small text-muted">Country</label><input type="text" name="country" class="form-control form-control-sm"></div>
+                    <div class="mb-3"><label class="form-label small text-muted">Status</label>
+                        <select name="account_status" class="form-select form-select-sm">
+                            <option value="ACTIVE">ACTIVE</option><option value="SUSPENDED">SUSPENDED</option><option value="DELETED">DELETED</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">Save</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
 var CUSTOMER_ID = '{{ customer_id }}';
+var profileData = null;
 
 function showToast(msg, type) {
     var bg = type === 'success' ? 'text-bg-success' : type === 'danger' ? 'text-bg-danger' : 'text-bg-primary';
@@ -38,171 +70,333 @@ function esc(s) {
     return String(s).replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function statusBadge(status) {
+    if (status === 'ACTIVE' || status === 'active') return '<span class="badge badge-active-customer">Active</span>';
+    if (status === 'SUSPENDED' || status === 'suspended') return '<span class="badge badge-suspended-customer">Suspended</span>';
+    if (status === 'DELETED' || status === 'deleted') return '<span class="badge bg-danger">Deleted</span>';
+    return '<span class="badge badge-inactive-customer">Inactive</span>';
+}
+
+function licBadge(status) {
+    var map = {'ACTIVE':'badge-active','EXPIRED':'badge-expired','REVOKED':'badge-revoked','SUSPENDED':'badge-suspended'};
+    return '<span class="badge ' + (map[status] || 'bg-secondary') + '">' + status + '</span>';
+}
+
 function loadProfile() {
     fetch('/admin/api/customers/' + CUSTOMER_ID).then(function(r) {
         if (!r.ok) throw new Error('Customer not found');
         return r.json();
     }).then(function(data) {
+        profileData = data;
         renderProfile(data);
+        loadSubscriptions();
+        loadOrders();
+        loadAuditHistory();
     }).catch(function(err) {
         document.getElementById('profileContainer').innerHTML = '<div class="alert alert-danger mt-4"><i class="bi bi-exclamation-triangle"></i> ' + err.message + '</div><a href="/admin/customers" class="btn btn-outline-primary mt-2"><i class="bi bi-arrow-left"></i> Back to Customers</a>';
     });
 }
 
-function statusBadge(status) {
-    if (status === 'active') return '<span class="badge badge-active-customer">Active</span>';
-    if (status === 'suspended') return '<span class="badge badge-suspended-customer">Suspended</span>';
-    return '<span class="badge badge-inactive-customer">Inactive</span>';
-}
-
-function licBadge(status) {
-    var map = {'ACTIVE':'badge-active','EXPIRED':'badge-expired','REVOKED':'badge-revoked'};
-    return '<span class="badge ' + (map[status] || 'bg-secondary') + '">' + status + '</span>';
-}
-
 function renderProfile(d) {
     var container = document.getElementById('profileContainer');
-    var html = '<div class="d-flex justify-content-between align-items-center mb-4">';
+    var html = '<div class="d-flex justify-content-between align-items-center mb-3">';
     html += '<h3 class="text-light mb-0"><i class="bi bi-person-circle"></i> ' + esc(d.first_name) + ' ' + esc(d.last_name) + ' ' + statusBadge(d.status) + '</h3>';
-    html += '<div><a href="/admin/customers" class="btn btn-outline-secondary btn-sm me-1"><i class="bi bi-arrow-left"></i> Back</a>';
-    html += '<button class="btn btn-outline-warning btn-sm me-1" onclick="resetPassword()"><i class="bi bi-key"></i> Reset Password</button>';
+    html += '<div class="d-flex flex-wrap gap-1">';
+    html += '<a href="/admin/customers" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> Back</a>';
+    html += '<button class="btn btn-outline-info btn-sm" onclick="openEditModal()"><i class="bi bi-pencil"></i> Edit</button>';
+    html += '<button class="btn btn-outline-warning btn-sm" onclick="resetPassword()"><i class="bi bi-key"></i> Reset Pwd</button>';
+    if (d.status === 'ACTIVE' || d.status === 'active') {
+        html += '<button class="btn btn-outline-danger btn-sm" onclick="suspendCustomer()"><i class="bi bi-pause-circle"></i> Suspend</button>';
+    }
+    if (d.status === 'SUSPENDED' || d.status === 'suspended') {
+        html += '<button class="btn btn-outline-success btn-sm" onclick="activateCustomer()"><i class="bi bi-play-circle"></i> Activate</button>';
+    }
+    if (d.status === 'DELETED' || d.status === 'deleted') {
+        html += '<button class="btn btn-outline-success btn-sm" onclick="restoreCustomer()"><i class="bi bi-arrow-counterclockwise"></i> Restore</button>';
+    }
     if (d.plan !== 'PROFESSIONAL') {
-        html += '<button class="btn btn-outline-success btn-sm" onclick="upgradeCustomer()"><i class="bi bi-arrow-up-circle"></i> Upgrade to PRO</button>';
+        html += '<button class="btn btn-outline-success btn-sm" onclick="upgradeCustomer()"><i class="bi bi-arrow-up-circle"></i> Upgrade</button>';
+    } else {
+        html += '<button class="btn btn-outline-secondary btn-sm" onclick="downgradeCustomer()"><i class="bi bi-arrow-down-circle"></i> Downgrade</button>';
+    }
+    if (d.status !== 'DELETED' && d.status !== 'deleted') {
+        html += '<button class="btn btn-outline-danger btn-sm" onclick="deleteCustomer()"><i class="bi bi-trash"></i> Delete</button>';
     }
     html += '</div></div>';
 
-    // Info card + stats
-    html += '<div class="row mb-4">';
-    html += '<div class="col-md-4"><div class="card p-3">';
+    html += '<div class="row g-2 mb-3">';
+    html += '<div class="col-md-2"><div class="card p-2 text-center stat-card"><div class="stat-number text-primary">' + (d.total_licenses || 0) + '</div><div class="text-secondary small">Licenses</div></div></div>';
+    html += '<div class="col-md-2"><div class="card p-2 text-center stat-card"><div class="stat-number text-success">' + (d.active_licenses || 0) + '</div><div class="text-secondary small">Active Lic</div></div></div>';
+    html += '<div class="col-md-2"><div class="card p-2 text-center stat-card"><div class="stat-number text-info">' + (d.total_active_devices || 0) + '</div><div class="text-secondary small">Devices</div></div></div>';
+    html += '<div class="col-md-2"><div class="card p-2 text-center stat-card"><div class="stat-number text-warning">' + (d.plan || 'FREE') + '</div><div class="text-secondary small">Plan</div></div></div>';
+    html += '<div class="col-md-2"><div class="card p-2 text-center stat-card"><div class="stat-number text-light">' + fmtDate(d.created_at) + '</div><div class="text-secondary small">Registered</div></div></div>';
+    html += '<div class="col-md-2"><div class="card p-2 text-center stat-card"><div class="stat-number text-light">' + (d.last_login ? fmtDate(d.last_login) : '\u2014') + '</div><div class="text-secondary small">Last Login</div></div></div>';
+    html += '</div>';
+
+    html += '<ul class="nav nav-tabs mb-3" role="tablist">';
+    html += '<li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabOverview">Overview</button></li>';
+    html += '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabSubs">Subscriptions</button></li>';
+    html += '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabLicenses">Licenses</button></li>';
+    html += '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabDevices">Devices</button></li>';
+    html += '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabOrders">Orders</button></li>';
+    html += '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabAudit">Audit History</button></li>';
+    html += '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabNotes">Notes</button></li>';
+    html += '</ul>';
+
+    html += '<div class="tab-content">';
+    html += '<div class="tab-pane fade show active" id="tabOverview"><div class="card p-3">';
     html += '<h6 class="text-secondary mb-3"><i class="bi bi-info-circle"></i> Customer Info</h6>';
-    html += '<div class="mb-2"><span class="text-secondary small">Email:</span><br><span class="text-light">' + esc(d.email) + '</span></div>';
-    html += '<div class="mb-2"><span class="text-secondary small">Company:</span><br><span class="text-light">' + (esc(d.company) || '\u2014') + '</span></div>';
-    html += '<div class="mb-2"><span class="text-secondary small">Phone:</span><br><span class="text-light">' + (esc(d.phone) || '\u2014') + '</span></div>';
-    html += '<div class="mb-2"><span class="text-secondary small">Country:</span><br><span class="text-light">' + (esc(d.country) || '\u2014') + '</span></div>';
-    html += '<div class="mb-2"><span class="text-secondary small">Address:</span><br><span class="text-light">' + (esc(d.address) || '\u2014') + '</span></div>';
-    html += '<div class="mb-2"><span class="text-secondary small">Created:</span><br><span class="text-light">' + fmtDate(d.created_at) + '</span></div>';
-    html += '<div class="mb-0"><span class="text-secondary small">Subscription:</span><br><span class="badge ' + (d.plan === 'PROFESSIONAL' ? 'bg-primary' : 'bg-secondary') + '">' + (d.plan || 'FREE') + '</span></div>';
+    html += '<div class="row"><div class="col-md-6">';
+    html += '<div class="mb-2"><span class="text-secondary small">Email:</span> <span class="text-light">' + esc(d.email) + '</span></div>';
+    html += '<div class="mb-2"><span class="text-secondary small">Phone:</span> <span class="text-light">' + (esc(d.phone) || '\u2014') + '</span></div>';
+    html += '<div class="mb-2"><span class="text-secondary small">Country:</span> <span class="text-light">' + (esc(d.country) || '\u2014') + '</span></div>';
+    html += '<div class="mb-2"><span class="text-secondary small">Company:</span> <span class="text-light">' + (esc(d.company) || '\u2014') + '</span></div>';
+    html += '</div><div class="col-md-6">';
+    html += '<div class="mb-2"><span class="text-secondary small">Address:</span> <span class="text-light">' + (esc(d.address) || '\u2014') + '</span></div>';
+    html += '<div class="mb-2"><span class="text-secondary small">Created:</span> <span class="text-light">' + fmtDateTime(d.created_at) + '</span></div>';
+    html += '<div class="mb-2"><span class="text-secondary small">Last Login:</span> <span class="text-light">' + fmtDateTime(d.last_login) + '</span></div>';
+    html += '<div class="mb-2"><span class="text-secondary small">Last Login IP:</span> <span class="text-light">' + (esc(d.last_login_ip) || '\u2014') + '</span></div>';
+    html += '</div></div></div></div>';
+
+    html += '<div class="tab-pane fade" id="tabSubs"><div class="card p-3" id="subsCard"><p class="text-secondary">Loading...</p></div>';
+    html += '<div class="mt-2 d-flex gap-1">';
+    html += '<button class="btn btn-outline-primary btn-sm" onclick="renewSubscription()"><i class="bi bi-arrow-repeat"></i> Renew</button>';
+    html += '<button class="btn btn-outline-warning btn-sm" onclick="extendSubscription()"><i class="bi bi-calendar-plus"></i> Extend</button>';
+    html += '<button class="btn btn-outline-danger btn-sm" onclick="cancelSubscription()"><i class="bi bi-x-circle"></i> Cancel</button>';
+    html += '<button class="btn btn-outline-secondary btn-sm" onclick="expireSubscription()"><i class="bi bi-clock-history"></i> Force Expire</button>';
     html += '</div></div>';
 
-    html += '<div class="col-md-8"><div class="row g-2">';
-    html += '<div class="col-md-3"><div class="card p-3 text-center stat-card"><div class="stat-number text-primary">' + (d.total_licenses || 0) + '</div><div class="text-secondary small">Total Licenses</div></div></div>';
-    html += '<div class="col-md-3"><div class="card p-3 text-center stat-card"><div class="stat-number text-success">' + (d.active_licenses || 0) + '</div><div class="text-secondary small">Active Licenses</div></div></div>';
-    html += '<div class="col-md-3"><div class="card p-3 text-center stat-card"><div class="stat-number text-danger">' + (d.expired_licenses || 0) + '</div><div class="text-secondary small">Expired Licenses</div></div></div>';
-    html += '<div class="col-md-3"><div class="card p-3 text-center stat-card"><div class="stat-number text-info">' + (d.total_active_devices || 0) + '</div><div class="text-secondary small">Active Devices</div></div></div>';
-    html += '</div></div></div>';
-
-    // Licenses
-    html += '<div class="card p-3 mb-4"><h6 class="text-secondary mb-3"><i class="bi bi-key"></i> Licenses</h6>';
+    html += '<div class="tab-pane fade" id="tabLicenses"><div class="card p-3">';
     if (!d.licenses || d.licenses.length === 0) {
         html += '<p class="text-secondary">No licenses issued.</p>';
     } else {
         html += '<table class="table table-sm"><thead><tr><th>License Key</th><th>Edition</th><th>Status</th><th>Issued</th><th>Expires</th><th>Actions</th></tr></thead><tbody>';
         d.licenses.forEach(function(l) {
-            html += '<tr><td>' + l.license_key + '</td><td>' + esc(l.edition) + '</td><td>' + licBadge(l.status) + '</td><td>' + fmtDate(l.issued_at) + '</td><td>' + fmtDate(l.expires_at) + '</td><td><div class="btn-group btn-group-sm"><a href="/admin/licenses/' + l.id + '" class="btn btn-outline-primary" title="View"><i class="bi bi-eye"></i></a><button class="btn btn-outline-info" title="Copy" onclick="copyText(\'' + l.license_key + '\')"><i class="bi bi-clipboard"></i></button></div></td></tr>';
+            html += '<tr><td>' + l.license_key + '</td><td>' + esc(l.edition) + '</td><td>' + licBadge(l.status) + '</td><td>' + fmtDate(l.issued_at) + '</td><td>' + fmtDate(l.expires_at) + '</td><td><div class="btn-group btn-group-sm"><a href="/admin/licenses/' + l.id + '" class="btn btn-outline-primary"><i class="bi bi-eye"></i></a><button class="btn btn-outline-info" onclick="copyText(\'' + l.license_key + '\')"><i class="bi bi-clipboard"></i></button></div></td></tr>';
         });
         html += '</tbody></table>';
     }
-    html += '</div>';
+    html += '</div></div>';
 
-    // Devices
-    html += '<div class="card p-3 mb-4"><h6 class="text-secondary mb-3"><i class="bi bi-hdd-stack"></i> Devices</h6>';
+    html += '<div class="tab-pane fade" id="tabDevices"><div class="card p-3">';
     if (!d.devices || d.devices.length === 0) {
         html += '<p class="text-secondary">No devices registered.</p>';
     } else {
-        html += '<table class="table table-sm"><thead><tr><th>Device Name</th><th>Fingerprint</th><th>Windows Ver</th><th>App Ver</th><th>Status</th><th>Last Seen</th></tr></thead><tbody>';
+        html += '<table class="table table-sm"><thead><tr><th>Device Name</th><th>Fingerprint</th><th>Win Ver</th><th>App Ver</th><th>Status</th><th>Last Seen</th><th>Actions</th></tr></thead><tbody>';
         d.devices.forEach(function(dev) {
-            var badge = dev.status === 'active' ? '<span class="badge badge-active">Active</span>' : '<span class="badge badge-inactive">Inactive</span>';
-            html += '<tr><td>' + (esc(dev.device_name) || '\u2014') + '</td><td>' + dev.device_fingerprint + '</td><td>' + (esc(dev.windows_version) || '\u2014') + '</td><td>' + (esc(dev.app_version) || '\u2014') + '</td><td>' + badge + '</td><td>' + fmtDateTime(dev.last_seen) + '</td></tr>';
+            var badge = dev.status === 'active' ? '<span class="badge badge-active">Active</span>' : '<span class="badge badge-inactive">' + esc(dev.status) + '</span>';
+            html += '<tr><td>' + (esc(dev.device_name) || '\u2014') + '</td><td>' + dev.device_fingerprint + '</td><td>' + (esc(dev.windows_version) || '\u2014') + '</td><td>' + (esc(dev.app_version) || '\u2014') + '</td><td>' + badge + '</td><td>' + fmtDateTime(dev.last_seen) + '</td><td><div class="btn-group btn-group-sm"><button class="btn btn-outline-warning btn-sm" onclick="renameDevice(\'' + dev.id + '\', \'' + (dev.device_name || '').replace(/'/g, "\\'") + '\')"><i class="bi bi-pencil"></i></button><button class="btn btn-outline-danger btn-sm" onclick="removeDevice(\'' + dev.id + '\')"><i class="bi bi-trash"></i></button></div></td></tr>';
         });
         html += '</tbody></table>';
     }
-    html += '</div>';
+    html += '</div></div>';
 
-    // Notes management
-    html += '<div class="card p-3 mb-4"><h6 class="text-secondary mb-3"><i class="bi bi-sticky"></i> Notes</h6>';
+    html += '<div class="tab-pane fade" id="tabOrders"><div class="card p-3" id="ordersCard"><p class="text-secondary">Loading...</p></div></div>';
+    html += '<div class="tab-pane fade" id="tabAudit"><div class="card p-3" id="auditCard"><p class="text-secondary">Loading...</p></div></div>';
+
+    html += '<div class="tab-pane fade" id="tabNotes"><div class="card p-3">';
     html += '<div class="mb-3"><textarea id="newNoteContent" class="form-control mb-2" rows="2" placeholder="Add a note..."></textarea><button class="btn btn-sm btn-primary" onclick="addNote()"><i class="bi bi-plus"></i> Add Note</button></div>';
     if (d.notes_list && d.notes_list.length > 0) {
         d.notes_list.forEach(function(n) {
-            html += '<div class="border-bottom border-secondary pb-2 mb-2" id="note_' + n.id + '"><div class="d-flex justify-content-between"><span class="text-secondary small">' + esc(n.author) + ' &middot; ' + fmtDateTime(n.created_at) + '</span><div class="btn-group btn-group-sm"><button class="btn btn-outline-warning" onclick="editNote(' + n.id + ', \'' + n.content.replace(/'/g, "\\'") + '\')"><i class="bi bi-pencil"></i></button><button class="btn btn-outline-danger" onclick="deleteNote(' + n.id + ')"><i class="bi bi-trash"></i></button></div></div><div class="text-light mt-1">' + esc(n.content) + '</div></div>';
+            html += '<div class="border-bottom border-secondary pb-2 mb-2" id="note_' + n.id + '"><div class="d-flex justify-content-between"><span class="text-secondary small">' + esc(n.author) + ' \u00b7 ' + fmtDateTime(n.created_at) + '</span><div class="btn-group btn-group-sm"><button class="btn btn-outline-warning" onclick="editNote(' + n.id + ', \'' + n.content.replace(/'/g, "\\'") + '\')"><i class="bi bi-pencil"></i></button><button class="btn btn-outline-danger" onclick="deleteNote(' + n.id + ')"><i class="bi bi-trash"></i></button></div></div><div class="text-light mt-1">' + esc(n.content) + '</div></div>';
         });
-    } else {
-        html += '<p class="text-secondary">No notes yet.</p>';
-    }
-    html += '</div>';
+    } else { html += '<p class="text-secondary">No notes yet.</p>'; }
+    html += '</div></div>';
 
+    html += '</div>';
     container.innerHTML = html;
 }
 
 function copyText(text) {
-    navigator.clipboard.writeText(text).then(function() {
-        showToast('Copied to clipboard', 'success');
-    });
+    navigator.clipboard.writeText(text).then(function() { showToast('Copied to clipboard', 'success'); });
+}
+
+function loadSubscriptions() {
+    fetch('/admin/api/customers/' + CUSTOMER_ID + '/subscriptions').then(function(r) { return r.json(); }).then(function(subs) {
+        var card = document.getElementById('subsCard');
+        if (!subs || subs.length === 0) { card.innerHTML = '<p class="text-secondary">No subscriptions found.</p>'; return; }
+        var html = '<table class="table table-sm"><thead><tr><th>Plan</th><th>Status</th><th>Started</th><th>Expires</th><th>Ended</th><th>Reason</th></tr></thead><tbody>';
+        subs.forEach(function(s) {
+            var st = s.status === 'ACTIVE' ? 'bg-success' : s.status === 'CANCELLED' ? 'bg-danger' : s.status === 'EXPIRED' ? 'bg-warning' : 'bg-secondary';
+            html += '<tr><td>' + esc(s.plan) + '</td><td><span class="badge ' + st + '">' + s.status + '</span></td><td>' + fmtDate(s.started_at) + '</td><td>' + fmtDate(s.expires_at) + '</td><td>' + fmtDate(s.ended_at) + '</td><td>' + (esc(s.upgrade_reason) || '\u2014') + '</td></tr>';
+        });
+        card.innerHTML = html + '</tbody></table>';
+    }).catch(function() { document.getElementById('subsCard').innerHTML = '<p class="text-secondary">Failed to load.</p>'; });
+}
+
+function loadOrders() {
+    fetch('/admin/api/customers/' + CUSTOMER_ID + '/orders').then(function(r) { return r.json(); }).then(function(orders) {
+        var card = document.getElementById('ordersCard');
+        if (!orders || orders.length === 0) { card.innerHTML = '<p class="text-secondary">No orders found.</p>'; return; }
+        var html = '<table class="table table-sm"><thead><tr><th>Invoice</th><th>Product</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead><tbody>';
+        orders.forEach(function(o) {
+            var st = {'COMPLETED':'bg-success','PENDING':'bg-warning','REFUNDED':'bg-info','CANCELLED':'bg-danger','FAILED':'bg-danger'}[o.status] || 'bg-secondary';
+            html += '<tr><td>' + (o.invoice_number || '\u2014') + '</td><td>' + (o.product_name || '\u2014') + '</td><td>' + o.amount.toFixed(2) + ' ' + o.currency + '</td><td><span class="badge ' + st + '">' + o.status + '</span></td><td>' + fmtDate(o.purchase_date) + '</td></tr>';
+        });
+        card.innerHTML = html + '</tbody></table>';
+    }).catch(function() { document.getElementById('ordersCard').innerHTML = '<p class="text-secondary">Failed to load.</p>'; });
+}
+
+function loadAuditHistory() {
+    fetch('/admin/api/customers/' + CUSTOMER_ID + '/audit-history?limit=30').then(function(r) { return r.json(); }).then(function(entries) {
+        var card = document.getElementById('auditCard');
+        if (!entries || entries.length === 0) { card.innerHTML = '<p class="text-secondary">No audit history.</p>'; return; }
+        var html = '<table class="table table-sm"><thead><tr><th>Timestamp</th><th>Action</th><th>Description</th><th>By</th></tr></thead><tbody>';
+        entries.forEach(function(e) {
+            html += '<tr><td><small>' + fmtDateTime(e.timestamp) + '</small></td><td><code>' + esc(e.action) + '</code></td><td>' + esc(e.description) + '</td><td><small>' + esc(e.performed_by) + '</small></td></tr>';
+        });
+        card.innerHTML = html + '</tbody></table>';
+    }).catch(function() { document.getElementById('auditCard').innerHTML = '<p class="text-secondary">Failed to load.</p>'; });
+}
+
+function openEditModal() {
+    if (!profileData) return;
+    var f = document.getElementById('editCustomerForm');
+    f.first_name.value = profileData.first_name || '';
+    f.last_name.value = profileData.last_name || '';
+    f.email.value = profileData.email || '';
+    f.phone_number.value = profileData.phone || '';
+    f.country.value = profileData.country || '';
+    f.account_status.value = (profileData.status || 'ACTIVE').toUpperCase();
+    new bootstrap.Modal(document.getElementById('editCustomerModal')).show();
+}
+
+document.getElementById('editCustomerForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    var fd = new FormData(this);
+    fetch('/admin/api/customers/' + CUSTOMER_ID, { method: 'PUT', body: fd }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() {
+        bootstrap.Modal.getInstance(document.getElementById('editCustomerModal')).hide();
+        showToast('Customer updated', 'success'); loadProfile();
+    }).catch(function(err) { showToast(err.message, 'danger'); });
+});
+
+function suspendCustomer() {
+    if (!confirm('Suspend this customer?')) return;
+    var reason = prompt('Reason (optional):', '') || '';
+    var fd = new FormData(); fd.append('reason', reason);
+    fetch('/admin/api/customers/' + CUSTOMER_ID + '/suspend', { method: 'POST', body: fd }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Customer suspended', 'success'); loadProfile(); }).catch(function(err) { showToast(err.message, 'danger'); });
+}
+
+function activateCustomer() {
+    if (!confirm('Activate this customer?')) return;
+    fetch('/admin/api/customers/' + CUSTOMER_ID + '/activate', { method: 'POST' }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Customer activated', 'success'); loadProfile(); }).catch(function(err) { showToast(err.message, 'danger'); });
+}
+
+function deleteCustomer() {
+    if (!confirm('Soft-delete this customer? Can be restored later.')) return;
+    var reason = prompt('Reason (optional):', '') || '';
+    var fd = new FormData(); fd.append('reason', reason);
+    fetch('/admin/api/customers/' + CUSTOMER_ID, { method: 'DELETE', body: fd }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Customer deleted', 'success'); loadProfile(); }).catch(function(err) { showToast(err.message, 'danger'); });
+}
+
+function restoreCustomer() {
+    if (!confirm('Restore this customer?')) return;
+    fetch('/admin/api/customers/' + CUSTOMER_ID + '/restore', { method: 'POST' }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Customer restored', 'success'); loadProfile(); }).catch(function(err) { showToast(err.message, 'danger'); });
 }
 
 function upgradeCustomer() {
-    if (!confirm('Upgrade this customer to PROFESSIONAL subscription? This will create an entitlement and issue a license.')) return;
-    var fd = new FormData();
-    fd.append('reason', 'admin_upgrade');
+    if (!confirm('Upgrade to PROFESSIONAL?')) return;
+    var fd = new FormData(); fd.append('reason', 'admin_upgrade');
     fetch('/admin/api/customers/' + CUSTOMER_ID + '/upgrade', { method: 'POST', body: fd }).then(function(r) {
-        if (r.ok) return r.json();
-        return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
-    }).then(function() {
-        showToast('Customer upgraded to PROFESSIONAL', 'success');
-        loadProfile();
-    }).catch(function(err) { showToast(err.message, 'danger'); });
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Upgraded to PROFESSIONAL', 'success'); loadProfile(); }).catch(function(err) { showToast(err.message, 'danger'); });
+}
+
+function downgradeCustomer() {
+    if (!confirm('Downgrade to FREE? This will revoke active licenses.')) return;
+    var fd = new FormData(); fd.append('reason', 'admin_downgrade');
+    fetch('/admin/api/subscriptions/' + CUSTOMER_ID + '/downgrade', { method: 'POST', body: fd }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Downgraded to FREE', 'success'); loadProfile(); }).catch(function(err) { showToast(err.message, 'danger'); });
+}
+
+function renewSubscription() {
+    var days = prompt('Renew for how many days?', '365'); if (days === null) return;
+    var fd = new FormData(); fd.append('duration_days', days);
+    fetch('/admin/api/subscriptions/' + CUSTOMER_ID + '/renew', { method: 'POST', body: fd }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Subscription renewed', 'success'); loadSubscriptions(); }).catch(function(err) { showToast(err.message, 'danger'); });
+}
+
+function extendSubscription() {
+    var days = prompt('Extend by how many days?', '30'); if (days === null) return;
+    var fd = new FormData(); fd.append('days', days);
+    fetch('/admin/api/subscriptions/' + CUSTOMER_ID + '/extend', { method: 'POST', body: fd }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Subscription extended', 'success'); loadSubscriptions(); }).catch(function(err) { showToast(err.message, 'danger'); });
+}
+
+function cancelSubscription() {
+    if (!confirm('Cancel this subscription?')) return;
+    var reason = prompt('Reason (optional):', '') || '';
+    var fd = new FormData(); fd.append('reason', reason);
+    fetch('/admin/api/subscriptions/' + CUSTOMER_ID + '/cancel', { method: 'POST', body: fd }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Subscription cancelled', 'success'); loadSubscriptions(); }).catch(function(err) { showToast(err.message, 'danger'); });
+}
+
+function expireSubscription() {
+    if (!confirm('Force-expire this subscription?')) return;
+    fetch('/admin/api/subscriptions/' + CUSTOMER_ID + '/expire', { method: 'POST' }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Subscription expired', 'success'); loadSubscriptions(); }).catch(function(err) { showToast(err.message, 'danger'); });
 }
 
 function resetPassword() {
-    var newPass = prompt('Enter new password for this customer (min 8 characters):');
-    if (newPass === null) return;
+    var newPass = prompt('Enter new password (min 8 chars):'); if (newPass === null) return;
     if (newPass.length < 8) { showToast('Password must be at least 8 characters', 'danger'); return; }
-    var fd = new FormData();
-    fd.append('new_password', newPass);
+    var fd = new FormData(); fd.append('new_password', newPass);
     fetch('/admin/api/customers/' + CUSTOMER_ID + '/reset-password', { method: 'POST', body: fd }).then(function(r) {
-        if (r.ok) return r.json();
-        return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
-    }).then(function() {
-        showToast('Password reset successfully', 'success');
-    }).catch(function(err) { showToast(err.message, 'danger'); });
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Password reset', 'success'); }).catch(function(err) { showToast(err.message, 'danger'); });
+}
+
+function renameDevice(deviceId, currentName) {
+    var newName = prompt('New device name:', currentName); if (newName === null) return;
+    var fd = new FormData(); fd.append('new_name', newName);
+    fetch('/admin/api/devices/' + deviceId + '/rename', { method: 'PUT', body: fd }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Device renamed', 'success'); loadProfile(); }).catch(function(err) { showToast(err.message, 'danger'); });
+}
+
+function removeDevice(deviceId) {
+    if (!confirm('Remove this device?')) return;
+    fetch('/admin/api/devices/' + deviceId, { method: 'DELETE' }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Device removed', 'success'); loadProfile(); }).catch(function(err) { showToast(err.message, 'danger'); });
 }
 
 function addNote() {
-    var content = document.getElementById('newNoteContent').value.trim();
-    if (!content) return;
-    var fd = new FormData();
-    fd.append('content', content);
+    var content = document.getElementById('newNoteContent').value.trim(); if (!content) return;
+    var fd = new FormData(); fd.append('content', content);
     fetch('/admin/api/customers/' + CUSTOMER_ID + '/notes', { method: 'POST', body: fd }).then(function(r) {
-        if (r.ok || r.status === 201) return r.json();
-        return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
-    }).then(function() {
-        showToast('Note added', 'success');
-        loadProfile();
-    }).catch(function(err) { showToast(err.message, 'danger'); });
+        if (r.ok || r.status === 201) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Note added', 'success'); loadProfile(); }).catch(function(err) { showToast(err.message, 'danger'); });
 }
 
 function editNote(noteId, currentContent) {
-    var newContent = prompt('Edit note:', currentContent);
-    if (newContent === null) return;
-    var fd = new FormData();
-    fd.append('content', newContent);
+    var newContent = prompt('Edit note:', currentContent); if (newContent === null) return;
+    var fd = new FormData(); fd.append('content', newContent);
     fetch('/admin/api/customers/notes/' + noteId, { method: 'PUT', body: fd }).then(function(r) {
-        if (r.ok) return r.json();
-        return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
-    }).then(function() {
-        showToast('Note updated', 'success');
-        loadProfile();
-    }).catch(function(err) { showToast(err.message, 'danger'); });
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Note updated', 'success'); loadProfile(); }).catch(function(err) { showToast(err.message, 'danger'); });
 }
 
 function deleteNote(noteId) {
     if (!confirm('Delete this note?')) return;
     fetch('/admin/api/customers/notes/' + noteId, { method: 'DELETE' }).then(function(r) {
-        if (r.ok) return r.json();
-        return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
-    }).then(function() {
-        showToast('Note deleted', 'success');
-        loadProfile();
-    }).catch(function(err) { showToast(err.message, 'danger'); });
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function() { showToast('Note deleted', 'success'); loadProfile(); }).catch(function(err) { showToast(err.message, 'danger'); });
 }
 
 loadProfile();

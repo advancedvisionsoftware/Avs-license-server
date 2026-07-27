@@ -1137,3 +1137,709 @@ async def api_delete_entitlement(
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     return JSONResponse(result)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 1: Customer Management — Extended APIs
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+@router.put("/api/customers/{customer_id}")
+async def api_update_customer(
+    request: Request,
+    customer_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    form = await request.form()
+    kwargs: dict = {}
+    for field in ("first_name", "last_name", "email", "phone_number", "country", "account_status"):
+        val = form.get(field)
+        if val:
+            kwargs[field] = val
+    for bool_field in ("marketing_email_consent", "marketing_sms_consent"):
+        if bool_field in form:
+            kwargs[bool_field] = form[bool_field].lower() in ("true", "1", "yes")
+    try:
+        result = admin_service.update_customer(db, customer_id, **kwargs)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if result is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return JSONResponse(result)
+
+
+@router.post("/api/customers/{customer_id}/suspend")
+async def api_suspend_customer(
+    request: Request,
+    customer_id: str,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.suspend_customer(db, customer_id, reason=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if result is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return JSONResponse(result)
+
+
+@router.post("/api/customers/{customer_id}/activate")
+async def api_activate_customer(
+    request: Request,
+    customer_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.activate_customer(db, customer_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return JSONResponse(result)
+
+
+@router.delete("/api/customers/{customer_id}")
+async def api_delete_customer(
+    request: Request,
+    customer_id: str,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.delete_customer(db, customer_id, reason=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if result is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return JSONResponse(result)
+
+
+@router.post("/api/customers/{customer_id}/restore")
+async def api_restore_customer(
+    request: Request,
+    customer_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.restore_customer(db, customer_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if result is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return JSONResponse(result)
+
+
+@router.get("/api/customers/{customer_id}/audit-history")
+async def api_customer_audit_history(
+    request: Request,
+    customer_id: str,
+    limit: int = 50,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_customer_audit_history(db, customer_id, limit))
+
+
+@router.get("/api/customers/{customer_id}/subscriptions")
+async def api_customer_subscriptions(
+    request: Request,
+    customer_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.get_customer_subscriptions(db, customer_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return JSONResponse(result)
+
+
+@router.get("/api/customers/{customer_id}/orders")
+async def api_customer_orders(
+    request: Request,
+    customer_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.get_customer_orders(db, customer_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return JSONResponse(result)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 2: License Management — Extended APIs
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+@router.post("/api/licenses/generate")
+async def api_generate_license(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    form = await request.form()
+    customer_id = form.get("customer_id", "")
+    product_id = int(form.get("product_id", 0))
+    edition = form.get("edition", "PROFESSIONAL")
+    activation_type = form.get("activation_type", "LIFETIME")
+    duration_days_str = form.get("duration_days")
+    duration_days = int(duration_days_str) if duration_days_str else None
+    notes = form.get("notes", "")
+    try:
+        result = admin_service.generate_license(
+            db, customer_id, product_id,
+            edition=edition, activation_type=activation_type,
+            duration_days=duration_days, notes=notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result, status_code=201)
+
+
+@router.post("/api/licenses/{license_id}/suspend")
+async def api_suspend_license(
+    request: Request,
+    license_id: int,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.suspend_license(db, license_id, reason=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/licenses/{license_id}/resume")
+async def api_resume_license(
+    request: Request,
+    license_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.resume_license(db, license_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/licenses/{license_id}/revoke")
+async def api_revoke_license(
+    request: Request,
+    license_id: int,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.revoke_license(db, license_id, reason=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.delete("/api/licenses/{license_id}")
+async def api_delete_license(
+    request: Request,
+    license_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.delete_license(db, license_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/licenses/{license_id}/refresh")
+async def api_refresh_license(
+    request: Request,
+    license_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.refresh_license(db, license_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/licenses/{license_id}/regenerate")
+async def api_regenerate_license(
+    request: Request,
+    license_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.regenerate_license(db, license_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.put("/api/licenses/{license_id}/change-expiry")
+async def api_change_license_expiry(
+    request: Request,
+    license_id: int,
+    expires_at: str = Form(...),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        dt = datetime.fromisoformat(expires_at) if expires_at.lower() != "none" else None
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid datetime format")
+    try:
+        result = admin_service.change_license_expiry(db, license_id, dt)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/licenses/{license_id}/extend")
+async def api_extend_license(
+    request: Request,
+    license_id: int,
+    days: int = Form(...),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.extend_license(db, license_id, days)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/licenses/{license_id}/shorten")
+async def api_shorten_license(
+    request: Request,
+    license_id: int,
+    days: int = Form(...),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.shorten_license(db, license_id, days)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 3: Subscription Management — Extended APIs
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+@router.post("/api/subscriptions/{customer_id}/downgrade")
+async def api_downgrade_subscription(
+    request: Request,
+    customer_id: str,
+    reason: str = Form("admin_downgrade"),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.downgrade_to_free(db, customer_id, reason=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/subscriptions/{customer_id}/renew")
+async def api_renew_subscription(
+    request: Request,
+    customer_id: str,
+    duration_days: int = Form(365),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.renew_subscription(db, customer_id, duration_days)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/subscriptions/{customer_id}/extend")
+async def api_extend_subscription(
+    request: Request,
+    customer_id: str,
+    days: int = Form(...),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.extend_subscription(db, customer_id, days)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/subscriptions/{customer_id}/expire")
+async def api_expire_subscription(
+    request: Request,
+    customer_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.expire_subscription(db, customer_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/subscriptions/{customer_id}/cancel")
+async def api_cancel_subscription(
+    request: Request,
+    customer_id: str,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.cancel_subscription(db, customer_id, reason=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 4: Orders — APIs
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+@router.get("/api/orders")
+async def api_list_orders(
+    request: Request,
+    search: str | None = None,
+    status: str | None = None,
+    customer_id: str | None = None,
+    product_id: int | None = None,
+    limit: int = 25,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.list_orders(
+        db, search=search, status=status,
+        customer_id=customer_id, product_id=product_id,
+        limit=limit, offset=offset,
+    ))
+
+
+@router.get("/api/orders/export")
+async def api_export_orders(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> Response:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    csv_data = admin_service.export_orders_csv(db)
+    return Response(
+        content=csv_data,
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=orders.csv"},
+    )
+
+
+@router.get("/api/orders/{order_id}")
+async def api_get_order(
+    request: Request,
+    order_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    result = admin_service.get_order(db, order_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return JSONResponse(result)
+
+
+@router.post("/api/orders/manual")
+async def api_create_manual_order(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    form = await request.form()
+    customer_id = form.get("customer_id", "")
+    product_id = int(form.get("product_id", 0))
+    amount = float(form.get("amount", 0))
+    currency = form.get("currency", "USD")
+    notes = form.get("notes", "")
+    gen_license = form.get("generate_license", "true").lower() in ("true", "1", "yes")
+    duration_days_str = form.get("duration_days")
+    duration_days = int(duration_days_str) if duration_days_str else None
+    try:
+        result = admin_service.create_manual_order(
+            db, customer_id, product_id,
+            amount=amount, currency=currency, notes=notes,
+            generate_license=gen_license, duration_days=duration_days,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result, status_code=201)
+
+
+@router.post("/api/orders/{order_id}/refund")
+async def api_refund_order(
+    request: Request,
+    order_id: int,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.refund_order(db, order_id, reason=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/orders/{order_id}/cancel")
+async def api_cancel_order(
+    request: Request,
+    order_id: int,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.cancel_order(db, order_id, reason=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.get("/orders", response_class=HTMLResponse)
+async def admin_orders_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="orders.html")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 5: Device Management — Extended APIs
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+@router.put("/api/devices/{device_id}/rename")
+async def api_rename_device(
+    request: Request,
+    device_id: str,
+    new_name: str = Form(...),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.rename_device(db, device_id, new_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/devices/{device_id}/disable")
+async def api_disable_device(
+    request: Request,
+    device_id: str,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.disable_device(db, device_id, reason=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/devices/{device_id}/enable")
+async def api_enable_device(
+    request: Request,
+    device_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.enable_device(db, device_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/devices/{device_id}/force-logout")
+async def api_force_logout_device(
+    request: Request,
+    device_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.force_logout_device(db, device_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.post("/api/devices/{device_id}/refresh-sync")
+async def api_refresh_device_sync(
+    request: Request,
+    device_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.refresh_device_sync(db, device_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@router.get("/api/devices/{device_id}/activity")
+async def api_device_activity(
+    request: Request,
+    device_id: str,
+    limit: int = 50,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_device_activity(db, device_id, limit))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 7: Dashboard Analytics — Enhanced API
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+@router.get("/api/dashboard/enhanced")
+async def api_enhanced_dashboard(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse(admin_service.get_enhanced_dashboard_stats(db))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 9: Bulk Operations APIs
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+@router.post("/api/bulk/customers/suspend")
+async def api_bulk_suspend_customers(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    form = await request.form()
+    ids = form.getlist("customer_ids")
+    return JSONResponse(admin_service.bulk_suspend_customers(db, ids))
+
+
+@router.post("/api/bulk/customers/activate")
+async def api_bulk_activate_customers(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    form = await request.form()
+    ids = form.getlist("customer_ids")
+    return JSONResponse(admin_service.bulk_activate_customers(db, ids))
+
+
+@router.post("/api/bulk/customers/delete")
+async def api_bulk_delete_customers(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    form = await request.form()
+    ids = form.getlist("customer_ids")
+    reason = form.get("reason", "bulk_delete")
+    return JSONResponse(admin_service.bulk_delete_customers(db, ids, reason=reason))
+
+
+@router.post("/api/bulk/licenses/extend")
+async def api_bulk_extend_licenses(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    form = await request.form()
+    ids = [int(x) for x in form.getlist("license_ids")]
+    days = int(form.get("days", 30))
+    return JSONResponse(admin_service.bulk_extend_licenses(db, ids, days))
+
+
+@router.post("/api/bulk/licenses/revoke")
+async def api_bulk_revoke_licenses(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    form = await request.form()
+    ids = [int(x) for x in form.getlist("license_ids")]
+    reason = form.get("reason", "bulk_revoke")
+    return JSONResponse(admin_service.bulk_revoke_licenses(db, ids, reason=reason))
+
+
+@router.post("/api/bulk/devices/remove")
+async def api_bulk_remove_devices(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    form = await request.form()
+    ids = form.getlist("device_ids")
+    return JSONResponse(admin_service.bulk_remove_devices(db, ids))

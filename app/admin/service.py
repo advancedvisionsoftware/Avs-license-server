@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -1882,3 +1883,1252 @@ def test_storage_connection_db(session: Session) -> dict[str, Any]:
         return {"backend": "gcs", "connected": True, "bucket": bucket, "project": project,
                 "message": f"Configuration present for bucket '{bucket}'"}
     return {"backend": backend, "connected": False, "message": f"Unknown storage backend: {backend}"}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 1: Customer Management — Extended Admin APIs
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+def update_customer(
+    session: Session,
+    customer_id: str,
+    *,
+    first_name: str | None = None,
+    last_name: str | None = None,
+    email: str | None = None,
+    phone_number: str | None = None,
+    country: str | None = None,
+    account_status: str | None = None,
+    marketing_email_consent: bool | None = None,
+    marketing_sms_consent: bool | None = None,
+) -> dict[str, Any] | None:
+    """Update customer profile fields. Only non-None fields are changed."""
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        return None
+
+    changes: dict[str, Any] = {}
+    if first_name is not None and first_name != acct.first_name:
+        changes["first_name"] = {"old": acct.first_name, "new": first_name}
+        acct.first_name = first_name
+    if last_name is not None and last_name != acct.last_name:
+        changes["last_name"] = {"old": acct.last_name, "new": last_name}
+        acct.last_name = last_name
+    if email is not None and email != acct.email:
+        existing = session.execute(
+            select(CustomerAccount).where(
+                CustomerAccount.email == email, CustomerAccount.id != customer_id
+            )
+        ).scalar_one_or_none()
+        if existing:
+            raise ValueError(f"Email '{email}' is already in use by another customer")
+        changes["email"] = {"old": acct.email, "new": email}
+        acct.email = email
+    if phone_number is not None and phone_number != acct.phone_number:
+        existing = session.execute(
+            select(CustomerAccount).where(
+                CustomerAccount.phone_number == phone_number, CustomerAccount.id != customer_id
+            )
+        ).scalar_one_or_none()
+        if existing:
+            raise ValueError(f"Phone '{phone_number}' is already in use by another customer")
+        changes["phone_number"] = {"old": acct.phone_number, "new": phone_number}
+        acct.phone_number = phone_number
+    if country is not None and country != acct.country:
+        changes["country"] = {"old": acct.country, "new": country}
+        acct.country = country
+    if account_status is not None and account_status != acct.account_status:
+        changes["account_status"] = {"old": acct.account_status, "new": account_status}
+        acct.account_status = account_status
+    if marketing_email_consent is not None and marketing_email_consent != acct.marketing_email_consent:
+        changes["marketing_email_consent"] = {"old": acct.marketing_email_consent, "new": marketing_email_consent}
+        acct.marketing_email_consent = marketing_email_consent
+    if marketing_sms_consent is not None and marketing_sms_consent != acct.marketing_sms_consent:
+        changes["marketing_sms_consent"] = {"old": acct.marketing_sms_consent, "new": marketing_sms_consent}
+        acct.marketing_sms_consent = marketing_sms_consent
+
+    if not changes:
+        return {"success": True, "customer_id": customer_id, "changes": {}, "message": "No changes"}
+
+    _create_admin_audit_log(
+        session, action="admin.customer.update",
+        description=f"Admin updated customer {acct.email}: {', '.join(changes.keys())}",
+        entity_type="customer", entity_id=customer_id,
+        metadata={"changes": changes},
+    )
+    session.commit()
+    return {"success": True, "customer_id": customer_id, "changes": changes, "message": f"Updated {len(changes)} field(s)"}
+
+
+def suspend_customer(session: Session, customer_id: str, reason: str = "") -> dict[str, Any] | None:
+    """Suspend a customer account. Sets status to SUSPENDED."""
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        return None
+    if acct.account_status == "DELETED":
+        raise ValueError("Cannot suspend a deleted customer")
+    old_status = acct.account_status
+    acct.account_status = "SUSPENDED"
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.customer.suspend",
+        description=f"Admin suspended customer {acct.email}" + (f": {reason}" if reason else ""),
+        entity_type="customer", entity_id=customer_id,
+        metadata={"old_status": old_status, "new_status": "SUSPENDED", "reason": reason},
+    )
+    session.commit()
+    return {"success": True, "customer_id": customer_id, "status": "SUSPENDED"}
+
+
+def activate_customer(session: Session, customer_id: str) -> dict[str, Any] | None:
+    """Activate a customer account. Sets status to ACTIVE."""
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        return None
+    old_status = acct.account_status
+    acct.account_status = "ACTIVE"
+    acct.failed_login_attempts = 0
+    acct.account_locked_until = None
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.customer.activate",
+        description=f"Admin activated customer {acct.email}",
+        entity_type="customer", entity_id=customer_id,
+        metadata={"old_status": old_status, "new_status": "ACTIVE"},
+    )
+    session.commit()
+    return {"success": True, "customer_id": customer_id, "status": "ACTIVE"}
+
+
+def delete_customer(session: Session, customer_id: str, reason: str = "") -> dict[str, Any] | None:
+    """Soft-delete a customer account. Sets status to DELETED and deleted_at timestamp."""
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        return None
+    if acct.account_status == "DELETED":
+        raise ValueError("Customer is already deleted")
+    old_status = acct.account_status
+    acct.account_status = "DELETED"
+    acct.deleted_at = datetime.now(timezone.utc)
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.customer.delete",
+        description=f"Admin soft-deleted customer {acct.email}" + (f": {reason}" if reason else ""),
+        entity_type="customer", entity_id=customer_id,
+        metadata={"old_status": old_status, "reason": reason},
+    )
+    session.commit()
+    return {"success": True, "customer_id": customer_id, "status": "DELETED"}
+
+
+def restore_customer(session: Session, customer_id: str) -> dict[str, Any] | None:
+    """Restore a soft-deleted customer account."""
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        return None
+    if acct.account_status != "DELETED":
+        raise ValueError("Customer is not deleted")
+    acct.account_status = "ACTIVE"
+    acct.deleted_at = None
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.customer.restore",
+        description=f"Admin restored customer {acct.email}",
+        entity_type="customer", entity_id=customer_id,
+        metadata={"new_status": "ACTIVE"},
+    )
+    session.commit()
+    return {"success": True, "customer_id": customer_id, "status": "ACTIVE"}
+
+
+def get_customer_audit_history(session: Session, customer_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    """Get audit log entries for a specific customer."""
+    entries = session.execute(
+        select(AuditLog).where(
+            AuditLog.entity_id == customer_id,
+        ).order_by(AuditLog.timestamp.desc()).limit(limit)
+    ).scalars().all()
+    return [
+        {
+            "id": e.id,
+            "timestamp": _ensure_aware(e.timestamp).isoformat() if e.timestamp else None,
+            "action": e.action,
+            "description": e.description,
+            "performed_by": e.performed_by,
+            "entity_type": e.entity_type,
+            "entity_id": e.entity_id,
+        }
+        for e in entries
+    ]
+
+
+def get_customer_subscriptions(session: Session, customer_id: str) -> list[dict[str, Any]] | None:
+    """Get all subscriptions for a customer."""
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        return None
+    subs = session.execute(
+        select(CustomerSubscription).where(
+            CustomerSubscription.customer_id == customer_id
+        ).order_by(CustomerSubscription.created_at.desc())
+    ).scalars().all()
+    return [
+        {
+            "id": s.id,
+            "uuid": s.uuid,
+            "plan": s.plan,
+            "status": s.status,
+            "started_at": _ensure_aware(s.started_at).isoformat() if s.started_at else None,
+            "expires_at": _ensure_aware(s.expires_at).isoformat() if s.expires_at else None,
+            "ended_at": _ensure_aware(s.ended_at).isoformat() if s.ended_at else None,
+            "upgrade_reason": s.upgrade_reason,
+            "created_at": _ensure_aware(s.created_at).isoformat() if s.created_at else None,
+        }
+        for s in subs
+    ]
+
+
+def get_customer_orders(session: Session, customer_id: str) -> list[dict[str, Any]] | None:
+    """Get all orders for a customer."""
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        return None
+    from app.models.order import Order
+    orders = session.execute(
+        select(Order).where(Order.customer_id == customer_id)
+        .order_by(Order.created_at.desc())
+    ).scalars().all()
+    return [_order_to_dict(o) for o in orders]
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 2: License Management — Extended Admin APIs
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+def generate_license(
+    session: Session,
+    customer_id: str,
+    product_id: int,
+    *,
+    edition: str = "PROFESSIONAL",
+    activation_type: str = "LIFETIME",
+    duration_days: int | None = None,
+    notes: str = "",
+) -> dict[str, Any]:
+    """Generate a new license for a customer from admin panel.
+
+    Creates entitlement + license in a single transaction.
+    """
+    from app.customer.license_service import LicenseService
+    from app.models.customer_entitlement import (
+        CustomerEntitlement, Edition, EntitlementSource,
+        EntitlementStatus, ActivationType,
+    )
+
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        raise ValueError(f"Customer {customer_id} not found")
+
+    product = session.get(Product, product_id)
+    if product is None:
+        raise ValueError(f"Product {product_id} not found")
+
+    expires_at = None
+    if duration_days is not None and duration_days > 0:
+        expires_at = datetime.now(timezone.utc) + timedelta(days=duration_days)
+
+    existing_ent = session.execute(
+        select(CustomerEntitlement).where(
+            CustomerEntitlement.customer_id == customer_id,
+            CustomerEntitlement.product_id == product_id,
+            CustomerEntitlement.status == EntitlementStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if existing_ent is None:
+        entitlement = CustomerEntitlement(
+            customer_id=customer_id,
+            product_id=product_id,
+            edition=edition,
+            status=EntitlementStatus.ACTIVE.value,
+            source=EntitlementSource.ADMIN.value,
+            activation_type=activation_type,
+            valid_from=datetime.now(timezone.utc),
+            valid_until=expires_at,
+        )
+        session.add(entitlement)
+        session.flush()
+    else:
+        existing_ent.edition = edition
+        existing_ent.activation_type = activation_type
+        existing_ent.valid_until = expires_at
+        session.flush()
+        entitlement = existing_ent
+
+    license_result = LicenseService.issueLicense(session, customer_id, product.internal_code)
+    license_uuid = license_result.get("license", {}).get("uuid")
+    db_license = None
+    if license_uuid:
+        db_license = session.execute(
+            select(EntitlementLicense).where(EntitlementLicense.uuid == license_uuid)
+        ).scalar_one_or_none()
+
+    _create_admin_audit_log(
+        session, action="admin.license.generate",
+        description=f"Admin generated license for {acct.email}, product={product.name}",
+        entity_type="license", entity_id=str(db_license.id) if db_license else "",
+        metadata={"customer_id": customer_id, "product_id": product_id, "edition": edition,
+                  "activation_type": activation_type, "duration_days": duration_days, "notes": notes},
+    )
+    session.commit()
+    return {
+        "success": True,
+        "customer_id": customer_id,
+        "license": license_result.get("license"),
+        "license_id": db_license.id if db_license else None,
+        "issued": license_result.get("issued", False),
+    }
+
+
+def suspend_license(session: Session, license_id: int, reason: str = "") -> dict[str, Any]:
+    """Suspend a license. Sets status to SUSPENDED."""
+    lic = session.get(EntitlementLicense, license_id)
+    if lic is None:
+        raise ValueError(f"License {license_id} not found")
+    if lic.status == LicenseStatus.REVOKED.value:
+        raise ValueError("Cannot suspend a revoked license")
+    old_status = lic.status
+    lic.status = LicenseStatus.SUSPENDED.value
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.license.suspend",
+        description=f"Admin suspended license {lic.license_key}" + (f": {reason}" if reason else ""),
+        entity_type="license", entity_id=str(license_id),
+        license_=lic,
+        metadata={"old_status": old_status, "reason": reason},
+    )
+    session.commit()
+    return {"success": True, "license_id": license_id, "status": "SUSPENDED"}
+
+
+def resume_license(session: Session, license_id: int) -> dict[str, Any]:
+    """Resume a suspended license. Sets status back to ACTIVE."""
+    lic = session.get(EntitlementLicense, license_id)
+    if lic is None:
+        raise ValueError(f"License {license_id} not found")
+    if lic.status != LicenseStatus.SUSPENDED.value:
+        raise ValueError("Can only resume a suspended license")
+    lic.status = LicenseStatus.ACTIVE.value
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.license.resume",
+        description=f"Admin resumed license {lic.license_key}",
+        entity_type="license", entity_id=str(license_id),
+        license_=lic,
+        metadata={"old_status": "SUSPENDED", "new_status": "ACTIVE"},
+    )
+    session.commit()
+    return {"success": True, "license_id": license_id, "status": "ACTIVE"}
+
+
+def revoke_license(session: Session, license_id: int, reason: str = "") -> dict[str, Any]:
+    """Revoke a license. Sets status to REVOKED."""
+    lic = session.get(EntitlementLicense, license_id)
+    if lic is None:
+        raise ValueError(f"License {license_id} not found")
+    old_status = lic.status
+    lic.status = LicenseStatus.REVOKED.value
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.license.revoke",
+        description=f"Admin revoked license {lic.license_key}" + (f": {reason}" if reason else ""),
+        entity_type="license", entity_id=str(license_id),
+        license_=lic,
+        metadata={"old_status": old_status, "reason": reason},
+    )
+    session.commit()
+    return {"success": True, "license_id": license_id, "status": "REVOKED"}
+
+
+def delete_license(session: Session, license_id: int) -> dict[str, Any]:
+    """Delete a license (hard delete). Use with caution."""
+    lic = session.get(EntitlementLicense, license_id)
+    if lic is None:
+        raise ValueError(f"License {license_id} not found")
+    license_key = lic.license_key
+    session.delete(lic)
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.license.delete",
+        description=f"Admin deleted license {license_key}",
+        entity_type="license", entity_id=str(license_id),
+        metadata={"license_key": license_key},
+    )
+    session.commit()
+    return {"success": True, "license_id": license_id, "deleted": True}
+
+
+def refresh_license(session: Session, license_id: int) -> dict[str, Any]:
+    """Refresh a license — updates last_refreshed_at and re-signs."""
+    from app.customer.license_signer import LicenseSigner
+    from app.customer.license_service import _build_license_payload
+
+    lic = session.get(EntitlementLicense, license_id)
+    if lic is None:
+        raise ValueError(f"License {license_id} not found")
+    now = datetime.now(timezone.utc)
+    lic.last_refreshed_at = now
+    signer = LicenseSigner()
+    lic.signature = signer.sign(_build_license_payload(lic))
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.license.refresh",
+        description=f"Admin refreshed license {lic.license_key}",
+        entity_type="license", entity_id=str(license_id),
+        license_=lic,
+    )
+    session.commit()
+    return {"success": True, "license_id": license_id, "last_refreshed_at": _ensure_aware(now).isoformat()}
+
+
+def regenerate_license(session: Session, license_id: int) -> dict[str, Any]:
+    """Regenerate a license — revokes old one and issues a new one."""
+    from app.customer.license_service import LicenseService
+
+    lic = session.get(EntitlementLicense, license_id)
+    if lic is None:
+        raise ValueError(f"License {license_id} not found")
+    old_key = lic.license_key
+    result = LicenseService.reissue(session, license_id)
+    _create_admin_audit_log(
+        session, action="admin.license.regenerate",
+        description=f"Admin regenerated license (old: {old_key} → new: {result.get('license_key', '')})",
+        entity_type="license", entity_id=str(result.get("id", "")),
+        license_=lic,
+        metadata={"old_license_key": old_key, "new_license_id": result.get("id")},
+    )
+    session.commit()
+    return {"success": True, "old_key": old_key, "license": result}
+
+
+def change_license_expiry(session: Session, license_id: int, expires_at: datetime | None) -> dict[str, Any]:
+    """Change the expiration date of a license. Pass None for lifetime."""
+    lic = session.get(EntitlementLicense, license_id)
+    if lic is None:
+        raise ValueError(f"License {license_id} not found")
+    old_expires = _ensure_aware(lic.expires_at).isoformat() if lic.expires_at else None
+    lic.expires_at = expires_at
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.license.change_expiry",
+        description=f"Admin changed license {lic.license_key} expiry",
+        entity_type="license", entity_id=str(license_id),
+        license_=lic,
+        metadata={"old_expires_at": old_expires,
+                  "new_expires_at": _ensure_aware(expires_at).isoformat() if expires_at else None},
+    )
+    session.commit()
+    return {"success": True, "license_id": license_id,
+            "expires_at": _ensure_aware(lic.expires_at).isoformat() if lic.expires_at else None}
+
+
+def extend_license(session: Session, license_id: int, days: int) -> dict[str, Any]:
+    """Extend a license's expiration by N days."""
+    lic = session.get(EntitlementLicense, license_id)
+    if lic is None:
+        raise ValueError(f"License {license_id} not found")
+    old_expires = lic.expires_at
+    base = old_expires if old_expires and _ensure_aware(old_expires) > datetime.now(timezone.utc) else datetime.now(timezone.utc)
+    new_expires = base + timedelta(days=days)
+    lic.expires_at = new_expires
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.license.extend",
+        description=f"Admin extended license {lic.license_key} by {days} days",
+        entity_type="license", entity_id=str(license_id),
+        license_=lic,
+        metadata={"old_expires_at": _ensure_aware(old_expires).isoformat() if old_expires else None,
+                  "new_expires_at": _ensure_aware(new_expires).isoformat(),
+                  "days_added": days},
+    )
+    session.commit()
+    return {"success": True, "license_id": license_id,
+            "expires_at": _ensure_aware(new_expires).isoformat()}
+
+
+def shorten_license(session: Session, license_id: int, days: int) -> dict[str, Any]:
+    """Shorten a license's expiration by N days."""
+    lic = session.get(EntitlementLicense, license_id)
+    if lic is None:
+        raise ValueError(f"License {license_id} not found")
+    if lic.expires_at is None:
+        raise ValueError("Cannot shorten a lifetime license")
+    old_expires = lic.expires_at
+    new_expires = _ensure_aware(old_expires) - timedelta(days=days)
+    if new_expires < datetime.now(timezone.utc):
+        raise ValueError("New expiration date would be in the past")
+    lic.expires_at = new_expires
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.license.shorten",
+        description=f"Admin shortened license {lic.license_key} by {days} days",
+        entity_type="license", entity_id=str(license_id),
+        license_=lic,
+        metadata={"old_expires_at": _ensure_aware(old_expires).isoformat(),
+                  "new_expires_at": _ensure_aware(new_expires).isoformat(),
+                  "days_removed": days},
+    )
+    session.commit()
+    return {"success": True, "license_id": license_id,
+            "expires_at": _ensure_aware(new_expires).isoformat()}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 3: Subscription Management — Extended Admin APIs
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+def downgrade_to_free(session: Session, customer_id: str, reason: str = "admin_downgrade") -> dict[str, Any]:
+    """Downgrade a customer from PROFESSIONAL to FREE."""
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        raise ValueError(f"Customer {customer_id} not found")
+
+    current_sub = session.execute(
+        select(CustomerSubscription).where(
+            CustomerSubscription.customer_id == customer_id,
+            CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if current_sub is None:
+        raise ValueError("No active subscription found")
+    if current_sub.plan == SubscriptionPlan.FREE.value:
+        raise ValueError("Customer is already on FREE plan")
+
+    current_sub.status = SubscriptionStatus.CANCELLED.value
+    current_sub.ended_at = datetime.now(timezone.utc)
+    current_sub.upgrade_reason = reason
+    session.flush()
+
+    new_sub = CustomerSubscription(
+        customer_id=customer_id,
+        plan=SubscriptionPlan.FREE.value,
+        status=SubscriptionStatus.ACTIVE.value,
+    )
+    session.add(new_sub)
+    session.flush()
+
+    active_lic = session.execute(
+        select(EntitlementLicense).where(
+            EntitlementLicense.customer_id == customer_id,
+            EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+    if active_lic:
+        active_lic.status = LicenseStatus.REVOKED.value
+
+    _create_admin_audit_log(
+        session, action="admin.subscription.downgrade",
+        description=f"Admin downgraded customer {acct.email} to FREE",
+        entity_type="subscription", entity_id=str(new_sub.id),
+        metadata={"customer_id": customer_id, "reason": reason,
+                  "old_sub_id": current_sub.id, "new_sub_id": new_sub.id},
+    )
+    session.commit()
+    return {"success": True, "customer_id": customer_id, "plan": "FREE", "subscription_id": new_sub.id}
+
+
+def renew_subscription(session: Session, customer_id: str, duration_days: int = 365) -> dict[str, Any]:
+    """Renew a customer's subscription by extending the expiration date."""
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        raise ValueError(f"Customer {customer_id} not found")
+
+    sub = session.execute(
+        select(CustomerSubscription).where(
+            CustomerSubscription.customer_id == customer_id,
+            CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if sub is None:
+        raise ValueError("No active subscription found")
+    if sub.plan == SubscriptionPlan.FREE.value:
+        raise ValueError("Cannot renew a FREE subscription")
+
+    old_expires = sub.expires_at
+    base = old_expires if old_expires and _ensure_aware(old_expires) > datetime.now(timezone.utc) else datetime.now(timezone.utc)
+    new_expires = base + timedelta(days=duration_days)
+    sub.expires_at = new_expires
+    session.flush()
+
+    _create_admin_audit_log(
+        session, action="admin.subscription.renew",
+        description=f"Admin renewed subscription for {acct.email} by {duration_days} days",
+        entity_type="subscription", entity_id=str(sub.id),
+        metadata={"customer_id": customer_id, "days": duration_days,
+                  "old_expires_at": _ensure_aware(old_expires).isoformat() if old_expires else None,
+                  "new_expires_at": _ensure_aware(new_expires).isoformat()},
+    )
+    session.commit()
+    return {"success": True, "customer_id": customer_id, "subscription_id": sub.id,
+            "expires_at": _ensure_aware(new_expires).isoformat()}
+
+
+def extend_subscription(session: Session, customer_id: str, days: int) -> dict[str, Any]:
+    """Extend a subscription's expiration by N days."""
+    return renew_subscription(session, customer_id, days)
+
+
+def expire_subscription(session: Session, customer_id: str) -> dict[str, Any]:
+    """Force-expire a customer's subscription immediately."""
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        raise ValueError(f"Customer {customer_id} not found")
+
+    sub = session.execute(
+        select(CustomerSubscription).where(
+            CustomerSubscription.customer_id == customer_id,
+            CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if sub is None:
+        raise ValueError("No active subscription found")
+
+    old_status = sub.status
+    sub.status = SubscriptionStatus.EXPIRED.value
+    sub.ended_at = datetime.now(timezone.utc)
+    sub.expires_at = datetime.now(timezone.utc)
+    session.flush()
+
+    _create_admin_audit_log(
+        session, action="admin.subscription.expire",
+        description=f"Admin expired subscription for {acct.email}",
+        entity_type="subscription", entity_id=str(sub.id),
+        metadata={"customer_id": customer_id, "old_status": old_status},
+    )
+    session.commit()
+    return {"success": True, "customer_id": customer_id, "subscription_id": sub.id, "status": "EXPIRED"}
+
+
+def cancel_subscription(session: Session, customer_id: str, reason: str = "") -> dict[str, Any]:
+    """Cancel a customer's subscription."""
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        raise ValueError(f"Customer {customer_id} not found")
+
+    sub = session.execute(
+        select(CustomerSubscription).where(
+            CustomerSubscription.customer_id == customer_id,
+            CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if sub is None:
+        raise ValueError("No active subscription found")
+
+    old_status = sub.status
+    sub.status = SubscriptionStatus.CANCELLED.value
+    sub.ended_at = datetime.now(timezone.utc)
+    sub.upgrade_reason = reason or "admin_cancel"
+    session.flush()
+
+    _create_admin_audit_log(
+        session, action="admin.subscription.cancel",
+        description=f"Admin cancelled subscription for {acct.email}" + (f": {reason}" if reason else ""),
+        entity_type="subscription", entity_id=str(sub.id),
+        metadata={"customer_id": customer_id, "old_status": old_status, "reason": reason},
+    )
+    session.commit()
+    return {"success": True, "customer_id": customer_id, "subscription_id": sub.id, "status": "CANCELLED"}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 4: Orders — Admin APIs
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+def _order_to_dict(o: "Order") -> dict[str, Any]:
+    return {
+        "id": o.id,
+        "uuid": o.uuid,
+        "customer_id": o.customer_id,
+        "customer_email": o.customer.email if o.customer else None,
+        "customer_name": f"{o.customer.first_name} {o.customer.last_name}" if o.customer else None,
+        "product_id": o.product_id,
+        "product_name": o.product.name if o.product else None,
+        "subscription_id": o.subscription_id,
+        "license_id": o.license_id,
+        "amount": float(o.amount),
+        "currency": o.currency,
+        "payment_provider": o.payment_provider,
+        "transaction_id": o.transaction_id,
+        "status": o.status,
+        "purchase_date": _ensure_aware(o.purchase_date).isoformat() if o.purchase_date else None,
+        "renewal_date": _ensure_aware(o.renewal_date).isoformat() if o.renewal_date else None,
+        "invoice_number": o.invoice_number,
+        "invoice_url": o.invoice_url,
+        "notes": o.notes,
+        "license_generated": o.license_generated,
+        "subscription_created": o.subscription_created,
+        "created_at": _ensure_aware(o.created_at).isoformat() if o.created_at else None,
+        "updated_at": _ensure_aware(o.updated_at).isoformat() if o.updated_at else None,
+    }
+
+
+def list_orders(
+    session: Session,
+    *,
+    search: str | None = None,
+    status: str | None = None,
+    customer_id: str | None = None,
+    product_id: int | None = None,
+    limit: int = 25,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """List orders with optional filters."""
+    from app.models.order import Order
+
+    query = select(Order).join(CustomerAccount, Order.customer_id == CustomerAccount.id)
+    count_query = select(sa_func.count()).select_from(Order)
+
+    if search:
+        pattern = f"%{search}%"
+        query = query.where(
+            or_(
+                CustomerAccount.email.ilike(pattern),
+                CustomerAccount.first_name.ilike(pattern),
+                CustomerAccount.last_name.ilike(pattern),
+                Order.invoice_number.ilike(pattern),
+                Order.transaction_id.ilike(pattern),
+                Order.uuid.ilike(pattern),
+            )
+        )
+        count_query = count_query.where(
+            Order.id.in_(
+                select(Order.id).join(CustomerAccount, Order.customer_id == CustomerAccount.id).where(
+                    or_(
+                        CustomerAccount.email.ilike(pattern),
+                        CustomerAccount.first_name.ilike(pattern),
+                        CustomerAccount.last_name.ilike(pattern),
+                        Order.invoice_number.ilike(pattern),
+                        Order.transaction_id.ilike(pattern),
+                        Order.uuid.ilike(pattern),
+                    )
+                )
+            )
+        )
+
+    if status:
+        query = query.where(Order.status == status.upper())
+        count_query = count_query.where(Order.status == status.upper())
+    if customer_id:
+        query = query.where(Order.customer_id == customer_id)
+        count_query = count_query.where(Order.customer_id == customer_id)
+    if product_id:
+        query = query.where(Order.product_id == product_id)
+        count_query = count_query.where(Order.product_id == product_id)
+
+    total = session.execute(count_query).scalar_one()
+    orders = session.execute(
+        query.order_by(Order.created_at.desc()).limit(limit).offset(offset)
+    ).scalars().all()
+
+    return {"items": [_order_to_dict(o) for o in orders], "total": total, "limit": limit, "offset": offset}
+
+
+def get_order(session: Session, order_id: int) -> dict[str, Any] | None:
+    """Get a single order by ID."""
+    from app.models.order import Order
+    o = session.get(Order, order_id)
+    if o is None:
+        return None
+    return _order_to_dict(o)
+
+
+def create_manual_order(
+    session: Session,
+    customer_id: str,
+    product_id: int,
+    *,
+    amount: float = 0.0,
+    currency: str = "USD",
+    notes: str = "",
+    generate_license: bool = True,
+    duration_days: int | None = None,
+) -> dict[str, Any]:
+    """Create a manual order from admin panel. Optionally generates license."""
+    from app.models.order import Order, OrderStatus, PaymentProvider
+
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        raise ValueError(f"Customer {customer_id} not found")
+    product = session.get(Product, product_id)
+    if product is None:
+        raise ValueError(f"Product {product_id} not found")
+
+    invoice_num = f"INV-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{secrets.token_hex(4).upper()}"
+
+    order = Order(
+        customer_id=customer_id,
+        product_id=product_id,
+        amount=amount,
+        currency=currency,
+        payment_provider=PaymentProvider.MANUAL.value,
+        status=OrderStatus.COMPLETED.value,
+        invoice_number=invoice_num,
+        notes=notes,
+        purchase_date=datetime.now(timezone.utc),
+    )
+    session.add(order)
+    session.flush()
+
+    license_data = None
+    if generate_license:
+        try:
+            result = generate_license(
+                session, customer_id, product_id,
+                duration_days=duration_days,
+            )
+            license_data = result.get("license")
+            order.license_generated = True
+            if result.get("license_id"):
+                order.license_id = result["license_id"]
+            session.flush()
+        except Exception:
+            pass
+
+    _create_admin_audit_log(
+        session, action="admin.order.create_manual",
+        description=f"Admin created manual order for {acct.email}, product={product.name}",
+        entity_type="order", entity_id=str(order.id),
+        metadata={"customer_id": customer_id, "product_id": product_id, "amount": amount,
+                  "generate_license": generate_license},
+    )
+    session.commit()
+    return {"success": True, "order": _order_to_dict(order), "license": license_data}
+
+
+def refund_order(session: Session, order_id: int, reason: str = "") -> dict[str, Any]:
+    """Refund an order. Sets status to REFUNDED."""
+    from app.models.order import Order, OrderStatus
+
+    o = session.get(Order, order_id)
+    if o is None:
+        raise ValueError(f"Order {order_id} not found")
+    if o.status == OrderStatus.REFUNDED.value:
+        raise ValueError("Order is already refunded")
+    old_status = o.status
+    o.status = OrderStatus.REFUNDED.value
+    o.notes = (o.notes or "") + f"\n[REFUND] {reason}" if reason else o.notes
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.order.refund",
+        description=f"Admin refunded order {o.invoice_number}" + (f": {reason}" if reason else ""),
+        entity_type="order", entity_id=str(order_id),
+        metadata={"old_status": old_status, "reason": reason},
+    )
+    session.commit()
+    return {"success": True, "order_id": order_id, "status": "REFUNDED"}
+
+
+def cancel_order(session: Session, order_id: int, reason: str = "") -> dict[str, Any]:
+    """Cancel an order. Sets status to CANCELLED."""
+    from app.models.order import Order, OrderStatus
+
+    o = session.get(Order, order_id)
+    if o is None:
+        raise ValueError(f"Order {order_id} not found")
+    if o.status in (OrderStatus.CANCELLED.value, OrderStatus.REFUNDED.value):
+        raise ValueError(f"Order is already {o.status.lower()}")
+    old_status = o.status
+    o.status = OrderStatus.CANCELLED.value
+    o.notes = (o.notes or "") + f"\n[CANCEL] {reason}" if reason else o.notes
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.order.cancel",
+        description=f"Admin cancelled order {o.invoice_number}" + (f": {reason}" if reason else ""),
+        entity_type="order", entity_id=str(order_id),
+        metadata={"old_status": old_status, "reason": reason},
+    )
+    session.commit()
+    return {"success": True, "order_id": order_id, "status": "CANCELLED"}
+
+
+def export_orders_csv(session: Session) -> str:
+    """Export all orders as CSV."""
+    from app.models.order import Order
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "ID", "UUID", "Invoice #", "Customer", "Email", "Product",
+        "Amount", "Currency", "Provider", "Status", "Purchase Date",
+        "Renewal Date", "Transaction ID", "Created At",
+    ])
+    orders = session.execute(
+        select(Order).order_by(Order.created_at.desc())
+    ).scalars().all()
+    for o in orders:
+        writer.writerow([
+            o.id, o.uuid, o.invoice_number or "",
+            f"{o.customer.first_name} {o.customer.last_name}" if o.customer else "",
+            o.customer.email if o.customer else "",
+            o.product.name if o.product else "",
+            float(o.amount), o.currency, o.payment_provider, o.status,
+            _ensure_aware(o.purchase_date).isoformat() if o.purchase_date else "",
+            _ensure_aware(o.renewal_date).isoformat() if o.renewal_date else "",
+            o.transaction_id or "",
+            _ensure_aware(o.created_at).isoformat() if o.created_at else "",
+        ])
+    return output.getvalue()
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 5: Device Management — Extended Admin APIs
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+def rename_device(session: Session, device_id: str, new_name: str) -> dict[str, Any]:
+    """Rename a device."""
+    import uuid as uuid_mod
+    try:
+        did = uuid_mod.UUID(device_id)
+    except (ValueError, TypeError):
+        raise ValueError("Invalid device ID")
+    dev = session.get(Device, did)
+    if dev is None:
+        raise ValueError(f"Device {device_id} not found")
+    old_name = dev.device_name
+    dev.device_name = new_name
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.device.rename",
+        description=f"Admin renamed device {dev.device_fingerprint}",
+        entity_type="device", entity_id=str(did),
+        metadata={"old_name": old_name, "new_name": new_name},
+    )
+    session.commit()
+    return {"success": True, "device_id": str(did), "device_name": new_name}
+
+
+def disable_device(session: Session, device_id: str, reason: str = "") -> dict[str, Any]:
+    """Disable a device. Sets status to 'disabled'."""
+    import uuid as uuid_mod
+    try:
+        did = uuid_mod.UUID(device_id)
+    except (ValueError, TypeError):
+        raise ValueError("Invalid device ID")
+    dev = session.get(Device, did)
+    if dev is None:
+        raise ValueError(f"Device {device_id} not found")
+    old_status = dev.status
+    dev.status = "disabled"
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.device.disable",
+        description=f"Admin disabled device {dev.device_fingerprint}" + (f": {reason}" if reason else ""),
+        entity_type="device", entity_id=str(did),
+        metadata={"old_status": old_status, "reason": reason},
+    )
+    session.commit()
+    return {"success": True, "device_id": str(did), "status": "disabled"}
+
+
+def enable_device(session: Session, device_id: str) -> dict[str, Any]:
+    """Re-enable a disabled device. Sets status to 'active'."""
+    import uuid as uuid_mod
+    try:
+        did = uuid_mod.UUID(device_id)
+    except (ValueError, TypeError):
+        raise ValueError("Invalid device ID")
+    dev = session.get(Device, did)
+    if dev is None:
+        raise ValueError(f"Device {device_id} not found")
+    old_status = dev.status
+    dev.status = "active"
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.device.enable",
+        description=f"Admin enabled device {dev.device_fingerprint}",
+        entity_type="device", entity_id=str(did),
+        metadata={"old_status": old_status, "new_status": "active"},
+    )
+    session.commit()
+    return {"success": True, "device_id": str(did), "status": "active"}
+
+
+def force_logout_device(session: Session, device_id: str) -> dict[str, Any]:
+    """Force logout a device — deactivates and clears last_seen."""
+    import uuid as uuid_mod
+    try:
+        did = uuid_mod.UUID(device_id)
+    except (ValueError, TypeError):
+        raise ValueError("Invalid device ID")
+    dev = session.get(Device, did)
+    if dev is None:
+        raise ValueError(f"Device {device_id} not found")
+    old_status = dev.status
+    dev.status = "force_logged_out"
+    dev.last_seen = None
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.device.force_logout",
+        description=f"Admin force-logged-out device {dev.device_fingerprint}",
+        entity_type="device", entity_id=str(did),
+        metadata={"old_status": old_status},
+    )
+    session.commit()
+    return {"success": True, "device_id": str(did), "status": "force_logged_out"}
+
+
+def remove_device(session: Session, device_id: str) -> dict[str, Any]:
+    """Remove (hard delete) a device."""
+    import uuid as uuid_mod
+    try:
+        did = uuid_mod.UUID(device_id)
+    except (ValueError, TypeError):
+        raise ValueError("Invalid device ID")
+    dev = session.get(Device, did)
+    if dev is None:
+        raise ValueError(f"Device {device_id} not found")
+    fingerprint = dev.device_fingerprint
+    session.delete(dev)
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.device.remove",
+        description=f"Admin removed device {fingerprint}",
+        entity_type="device", entity_id=str(did),
+        metadata={"device_fingerprint": fingerprint},
+    )
+    session.commit()
+    return {"success": True, "device_id": str(did), "removed": True}
+
+
+def refresh_device_sync(session: Session, device_id: str) -> dict[str, Any]:
+    """Refresh a device's sync — updates last_seen."""
+    import uuid as uuid_mod
+    try:
+        did = uuid_mod.UUID(device_id)
+    except (ValueError, TypeError):
+        raise ValueError("Invalid device ID")
+    dev = session.get(Device, did)
+    if dev is None:
+        raise ValueError(f"Device {device_id} not found")
+    now = datetime.now(timezone.utc)
+    dev.last_seen = now
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.device.refresh_sync",
+        description=f"Admin refreshed device sync {dev.device_fingerprint}",
+        entity_type="device", entity_id=str(did),
+    )
+    session.commit()
+    return {"success": True, "device_id": str(did), "last_seen": _ensure_aware(now).isoformat()}
+
+
+def get_device_activity(session: Session, device_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    """Get audit log entries for a specific device."""
+    import uuid as uuid_mod
+    try:
+        did = uuid_mod.UUID(device_id)
+    except (ValueError, TypeError):
+        raise ValueError("Invalid device ID")
+    entries = session.execute(
+        select(AuditLog).where(AuditLog.device_id == did)
+        .order_by(AuditLog.timestamp.desc()).limit(limit)
+    ).scalars().all()
+    return [
+        {
+            "id": e.id,
+            "timestamp": _ensure_aware(e.timestamp).isoformat() if e.timestamp else None,
+            "action": e.action,
+            "description": e.description,
+            "performed_by": e.performed_by,
+        }
+        for e in entries
+    ]
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 7: Dashboard Analytics — Enhanced Metrics
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+def get_enhanced_dashboard_stats(session: Session) -> dict[str, Any]:
+    """Get comprehensive dashboard statistics including revenue and device metrics."""
+    base_stats = get_dashboard_stats(session)
+    customer_stats = get_customer_dashboard_stats(session)
+
+    deleted_count = session.execute(
+        select(sa_func.count()).select_from(CustomerAccount)
+        .where(CustomerAccount.account_status == "DELETED")
+    ).scalar_one()
+
+    total_licenses = session.execute(
+        select(sa_func.count()).select_from(EntitlementLicense)
+    ).scalar_one()
+    active_licenses = session.execute(
+        select(sa_func.count()).select_from(EntitlementLicense)
+        .where(EntitlementLicense.status == LicenseStatus.ACTIVE.value)
+    ).scalar_one()
+    suspended_licenses = session.execute(
+        select(sa_func.count()).select_from(EntitlementLicense)
+        .where(EntitlementLicense.status == LicenseStatus.SUSPENDED.value)
+    ).scalar_one()
+    revoked_licenses = session.execute(
+        select(sa_func.count()).select_from(EntitlementLicense)
+        .where(EntitlementLicense.status == LicenseStatus.REVOKED.value)
+    ).scalar_one()
+
+    total_devices = session.execute(
+        select(sa_func.count()).select_from(Device)
+    ).scalar_one()
+    active_devices = session.execute(
+        select(sa_func.count()).select_from(Device)
+        .where(Device.status == "active")
+    ).scalar_one()
+    disabled_devices = session.execute(
+        select(sa_func.count()).select_from(Device)
+        .where(Device.status.in_(["disabled", "force_logged_out"]))
+    ).scalar_one()
+
+    online_threshold = datetime.now(timezone.utc) - timedelta(hours=1)
+    online_devices = session.execute(
+        select(sa_func.count()).select_from(Device)
+        .where(Device.status == "active", Device.last_seen >= online_threshold)
+    ).scalar_one()
+
+    from app.models.order import Order, OrderStatus
+    total_revenue = session.execute(
+        select(sa_func.coalesce(sa_func.sum(Order.amount), 0))
+        .where(Order.status == OrderStatus.COMPLETED.value)
+    ).scalar_one()
+    completed_orders = session.execute(
+        select(sa_func.count()).select_from(Order)
+        .where(Order.status == OrderStatus.COMPLETED.value)
+    ).scalar_one()
+    refunded_orders = session.execute(
+        select(sa_func.count()).select_from(Order)
+        .where(Order.status == OrderStatus.REFUNDED.value)
+    ).scalar_one()
+
+    now = datetime.now(timezone.utc)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    revenue_this_month = session.execute(
+        select(sa_func.coalesce(sa_func.sum(Order.amount), 0))
+        .where(Order.status == OrderStatus.COMPLETED.value, Order.purchase_date >= month_start)
+    ).scalar_one()
+
+    expiring_licenses = session.execute(
+        select(sa_func.count()).select_from(EntitlementLicense)
+        .where(
+            EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+            EntitlementLicense.expires_at.isnot(None),
+            EntitlementLicense.expires_at <= now + timedelta(days=GRACE_PERIOD_DAYS),
+        )
+    ).scalar_one()
+
+    return {
+        **base_stats,
+        **customer_stats,
+        "deleted_customers": deleted_count,
+        "total_licenses": total_licenses,
+        "active_licenses": active_licenses,
+        "suspended_licenses": suspended_licenses,
+        "revoked_licenses": revoked_licenses,
+        "total_devices": total_devices,
+        "active_devices": active_devices,
+        "disabled_devices": disabled_devices,
+        "online_devices": online_devices,
+        "offline_devices": active_devices - online_devices,
+        "total_revenue": float(total_revenue),
+        "revenue_this_month": float(revenue_this_month),
+        "completed_orders": completed_orders,
+        "refunded_orders": refunded_orders,
+        "expiring_licenses": expiring_licenses,
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MODULE 9: Bulk Operations
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+def bulk_suspend_customers(session: Session, customer_ids: list[str]) -> dict[str, Any]:
+    results = {"success": [], "failed": []}
+    for cid in customer_ids:
+        try:
+            r = suspend_customer(session, cid, reason="bulk_suspend")
+            if r:
+                results["success"].append(cid)
+            else:
+                results["failed"].append({"id": cid, "error": "Not found"})
+        except Exception as exc:
+            results["failed"].append({"id": cid, "error": str(exc)})
+    return results
+
+
+def bulk_activate_customers(session: Session, customer_ids: list[str]) -> dict[str, Any]:
+    results = {"success": [], "failed": []}
+    for cid in customer_ids:
+        try:
+            r = activate_customer(session, cid)
+            if r:
+                results["success"].append(cid)
+            else:
+                results["failed"].append({"id": cid, "error": "Not found"})
+        except Exception as exc:
+            results["failed"].append({"id": cid, "error": str(exc)})
+    return results
+
+
+def bulk_delete_customers(session: Session, customer_ids: list[str], reason: str = "bulk_delete") -> dict[str, Any]:
+    results = {"success": [], "failed": []}
+    for cid in customer_ids:
+        try:
+            r = delete_customer(session, cid, reason=reason)
+            if r:
+                results["success"].append(cid)
+            else:
+                results["failed"].append({"id": cid, "error": "Not found"})
+        except Exception as exc:
+            results["failed"].append({"id": cid, "error": str(exc)})
+    return results
+
+
+def bulk_extend_licenses(session: Session, license_ids: list[int], days: int) -> dict[str, Any]:
+    results = {"success": [], "failed": []}
+    for lid in license_ids:
+        try:
+            extend_license(session, lid, days)
+            results["success"].append(lid)
+        except Exception as exc:
+            results["failed"].append({"id": lid, "error": str(exc)})
+    return results
+
+
+def bulk_revoke_licenses(session: Session, license_ids: list[int], reason: str = "bulk_revoke") -> dict[str, Any]:
+    results = {"success": [], "failed": []}
+    for lid in license_ids:
+        try:
+            revoke_license(session, lid, reason=reason)
+            results["success"].append(lid)
+        except Exception as exc:
+            results["failed"].append({"id": lid, "error": str(exc)})
+    return results
+
+
+def bulk_remove_devices(session: Session, device_ids: list[str]) -> dict[str, Any]:
+    results = {"success": [], "failed": []}
+    for did in device_ids:
+        try:
+            remove_device(session, did)
+            results["success"].append(did)
+        except Exception as exc:
+            results["failed"].append({"id": did, "error": str(exc)})
+    return results

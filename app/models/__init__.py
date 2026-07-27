@@ -11,6 +11,7 @@ from app.models.customer_subscription import CustomerSubscription, SubscriptionP
 from app.models.customer_note import CustomerNote
 from app.models.device import Device
 from app.models.entitlement_license import EntitlementLicense, LicenseStatus
+from app.models.order import Order, OrderStatus, PaymentProvider
 from app.models.product import Product, ProductDownload
 from app.models.product_release import Platform, ProductRelease, ReleaseChannel
 from app.models.setting import Setting
@@ -26,6 +27,9 @@ __all__ = [
     "Device",
     "EntitlementLicense",
     "LicenseStatus",
+    "Order",
+    "OrderStatus",
+    "PaymentProvider",
     "Platform",
     "Product",
     "ProductDownload",
