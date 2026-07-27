@@ -1088,6 +1088,7 @@ def _product_to_dict(p: Product) -> dict[str, Any]:
         "is_free": p.is_free,
         "supports_trial": p.supports_trial,
         "supports_subscription": p.supports_subscription,
+        "max_devices": p.max_devices,
         "created_at": _ensure_aware(p.created_at).isoformat() if p.created_at else None,
         "updated_at": _ensure_aware(p.updated_at).isoformat() if p.updated_at else None,
     }
@@ -1179,6 +1180,7 @@ def create_product(
     is_free: bool = False,
     supports_trial: bool = False,
     supports_subscription: bool = False,
+    max_devices: int = 1,
 ) -> dict[str, Any]:
     existing = session.execute(
         select(Product).where(Product.internal_code == internal_code)
@@ -1196,6 +1198,7 @@ def create_product(
         download_url=download_url, website=website, support_email=support_email,
         icon=icon, status=status, sort_order=sort_order, is_free=is_free,
         supports_trial=supports_trial, supports_subscription=supports_subscription,
+        max_devices=max_devices,
     )
     session.add(p)
     session.flush()

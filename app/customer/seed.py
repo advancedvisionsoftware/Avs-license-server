@@ -39,6 +39,7 @@ def seed_products(session: Session) -> None:
             is_free=True,
             supports_trial=False,
             supports_subscription=True,
+            max_devices=3,
         )
         session.add(p)
         session.flush()

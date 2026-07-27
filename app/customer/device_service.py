@@ -1,0 +1,259 @@
+"""Device service layer — registration, heartbeat, removal, limit enforcement.
+
+Business Rules:
+    - Only PROFESSIONAL customers can register devices (FREE customers have no license).
+    - Device limit is enforced server-side using the product's max_devices setting.
+    - If a device with the same fingerprint already exists, it is reactivated
+      (no new record is created) and last_seen is updated.
+    - Heartbeat updates last_seen and optional metadata (app_version, windows_version).
+    - Removing a device sets status to 'deactivated' (soft delete) — the record
+      is retained for audit purposes.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone as dt_timezone
+from typing import Any
+
+from sqlalchemy import select, func
+from sqlalchemy.orm import Session
+
+from app.config.settings import get_settings
+from app.models.device import Device
+from app.models.entitlement_license import EntitlementLicense, LicenseStatus
+from app.models.product import Product
+
+log = logging.getLogger("avs_license_server.device")
+
+
+def _utcnow() -> datetime:
+    return datetime.now(dt_timezone.utc)
+
+
+def _iso(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=dt_timezone.utc)
+    return dt.isoformat()
+
+
+def _to_dict(device: Device) -> dict[str, Any]:
+    """Convert a Device model to a dict for API responses."""
+    return {
+        "id": str(device.id),
+        "device_fingerprint": device.device_fingerprint,
+        "device_name": device.device_name,
+        "status": device.status,
+        "activated_at": _iso(device.activated_at),
+        "last_seen": _iso(device.last_seen),
+        "app_version": device.app_version,
+        "windows_version": device.windows_version,
+    }
+
+
+def _get_active_license(db: Session, customer_id: str) -> EntitlementLicense | None:
+    """Find the customer's active license."""
+    return db.execute(
+        select(EntitlementLicense).where(
+            EntitlementLicense.customer_id == customer_id,
+            EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+
+def _get_device_limit(db: Session, license: EntitlementLicense) -> int:
+    """Get the device limit for the license's product.
+
+    Falls back to the global setting 'default_activation_limit' (default 1).
+    """
+    product = db.get(Product, license.product_id)
+    if product is not None and product.max_devices is not None and product.max_devices > 0:
+        return product.max_devices
+
+    # Fall back to global setting
+    from app.models.setting import Setting
+    setting = db.execute(
+        select(Setting).where(
+            Setting.category == "license_defaults",
+            Setting.key == "default_activation_limit",
+        )
+    ).scalar_one_or_none()
+    if setting is not None:
+        try:
+            return int(setting.value)
+        except (ValueError, TypeError):
+            pass
+    return 1
+
+
+def get_customer_devices(db: Session, customer_id: str) -> list[dict[str, Any]]:
+    """List all devices for a customer's active license."""
+    license = _get_active_license(db, customer_id)
+    if license is None:
+        return []
+
+    devices = db.execute(
+        select(Device).where(Device.license_id == license.id).order_by(Device.created_at.desc())
+    ).scalars().all()
+    return [_to_dict(d) for d in devices]
+
+
+def get_device_count(db: Session, license_id: int, *, active_only: bool = True) -> int:
+    """Count devices for a license."""
+    stmt = select(func.count()).select_from(Device).where(Device.license_id == license_id)
+    if active_only:
+        stmt = stmt.where(Device.status == "active")
+    return db.execute(stmt).scalar_one()
+
+
+def register_device(
+    db: Session,
+    customer_id: str,
+    *,
+    device_fingerprint: str,
+    device_name: str | None = None,
+    windows_version: str | None = None,
+    app_version: str | None = None,
+) -> dict[str, Any]:
+    """Register a device for a customer's active license.
+
+    Returns:
+        Dict with 'device' and 'license_key'.
+
+    Raises:
+        ValueError: If customer has no active license, or device limit is reached.
+    """
+    license = _get_active_license(db, customer_id)
+    if license is None:
+        raise ValueError("No active license found. Cannot register device without a PROFESSIONAL subscription.")
+
+    # Check if device already exists (by fingerprint)
+    existing = db.execute(
+        select(Device).where(Device.device_fingerprint == device_fingerprint)
+    ).scalar_one_or_none()
+
+    now = _utcnow()
+
+    if existing is not None:
+        # Device already registered — reactivate if needed
+        if existing.license_id != license.id:
+            raise ValueError("Device fingerprint is already registered to a different license.")
+
+        if existing.status != "active":
+            existing.status = "active"
+        existing.last_seen = now
+        existing.activated_at = existing.activated_at or now
+        if device_name is not None:
+            existing.device_name = device_name
+        if windows_version is not None:
+            existing.windows_version = windows_version
+        if app_version is not None:
+            existing.app_version = app_version
+        db.flush()
+        log.info("Device re-registered: fingerprint=%s, customer=%s", device_fingerprint, customer_id)
+        return {"device": _to_dict(existing), "license_key": license.license_key}
+
+    # New device — check limit
+    limit = _get_device_limit(db, license)
+    active_count = get_device_count(db, license.id, active_only=True)
+    if active_count >= limit:
+        raise ValueError(
+            f"Device limit reached ({active_count}/{limit}). "
+            f"Please deactivate an existing device before registering a new one."
+        )
+
+    device = Device(
+        license_id=license.id,
+        device_fingerprint=device_fingerprint,
+        device_name=device_name,
+        windows_version=windows_version,
+        app_version=app_version,
+        activated_at=now,
+        last_seen=now,
+        status="active",
+    )
+    db.add(device)
+    db.flush()
+    log.info("Device registered: fingerprint=%s, customer=%s, device=%s", device_fingerprint, customer_id, device.id)
+    return {"device": _to_dict(device), "license_key": license.license_key}
+
+
+def heartbeat(
+    db: Session,
+    customer_id: str,
+    *,
+    device_fingerprint: str,
+    app_version: str | None = None,
+    windows_version: str | None = None,
+) -> dict[str, Any]:
+    """Update device last_seen and metadata.
+
+    Raises:
+        ValueError: If device not found or doesn't belong to the customer.
+    """
+    device = db.execute(
+        select(Device).where(Device.device_fingerprint == device_fingerprint)
+    ).scalar_one_or_none()
+
+    if device is None:
+        raise ValueError("Device not found.")
+
+    # Verify ownership
+    license = db.get(EntitlementLicense, device.license_id)
+    if license is None or license.customer_id != customer_id:
+        raise ValueError("Device does not belong to this customer.")
+
+    now = _utcnow()
+    device.last_seen = now
+    if app_version is not None:
+        device.app_version = app_version
+    if windows_version is not None:
+        device.windows_version = windows_version
+    db.flush()
+
+    license_status = license.status if license else None
+    return {
+        "device_id": str(device.id),
+        "status": device.status,
+        "last_seen": _iso(device.last_seen),
+        "license_status": license_status,
+    }
+
+
+def remove_device(
+    db: Session,
+    customer_id: str,
+    device_id: str,
+) -> dict[str, Any]:
+    """Remove (deactivate) a device.
+
+    Sets status to 'deactivated' — the record is retained for audit.
+
+    Raises:
+        ValueError: If device not found or doesn't belong to the customer.
+    """
+    import uuid as _uuid
+
+    try:
+        dev_uuid = _uuid.UUID(device_id)
+    except (ValueError, TypeError):
+        raise ValueError("Invalid device ID format.")
+
+    device = db.execute(
+        select(Device).where(Device.id == dev_uuid)
+    ).scalar_one_or_none()
+
+    if device is None:
+        raise ValueError("Device not found.")
+
+    # Verify ownership
+    license = db.get(EntitlementLicense, device.license_id)
+    if license is None or license.customer_id != customer_id:
+        raise ValueError("Device does not belong to this customer.")
+
+    device.status = "deactivated"
+    db.flush()
+    log.info("Device deactivated: device=%s, customer=%s", device_id, customer_id)
+    return {"device_id": str(device.id), "status": device.status}

@@ -34,6 +34,7 @@ class ProductResponse(BaseModel):
     is_free: bool = False
     supports_trial: bool = False
     supports_subscription: bool = False
+    max_devices: int = 1
     downloads: list[ProductDownloadResponse] = []
     created_at: datetime | None = None
     updated_at: datetime | None = None

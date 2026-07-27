@@ -18,8 +18,10 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.customer_account import CustomerAccount
 from app.models.product import Product, ProductDownload
 from app.models.entitlement_license import EntitlementLicense
+from app.models.device import Device
 from app.customer.entitlement_service import get_customer_edition_map
 from app.customer.subscription_service import get_subscription_summary
+from app.customer.device_service import get_customer_devices
 
 
 def _utcnow(dt: datetime) -> datetime:
@@ -135,11 +137,14 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
         "notification_preferences": customer.notification_preferences,
     }
 
+    # ── Devices ──────────────────────────────────────────────
+    devices = get_customer_devices(db, customer.id)
+
     return {
         "customer": customer_summary,
         "products": products,
         "licenses": licenses,
-        "devices": [],
+        "devices": devices,
         "downloads": downloads,
         "account": account,
     }

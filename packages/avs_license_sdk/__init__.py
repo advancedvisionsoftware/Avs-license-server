@@ -27,7 +27,16 @@ from .exceptions import (
     WrongDeviceError,
 )
 from .fingerprint import generate_fingerprint, generate_fingerprint_for_testing
-from .models import LicenseInfo, LicenseStatus, StatusResult
+from .models import (
+    LicenseInfo,
+    LicenseStatus,
+    StatusResult,
+    SyncResponse,
+    SyncCustomerInfo,
+    SyncSubscriptionInfo,
+    SyncLicenseInfo,
+    SyncDeviceInfo,
+)
 from .offline import OfflineManager
 from .storage import SecureStorage
 from .updater import LicenseUpdater
@@ -39,6 +48,11 @@ __all__ = [
     "LicenseInfo",
     "LicenseStatus",
     "StatusResult",
+    "SyncResponse",
+    "SyncCustomerInfo",
+    "SyncSubscriptionInfo",
+    "SyncLicenseInfo",
+    "SyncDeviceInfo",
     "OfflineManager",
     "SecureStorage",
     "LicenseUpdater",

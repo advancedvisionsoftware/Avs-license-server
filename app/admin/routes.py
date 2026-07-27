@@ -717,6 +717,7 @@ async def api_create_product(
     is_free: bool = Form(False),
     supports_trial: bool = Form(False),
     supports_subscription: bool = Form(False),
+    max_devices: int = Form(1),
     db: Session = Depends(get_db),
 ) -> JSONResponse:
     if not is_authenticated(request):
@@ -746,6 +747,7 @@ async def api_create_product(
             is_free=is_free,
             supports_trial=supports_trial,
             supports_subscription=supports_subscription,
+            max_devices=max_devices,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -778,6 +780,7 @@ async def api_update_product(
     is_free: bool = Form(None),
     supports_trial: bool = Form(None),
     supports_subscription: bool = Form(None),
+    max_devices: int = Form(None),
     db: Session = Depends(get_db),
 ) -> JSONResponse:
     if not is_authenticated(request):
@@ -808,6 +811,7 @@ async def api_update_product(
             is_free=is_free,
             supports_trial=supports_trial,
             supports_subscription=supports_subscription,
+            max_devices=max_devices,
         )
     except ValueError as exc:
         msg = str(exc)

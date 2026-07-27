@@ -30,7 +30,7 @@ def test_migration_version_recorded() -> None:
         result = conn.execute(text("SELECT version_num FROM alembic_version"))
         row = result.fetchone()
         assert row is not None
-        assert row[0] == "0018f0a1b2c3"
+        assert row[0] == "0019a1b2c3d4"
 
 
 def test_all_tables_created() -> None:
@@ -141,3 +141,21 @@ def test_foreign_keys_correct() -> None:
     fk_targets = {fk["referred_table"] for fk in audit_fks}
     assert "entitlement_licenses" in fk_targets
     assert "devices" in fk_targets
+
+
+def test_products_max_devices_column() -> None:
+    """Verify products table has max_devices column."""
+    inspector = inspect(engine)
+    columns = {col["name"] for col in inspector.get_columns("products")}
+    assert "max_devices" in columns
+
+
+def test_partial_unique_indexes_exist() -> None:
+    """Verify partial unique indexes for active subscriptions and licenses."""
+    inspector = inspect(engine)
+
+    sub_indexes = {idx["name"] for idx in inspector.get_indexes("customer_subscriptions")}
+    assert "uq_active_subscription" in sub_indexes
+
+    lic_indexes = {idx["name"] for idx in inspector.get_indexes("entitlement_licenses")}
+    assert "uq_active_license" in lic_indexes

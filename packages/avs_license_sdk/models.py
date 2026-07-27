@@ -146,3 +146,61 @@ class UpdateCheckResult(BaseModel):
     channel: str | None = None
     architecture: str | None = None
     release_id: int | None = None
+
+
+# ── Desktop Sync Models ───────────────────────────────────────
+
+
+class SyncCustomerInfo(BaseModel):
+    """Customer info from sync endpoint."""
+    id: str
+    email: str
+    first_name: str
+    last_name: str
+    display_name: str | None = None
+    account_status: str
+
+
+class SyncSubscriptionInfo(BaseModel):
+    """Subscription info from sync endpoint."""
+    plan: str
+    status: str
+    started_at: str | None = None
+    expires_at: str | None = None
+
+
+class SyncLicenseInfo(BaseModel):
+    """License info from sync endpoint."""
+    uuid: str
+    license_key: str
+    edition: str
+    status: str
+    activation_type: str = "LIFETIME"
+    issued_at: str | None = None
+    expires_at: str | None = None
+    last_refreshed_at: str | None = None
+    signature: str = ""
+    product_code: str | None = None
+    product_name: str | None = None
+
+
+class SyncDeviceInfo(BaseModel):
+    """Device info from sync endpoint."""
+    id: str
+    device_fingerprint: str
+    device_name: str | None = None
+    status: str = "active"
+    activated_at: str | None = None
+    last_seen: str | None = None
+    app_version: str | None = None
+    windows_version: str | None = None
+
+
+class SyncResponse(BaseModel):
+    """Full sync response from GET /api/customer/sync."""
+    customer: SyncCustomerInfo
+    subscription: SyncSubscriptionInfo
+    license: SyncLicenseInfo | None = None
+    features: list[str] = []
+    devices: list[SyncDeviceInfo] = []
+    server_time: str = ""

@@ -355,6 +355,82 @@ class LicenseService:
 
         return _to_admin_dict(new_license)
 
+    # ── Refresh ───────────────────────────────────────────────
+
+    @staticmethod
+    def refreshLicense(
+        db: Session,
+        customer_id: str,
+    ) -> dict[str, Any]:
+        """Refresh the customer's active license.
+
+        Updates last_refreshed_at and re-signs the license. If the license
+        has expired, returns the existing license with refreshed metadata
+        but does NOT change the status (expiry is a business decision).
+
+        Returns:
+            Dict with 'license' (customer-safe dict) and 'refreshed' (bool).
+
+        Raises:
+            ValueError: If no active license exists for the customer.
+        """
+        license = db.execute(
+            select(EntitlementLicense).where(
+                EntitlementLicense.customer_id == customer_id,
+                EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+            )
+        ).scalar_one_or_none()
+
+        if license is None:
+            raise ValueError("No active license found for customer.")
+
+        now = _utcnow()
+        license.last_refreshed_at = now
+
+        # Re-sign the license with updated timestamp
+        signer = LicenseSigner()
+        license.signature = signer.sign(_build_license_payload(license))
+
+        db.flush()
+        log.info("License refreshed: customer=%s, key=%s", customer_id, license.license_key)
+
+        result = _to_customer_dict(license)
+        product = license.product
+        result["activation_type"] = license.activation_type
+        result["product_code"] = product.internal_code if product else None
+        result["product_name"] = product.name if product else None
+        result["last_refreshed_at"] = _iso(license.last_refreshed_at)
+        return {"license": result, "refreshed": True}
+
+    # ── Get Customer License ──────────────────────────────────
+
+    @staticmethod
+    def getCustomerLicense(
+        db: Session,
+        customer_id: str,
+    ) -> dict[str, Any] | None:
+        """Get the customer's active license as a customer-safe dict.
+
+        Returns None if no active license exists.
+        """
+        license = db.execute(
+            select(EntitlementLicense).where(
+                EntitlementLicense.customer_id == customer_id,
+                EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+            )
+        ).scalar_one_or_none()
+
+        if license is None:
+            return None
+
+        result = _to_customer_dict(license)
+        product = license.product
+        result["product_code"] = product.internal_code if product else None
+        result["product_name"] = product.name if product else None
+        result["activation_type"] = license.activation_type
+        result["last_refreshed_at"] = _iso(license.last_refreshed_at)
+        return result
+
     # ── Revoke ────────────────────────────────────────────────
 
     @staticmethod

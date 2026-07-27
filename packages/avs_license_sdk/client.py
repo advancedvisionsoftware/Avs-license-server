@@ -35,6 +35,8 @@ from .models import (
     LicenseStatus,
     RefreshAPIResponse,
     StatusResult,
+    SyncResponse,
+    SyncDeviceInfo,
     UpdateCheckResult,
     UpdateMode,
     ValidateAPIResponse,
@@ -669,6 +671,230 @@ class LicenseClient:
             logger.info("Installer launched: %s", file_path)
         except Exception as exc:
             raise LicenseError(f"Failed to launch installer: {exc}", error_code="INSTALL_FAILED")
+
+    # ── Desktop Sync API (new architecture) ────────────────────
+
+    def _authed_get(self, endpoint: str, token: str) -> dict:
+        """Make an authenticated GET request to /api/customer/* endpoints."""
+        url = f"{self._server_url}/api/customer/{endpoint}"
+        headers = {"Authorization": f"Bearer {token}"}
+        try:
+            response = self._http_client.get(url, headers=headers)
+        except httpx.ConnectError as exc:
+            raise NetworkUnavailableError(f"Cannot connect to server: {exc}") from exc
+        except httpx.TimeoutException as exc:
+            raise NetworkUnavailableError(f"Request timed out: {exc}") from exc
+        except httpx.HTTPError as exc:
+            raise NetworkUnavailableError(f"HTTP error: {exc}") from exc
+        if response.status_code >= 400:
+            try:
+                body = response.json()
+            except Exception:
+                body = {"detail": response.text}
+            _raise_for_status(response.status_code, body)
+        return response.json()
+
+    def _authed_post(self, endpoint: str, token: str, payload: dict | None = None) -> dict:
+        """Make an authenticated POST request to /api/customer/* endpoints."""
+        url = f"{self._server_url}/api/customer/{endpoint}"
+        headers = {"Authorization": f"Bearer {token}"}
+        try:
+            response = self._http_client.post(url, json=payload or {}, headers=headers)
+        except httpx.ConnectError as exc:
+            raise NetworkUnavailableError(f"Cannot connect to server: {exc}") from exc
+        except httpx.TimeoutException as exc:
+            raise NetworkUnavailableError(f"Request timed out: {exc}") from exc
+        except httpx.HTTPError as exc:
+            raise NetworkUnavailableError(f"HTTP error: {exc}") from exc
+        if response.status_code >= 400:
+            try:
+                body = response.json()
+            except Exception:
+                body = {"detail": response.text}
+            _raise_for_status(response.status_code, body)
+        return response.json()
+
+    def _authed_delete(self, endpoint: str, token: str) -> dict:
+        """Make an authenticated DELETE request to /api/customer/* endpoints."""
+        url = f"{self._server_url}/api/customer/{endpoint}"
+        headers = {"Authorization": f"Bearer {token}"}
+        try:
+            response = self._http_client.delete(url, headers=headers)
+        except httpx.ConnectError as exc:
+            raise NetworkUnavailableError(f"Cannot connect to server: {exc}") from exc
+        except httpx.TimeoutException as exc:
+            raise NetworkUnavailableError(f"Request timed out: {exc}") from exc
+        except httpx.HTTPError as exc:
+            raise NetworkUnavailableError(f"HTTP error: {exc}") from exc
+        if response.status_code >= 400:
+            try:
+                body = response.json()
+            except Exception:
+                body = {"detail": response.text}
+            _raise_for_status(response.status_code, body)
+        return response.json()
+
+    def login(self, email: str, password: str) -> dict:
+        """Authenticate with the server and receive JWT tokens.
+
+        Args:
+            email: Customer email address.
+            password: Customer password.
+
+        Returns:
+            Dict with access_token, refresh_token, and customer info.
+
+        Raises:
+            NetworkUnavailableError: Cannot reach server.
+            LicenseError: Invalid credentials.
+        """
+        url = f"{self._server_url}/api/customer/auth/login"
+        payload = {"identifier": email, "password": password}
+        try:
+            response = self._http_client.post(url, json=payload)
+        except httpx.ConnectError as exc:
+            raise NetworkUnavailableError(f"Cannot connect to server: {exc}") from exc
+        except httpx.TimeoutException as exc:
+            raise NetworkUnavailableError(f"Request timed out: {exc}") from exc
+        except httpx.HTTPError as exc:
+            raise NetworkUnavailableError(f"HTTP error: {exc}") from exc
+        if response.status_code >= 400:
+            try:
+                body = response.json()
+            except Exception:
+                body = {"detail": response.text}
+            _raise_for_status(response.status_code, body)
+        return response.json()
+
+    def sync(self, token: str) -> SyncResponse:
+        """Full sync with the server — customer, subscription, license, features, devices.
+
+        The desktop should call this on startup, after login, and periodically
+        (e.g. every 30 minutes) to stay in sync.
+
+        Args:
+            token: JWT access token from login().
+
+        Returns:
+            SyncResponse with all customer data.
+
+        Raises:
+            NetworkUnavailableError: Cannot reach server.
+            LicenseError: Invalid or expired token.
+        """
+        data = self._authed_get("sync", token)
+        return SyncResponse.model_validate(data)
+
+    def register_device(
+        self,
+        token: str,
+        *,
+        device_name: str | None = None,
+        app_version: str | None = None,
+    ) -> dict:
+        """Register this device against the customer's active license.
+
+        Uses the client's fingerprint. Server-side device limit is enforced.
+
+        Args:
+            token: JWT access token.
+            device_name: Human-readable device name (defaults to platform node).
+            app_version: App version (defaults to client's app_version).
+
+        Returns:
+            Dict with device info and license_key.
+
+        Raises:
+            NetworkUnavailableError: Cannot reach server.
+            LicenseError: No active license or device limit reached.
+            DeviceLimitExceededError: Device limit reached (HTTP 409).
+        """
+        payload = {
+            "device_fingerprint": self._fingerprint,
+            "device_name": device_name or platform.node(),
+            "app_version": app_version or self._app_version,
+            "windows_version": platform.version() if platform.system() == "Windows" else None,
+        }
+        return self._authed_post("device/register", token, payload)
+
+    def heartbeat(
+        self,
+        token: str,
+        *,
+        app_version: str | None = None,
+    ) -> dict:
+        """Send a device heartbeat to update last_seen and metadata.
+
+        Should be called periodically (e.g. every 5 minutes).
+
+        Args:
+            token: JWT access token.
+            app_version: Current app version.
+
+        Returns:
+            Dict with device_id, status, last_seen, license_status.
+
+        Raises:
+            NetworkUnavailableError: Cannot reach server.
+            LicenseError: Device not found.
+        """
+        payload = {
+            "device_fingerprint": self._fingerprint,
+            "app_version": app_version or self._app_version,
+            "windows_version": platform.version() if platform.system() == "Windows" else None,
+        }
+        return self._authed_post("device/heartbeat", token, payload)
+
+    def remove_device(self, token: str, device_id: str) -> dict:
+        """Remove (deactivate) a registered device.
+
+        Args:
+            token: JWT access token.
+            device_id: UUID of the device to remove.
+
+        Returns:
+            Dict with device_id and status.
+
+        Raises:
+            NetworkUnavailableError: Cannot reach server.
+            LicenseError: Device not found.
+        """
+        return self._authed_delete(f"device/{device_id}", token)
+
+    def list_devices(self, token: str) -> dict:
+        """List all devices registered to the customer's license.
+
+        Args:
+            token: JWT access token.
+
+        Returns:
+            Dict with devices list, max_devices, and active_count.
+        """
+        return self._authed_get("devices", token)
+
+    def get_features(self, token: str) -> dict:
+        """Get feature flags for the customer's current plan.
+
+        Args:
+            token: JWT access token.
+
+        Returns:
+            Dict with plan and features list.
+        """
+        return self._authed_get("features", token)
+
+    def refresh_license(self, token: str) -> dict:
+        """Refresh the customer's active license.
+
+        Updates last_refreshed_at and re-signs the license.
+
+        Args:
+            token: JWT access token.
+
+        Returns:
+            Dict with license info and refreshed flag.
+        """
+        return self._authed_post("license/refresh", token)
 
     def current_version(self) -> str | None:
         """Return the current application version."""

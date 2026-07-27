@@ -21,6 +21,18 @@ Endpoints:
   POST   /api/customer/change-password
   DELETE /api/customer/account
   POST   /api/customer/desktop/auth
+
+Desktop Sync Endpoints:
+  GET    /api/customer/sync
+  GET    /api/customer/profile
+  GET    /api/customer/subscription/current
+  GET    /api/customer/license/current
+  POST   /api/customer/license/refresh
+  GET    /api/customer/features
+  GET    /api/customer/devices
+  POST   /api/customer/device/register
+  POST   /api/customer/device/heartbeat
+  DELETE /api/customer/device/{device_id}
 """
 
 from __future__ import annotations
@@ -55,6 +67,27 @@ from app.customer.schemas import (
     VerifyEmailRequest,
 )
 from app.customer.service import CustomerAuthService
+from app.customer.sync_schemas import (
+    DeviceHeartbeatRequest,
+    DeviceHeartbeatResponse,
+    DeviceListResponse,
+    DeviceRegisterRequest,
+    DeviceRegisterResponse,
+    FeaturesResponse,
+    LicenseRefreshResponse,
+    SyncCustomerInfo,
+    SyncDeviceInfo,
+    SyncLicenseInfo,
+    SyncResponse,
+    SyncSubscriptionInfo,
+)
+from app.customer.device_service import (
+    get_customer_devices,
+    get_device_count,
+    heartbeat as device_heartbeat,
+    register_device,
+    remove_device,
+)
 from app.database.dependencies import get_db
 from app.models.customer_account import CustomerAccount
 
@@ -509,3 +542,274 @@ def desktop_auth(
         "features": features,
         "license": license_info,
     }
+
+
+# ── Desktop Sync API ─────────────────────────────────────────
+
+
+@router.get(
+    "/sync",
+    response_model=SyncResponse,
+    summary="Full desktop sync — customer, subscription, license, features, devices",
+)
+def desktop_sync(
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> SyncResponse:
+    """Full synchronization endpoint for the desktop application.
+
+    Returns everything the desktop needs in a single request:
+    - Customer profile
+    - Current subscription plan and status
+    - Active license (if PROFESSIONAL) with signature
+    - Feature flags for the current plan
+    - Registered devices
+
+    The desktop should call this on startup, on login, and periodically
+    (e.g. every 30 minutes) to stay in sync.
+    """
+    from datetime import datetime, timezone as dt_timezone
+    from app.config.feature_catalog import get_features_for_plan
+    from app.customer.license_service import LicenseService
+
+    sub_info = get_subscription_summary(db, current.id)
+    license_info = LicenseService.getCustomerLicense(db, current.id)
+    features = get_features_for_plan(sub_info["plan"])
+    devices = get_customer_devices(db, current.id)
+
+    return SyncResponse(
+        customer=SyncCustomerInfo(
+            id=current.id,
+            email=current.email,
+            first_name=current.first_name,
+            last_name=current.last_name,
+            display_name=current.display_name,
+            account_status=current.account_status,
+        ),
+        subscription=SyncSubscriptionInfo(
+            plan=sub_info["plan"],
+            status=sub_info["status"],
+            started_at=sub_info["started_at"],
+            expires_at=sub_info["expires_at"],
+        ),
+        license=SyncLicenseInfo(**license_info) if license_info else None,
+        features=features,
+        devices=[SyncDeviceInfo(**d) for d in devices],
+        server_time=datetime.now(dt_timezone.utc).isoformat(),
+    )
+
+
+@router.get(
+    "/profile",
+    response_model=SyncCustomerInfo,
+    summary="Get current customer profile (sync)",
+)
+def get_sync_profile(
+    current: CustomerAccount = Depends(get_current_customer),
+) -> SyncCustomerInfo:
+    """Return the authenticated customer's profile for desktop sync."""
+    return SyncCustomerInfo(
+        id=current.id,
+        email=current.email,
+        first_name=current.first_name,
+        last_name=current.last_name,
+        display_name=current.display_name,
+        account_status=current.account_status,
+    )
+
+
+@router.get(
+    "/subscription/current",
+    summary="Get current subscription (sync)",
+)
+def get_sync_subscription(
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Return the customer's current subscription with feature flags."""
+    summary = get_subscription_summary(db, current.id)
+    from app.config.feature_catalog import get_features_for_plan
+    summary["features"] = get_features_for_plan(summary["plan"])
+    return summary
+
+
+@router.get(
+    "/license/current",
+    summary="Get current license (sync)",
+)
+def get_sync_license(
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Return the customer's active license (or null if FREE)."""
+    from app.customer.license_service import LicenseService
+    license = LicenseService.getCustomerLicense(db, current.id)
+    if license is None:
+        return {"license": None}
+    return {"license": license}
+
+
+@router.post(
+    "/license/refresh",
+    response_model=LicenseRefreshResponse,
+    summary="Refresh license (sync)",
+)
+def refresh_license(
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> LicenseRefreshResponse:
+    """Refresh the customer's active license.
+
+    Updates last_refreshed_at and re-signs the license.
+    Returns 400 if no active license exists.
+    """
+    from app.customer.license_service import LicenseService
+    try:
+        result = LicenseService.refreshLicense(db, current.id)
+        db.commit()
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return LicenseRefreshResponse(
+        license=SyncLicenseInfo(**result["license"]),
+        refreshed=result["refreshed"],
+    )
+
+
+@router.get(
+    "/features",
+    response_model=FeaturesResponse,
+    summary="Get feature flags for current plan (sync)",
+)
+def get_sync_features(
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> FeaturesResponse:
+    """Return the feature flags enabled for the customer's current plan."""
+    from app.config.feature_catalog import get_features_for_plan
+    summary = get_subscription_summary(db, current.id)
+    return FeaturesResponse(
+        plan=summary["plan"],
+        features=get_features_for_plan(summary["plan"]),
+    )
+
+
+# ── Device Management API ────────────────────────────────────
+
+
+@router.get(
+    "/devices",
+    response_model=DeviceListResponse,
+    summary="List registered devices (sync)",
+)
+def list_devices(
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> DeviceListResponse:
+    """List all devices registered to the customer's active license."""
+    devices = get_customer_devices(db, current.id)
+
+    # Determine max devices from product or global setting
+    max_devices = 1
+    from app.customer.device_service import _get_active_license, _get_device_limit
+    license = _get_active_license(db, current.id)
+    if license is not None:
+        max_devices = _get_device_limit(db, license)
+
+    active_count = sum(1 for d in devices if d["status"] == "active")
+    return DeviceListResponse(
+        devices=[SyncDeviceInfo(**d) for d in devices],
+        max_devices=max_devices,
+        active_count=active_count,
+    )
+
+
+@router.post(
+    "/device/register",
+    response_model=DeviceRegisterResponse,
+    summary="Register a device (sync)",
+    status_code=status.HTTP_201_CREATED,
+)
+def register_device_endpoint(
+    body: DeviceRegisterRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> DeviceRegisterResponse:
+    """Register a device against the customer's active license.
+
+    Server-side enforcement:
+    - Only PROFESSIONAL customers (with active license) can register devices.
+    - Device limit is checked server-side based on product configuration.
+    - If the fingerprint already exists, the device is reactivated (no duplicate).
+
+    Returns 400 if no active license or device limit is reached.
+    """
+    try:
+        result = register_device(
+            db,
+            current.id,
+            device_fingerprint=body.device_fingerprint,
+            device_name=body.device_name,
+            windows_version=body.windows_version,
+            app_version=body.app_version,
+        )
+        db.commit()
+    except ValueError as exc:
+        msg = str(exc)
+        if "limit" in msg.lower():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=msg)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+    return DeviceRegisterResponse(
+        device=SyncDeviceInfo(**result["device"]),
+        license_key=result.get("license_key"),
+    )
+
+
+@router.post(
+    "/device/heartbeat",
+    response_model=DeviceHeartbeatResponse,
+    summary="Device heartbeat (sync)",
+)
+def device_heartbeat_endpoint(
+    body: DeviceHeartbeatRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> DeviceHeartbeatResponse:
+    """Update device last_seen and metadata.
+
+    The desktop should call this periodically (e.g. every 5 minutes) to
+    indicate the device is online and active.
+    """
+    try:
+        result = device_heartbeat(
+            db,
+            current.id,
+            device_fingerprint=body.device_fingerprint,
+            app_version=body.app_version,
+            windows_version=body.windows_version,
+        )
+        db.commit()
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    return DeviceHeartbeatResponse(**result)
+
+
+@router.delete(
+    "/device/{device_id}",
+    summary="Remove a device (sync)",
+)
+def remove_device_endpoint(
+    device_id: str,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Deactivate a registered device.
+
+    Sets device status to 'deactivated'. The record is retained for audit.
+    Returns 404 if the device is not found or doesn't belong to the customer.
+    """
+    try:
+        result = remove_device(db, current.id, device_id)
+        db.commit()
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    return result

@@ -40,6 +40,7 @@ def _product_to_dict(p: Product) -> dict[str, Any]:
         "is_free": p.is_free,
         "supports_trial": p.supports_trial,
         "supports_subscription": p.supports_subscription,
+        "max_devices": p.max_devices,
         "downloads": [
             _download_to_dict(dl) for dl in p.downloads if dl.is_active
         ],
