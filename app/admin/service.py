@@ -27,6 +27,8 @@ from app.models.entitlement_license import EntitlementLicense, LicenseStatus
 from app.models.product import Product, ProductDownload
 from app.models.setting import Setting
 
+from app.customer.email_service import send_refund
+
 GRACE_PERIOD_DAYS = 7
 
 
@@ -2741,6 +2743,16 @@ def refund_order(session: Session, order_id: int, reason: str = "") -> dict[str,
         metadata={"old_status": old_status, "reason": reason},
     )
     session.commit()
+
+    # ── Send refund email ─────────────────────────────────────
+    customer = session.get(CustomerAccount, o.customer_id) if o.customer_id else None
+    if customer is not None:
+        send_refund(
+            customer.email, customer.first_name,
+            float(o.amount), o.currency, str(order_id),
+            reason or "Customer request",
+        )
+
     return {"success": True, "order_id": order_id, "status": "REFUNDED"}
 
 

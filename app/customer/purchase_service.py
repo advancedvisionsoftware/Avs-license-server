@@ -35,6 +35,13 @@ from app.models.order import Order, OrderStatus, PaymentProvider
 from app.models.product import Product
 from app.models.audit_log import AuditLog
 
+from app.customer.email_service import (
+    send_invoice,
+    send_license_issued,
+    send_purchase_confirmation,
+    send_subscription_renewal,
+)
+
 log = logging.getLogger("avs_license_server.purchase")
 
 
@@ -267,6 +274,27 @@ def process_purchase(
         customer_id, order.id, license.license_key, issued,
     )
 
+    # ── Send emails ────────────────────────────────────────────
+    product_name = product.name if product else "AVS Shield Optimizer"
+    order_date_str = order.purchase_date.strftime("%Y-%m-%d") if order.purchase_date else datetime.now(dt_timezone.utc).strftime("%Y-%m-%d")
+    license_expires_str = license.expires_at.isoformat() if license.expires_at else None
+
+    send_purchase_confirmation(
+        customer.email, customer.first_name,
+        product_name, amount, currency, str(order.id), "Professional (Annual)",
+    )
+    send_invoice(
+        customer.email, customer.first_name,
+        product_name, amount, currency, str(order.id),
+        order_date_str, "Annual subscription",
+        next_billing_date=license_expires_str,
+    )
+    if issued:
+        send_license_issued(
+            customer.email, customer.first_name,
+            license.license_key, license.edition, license_expires_str,
+        )
+
     return {
         "order": {
             "id": order.id,
@@ -410,6 +438,14 @@ def renew_subscription(
     db.commit()
 
     log.info("Subscription renewed: customer=%s, new_expires=%s", customer_id, new_expires)
+
+    # ── Send renewal email ─────────────────────────────────────
+    product_name = product.name if product else "AVS Shield Optimizer"
+    send_subscription_renewal(
+        customer.email, customer.first_name,
+        "Professional (Annual)", amount, currency,
+        new_expires.isoformat(),
+    )
 
     return {
         "subscription": {

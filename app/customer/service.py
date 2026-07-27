@@ -16,6 +16,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.config.settings import get_settings
+from app.customer.email_service import send_account_created, send_email_verification, send_password_reset
 from app.customer.schemas import (
     CustomerResponse,
     TokenResponse,
@@ -193,6 +194,12 @@ class CustomerAuthService:
         db.commit()
         db.refresh(account)
         logger.info("Customer registered: %s", account.email)
+
+        # ── Send emails ────────────────────────────────────────
+        send_account_created(account.email, account.first_name)
+        if _settings.EMAIL_VERIFICATION_REQUIRED and account.email_verify_token:
+            send_email_verification(account.email, account.first_name, account.email_verify_token)
+
         return _to_response(account), _issue_tokens(account)
 
     @staticmethod
@@ -416,6 +423,8 @@ class CustomerAuthService:
         account.password_reset_expires = token_expiry()
         db.commit()
         logger.info("Password reset requested: %s", account.email)
+
+        send_password_reset(account.email, account.first_name, token)
         return token
 
     @staticmethod
@@ -484,6 +493,8 @@ class CustomerAuthService:
         account.email_verify_token = token
         account.email_verify_expires = token_expiry()
         db.commit()
+
+        send_email_verification(account.email, account.first_name, token)
         return token
 
     @staticmethod

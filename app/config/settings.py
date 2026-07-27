@@ -54,6 +54,17 @@ class Settings(BaseSettings):
     # Set to True once email service is configured.
     EMAIL_VERIFICATION_REQUIRED: bool = False
 
+    # ── SMTP / Email ─────────────────────────────────────────
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str | None = None
+    SMTP_PASSWORD: str | None = None
+    SMTP_USE_TLS: bool = True
+    SMTP_FROM_EMAIL: str = "noreply@avsshield.com"
+    SMTP_FROM_NAME: str = "AVS Shield"
+    # Base URL for links in emails (e.g., reset password, verify email)
+    WEBSITE_URL: str = "https://www.avsshield.com"
+
     # ── CORS ────────────────────────────────────────────────
     CORS_ALLOWED_ORIGINS: str = "https://www.avsshield.com,https://avsshield.com"
 
