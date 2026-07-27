@@ -135,8 +135,8 @@ class UpdateCheckResult(BaseModel):
     product_found: bool = True
     product_name: str | None = None
     update_available: bool = False
-    force_upgrade: bool = False
-    critical: bool = False
+    force_update: bool = False
+    force_upgrade: bool = False  # alias for backward compat
     latest_version: str | None = None
     current_version: str | None = None
     download_url: str | None = None

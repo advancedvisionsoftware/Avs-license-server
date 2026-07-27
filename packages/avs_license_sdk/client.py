@@ -170,6 +170,27 @@ class LicenseClient:
     def server_url(self) -> str:
         return self._server_url
 
+    def _get(self, endpoint: str, *, params: dict | None = None) -> dict:
+        """Make a GET request to the server."""
+        url = f"{self._server_url}/api/{endpoint}"
+        try:
+            response = self._http_client.get(url, params=params)
+        except httpx.ConnectError as exc:
+            raise NetworkUnavailableError(f"Cannot connect to server: {exc}") from exc
+        except httpx.TimeoutException as exc:
+            raise NetworkUnavailableError(f"Request timed out: {exc}") from exc
+        except httpx.HTTPError as exc:
+            raise NetworkUnavailableError(f"HTTP error: {exc}") from exc
+
+        if response.status_code >= 400:
+            try:
+                body = response.json()
+            except Exception:
+                body = {"detail": response.text}
+            _raise_for_status(response.status_code, body)
+
+        return response.json()
+
     def _post(self, endpoint: str, payload: dict) -> dict:
         """Make a POST request to the server."""
         url = f"{self._server_url}/api/licenses/{endpoint}"
