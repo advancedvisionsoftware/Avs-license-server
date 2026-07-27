@@ -28,6 +28,17 @@ class LicenseIssueResponse(BaseModel):
     issued: bool  # True if newly created, False if returning existing
 
 
+class LicenseRedeemRequest(BaseModel):
+    """Request body for POST /api/customer/licenses/redeem."""
+    license_key: str
+
+
+class LicenseRedeemResponse(BaseModel):
+    """Response for license redemption."""
+    license: LicenseResponse
+    redeemed: bool  # True if newly assigned, False if already owned
+
+
 # ── Admin Schemas ─────────────────────────────────────────────
 
 

@@ -17,6 +17,7 @@ Endpoints:
   GET    /api/customer/entitlements
   GET    /api/customer/subscription
   POST   /api/customer/products/{code}/license
+  POST   /api/customer/licenses/redeem
   PUT    /api/customer/profile
   POST   /api/customer/change-password
   DELETE /api/customer/account
@@ -47,7 +48,12 @@ from app.customer.dashboard_schemas import DashboardResponse
 from app.customer.dashboard_service import get_dashboard
 from app.customer.entitlement_schemas import CustomerEntitlementListResponse
 from app.customer.entitlement_service import list_customer_entitlements
-from app.customer.license_schemas import LicenseIssueResponse, LicenseResponse
+from app.customer.license_schemas import (
+    LicenseIssueResponse,
+    LicenseRedeemRequest,
+    LicenseRedeemResponse,
+    LicenseResponse,
+)
 from app.customer.license_service import LicenseService
 from app.customer.subscription_service import get_subscription_summary
 from app.customer.schemas import (
@@ -449,6 +455,38 @@ def issue_license(
     return LicenseIssueResponse(
         license=LicenseResponse(**result["license"]),
         issued=result["issued"],
+    )
+
+
+@router.post(
+    "/licenses/redeem",
+    response_model=LicenseRedeemResponse,
+    summary="Redeem a license key",
+)
+def redeem_license(
+    body: LicenseRedeemRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> LicenseRedeemResponse:
+    """Redeem a license key to link it to the authenticated customer's account.
+
+    This allows a customer to enter a license key (e.g. one shared by an admin
+    or purchased separately) and activate it on their account.
+
+    Returns 400 if the license key is not found or not ACTIVE.
+    """
+    log.info("License redeem request: customer=%s, key=%s", current.id, body.license_key[:8] + "...")
+    try:
+        result = LicenseService.redeemLicense(db, current.id, body.license_key)
+        db.commit()
+    except ValueError as exc:
+        msg = str(exc)
+        log.warning("License redeem failed: customer=%s, reason=%s", current.id, msg)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+    log.info("License redeemed: customer=%s, redeemed=%s", current.id, result.get("redeemed", False))
+    return LicenseRedeemResponse(
+        license=LicenseResponse(**result["license"]),
+        redeemed=result["redeemed"],
     )
 
 

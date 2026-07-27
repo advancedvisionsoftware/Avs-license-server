@@ -842,3 +842,311 @@ class TestLicenseLifecycle:
             headers=_auth_header(token),
         )
         assert resp.status_code == 400
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# License Redemption — POST /api/customer/licenses/redeem
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+class TestLicenseRedeem:
+    """POST /api/customer/licenses/redeem — redeem a license key."""
+
+    def test_redeem_own_license(self, api_client: TestClient, db_session: Session):
+        """Customer redeems a license that already belongs to them — returns redeemed=False."""
+        product = _seed_product(db_session)
+        db_session.commit()
+
+        token, cid = _setup_customer(api_client, email="redeem_own@example.com", phone="+1000000201")
+        _seed_entitlement(db_session, cid, product.id, edition=Edition.PROFESSIONAL.value)
+        db_session.commit()
+
+        # Issue a license first
+        resp = api_client.post(
+            "/api/customer/products/optimizer/license",
+            headers=_auth_header(token),
+        )
+        assert resp.status_code == 200
+        key = resp.json()["license"]["license_key"]
+
+        # Redeem the same key
+        resp = api_client.post(
+            "/api/customer/licenses/redeem",
+            json={"license_key": key},
+            headers=_auth_header(token),
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["redeemed"] is False
+        assert data["license"]["license_key"] == key
+
+    def test_redeem_other_customer_license(self, api_client: TestClient, db_session: Session):
+        """Customer redeems a license belonging to another customer — gets reassigned."""
+        product = _seed_product(db_session)
+        db_session.commit()
+
+        # Customer 1 gets a license
+        token1, cid1 = _setup_customer(api_client, email="redeem_src@example.com", phone="+1000000202")
+        _seed_entitlement(db_session, cid1, product.id, edition=Edition.PROFESSIONAL.value)
+        db_session.commit()
+
+        resp = api_client.post(
+            "/api/customer/products/optimizer/license",
+            headers=_auth_header(token1),
+        )
+        assert resp.status_code == 200
+        key = resp.json()["license"]["license_key"]
+
+        # Customer 2 redeems the same key
+        token2, cid2 = _setup_customer(api_client, email="redeem_dst@example.com", phone="+1000000203")
+        resp = api_client.post(
+            "/api/customer/licenses/redeem",
+            json={"license_key": key},
+            headers=_auth_header(token2),
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["redeemed"] is True
+        assert data["license"]["license_key"] == key
+
+        # Customer 2 can now access the license
+        resp = api_client.get(
+            "/api/customer/license/current",
+            headers=_auth_header(token2),
+        )
+        assert resp.status_code == 200
+        assert resp.json()["license"] is not None
+        assert resp.json()["license"]["license_key"] == key
+
+    def test_redeem_not_found(self, api_client: TestClient, db_session: Session):
+        _seed_product(db_session)
+        db_session.commit()
+
+        token, _ = _setup_customer(api_client, email="redeem_nf@example.com", phone="+1000000204")
+        resp = api_client.post(
+            "/api/customer/licenses/redeem",
+            json={"license_key": "AVS-NOPE-0000-0000-0000"},
+            headers=_auth_header(token),
+        )
+        assert resp.status_code == 400
+        assert "not found" in resp.json()["detail"].lower()
+
+    def test_redeem_revoked_license(self, api_client: TestClient, db_session: Session):
+        product = _seed_product(db_session)
+        db_session.commit()
+
+        token, cid = _setup_customer(api_client, email="redeem_rev@example.com", phone="+1000000205")
+        _seed_entitlement(db_session, cid, product.id, edition=Edition.PROFESSIONAL.value)
+        db_session.commit()
+
+        resp = api_client.post(
+            "/api/customer/products/optimizer/license",
+            headers=_auth_header(token),
+        )
+        key = resp.json()["license"]["license_key"]
+
+        # Revoke via admin
+        _login_admin(api_client)
+        lic = db_session.query(EntitlementLicense).filter_by(license_key=key).one()
+        fd = {"status": "REVOKED"}
+        api_client.put(f"/admin/api/licenses/{lic.id}/status", data=fd)
+
+        # Try to redeem revoked license
+        resp = api_client.post(
+            "/api/customer/licenses/redeem",
+            json={"license_key": key},
+            headers=_auth_header(token),
+        )
+        assert resp.status_code == 400
+        assert "ACTIVE" in resp.json()["detail"]
+
+    def test_redeem_unauthenticated(self, api_client: TestClient, db_session: Session):
+        resp = api_client.post(
+            "/api/customer/licenses/redeem",
+            json={"license_key": "AVS-TEST-0001"},
+        )
+        assert resp.status_code == 401
+
+    def test_redeem_case_insensitive(self, api_client: TestClient, db_session: Session):
+        """License key lookup should be case-insensitive."""
+        product = _seed_product(db_session)
+        db_session.commit()
+
+        token, cid = _setup_customer(api_client, email="redeem_ci@example.com", phone="+1000000206")
+        _seed_entitlement(db_session, cid, product.id, edition=Edition.PROFESSIONAL.value)
+        db_session.commit()
+
+        resp = api_client.post(
+            "/api/customer/products/optimizer/license",
+            headers=_auth_header(token),
+        )
+        key = resp.json()["license"]["license_key"]
+
+        # Redeem with lowercase
+        resp = api_client.post(
+            "/api/customer/licenses/redeem",
+            json={"license_key": key.lower()},
+            headers=_auth_header(token),
+        )
+        assert resp.status_code == 200
+        assert resp.json()["license"]["license_key"] == key
+
+    def test_redeem_with_whitespace(self, api_client: TestClient, db_session: Session):
+        """License key with surrounding whitespace should be stripped."""
+        product = _seed_product(db_session)
+        db_session.commit()
+
+        token, cid = _setup_customer(api_client, email="redeem_ws@example.com", phone="+1000000207")
+        _seed_entitlement(db_session, cid, product.id, edition=Edition.PROFESSIONAL.value)
+        db_session.commit()
+
+        resp = api_client.post(
+            "/api/customer/products/optimizer/license",
+            headers=_auth_header(token),
+        )
+        key = resp.json()["license"]["license_key"]
+
+        resp = api_client.post(
+            "/api/customer/licenses/redeem",
+            json={"license_key": f"  {key}  "},
+            headers=_auth_header(token),
+        )
+        assert resp.status_code == 200
+        assert resp.json()["license"]["license_key"] == key
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Admin License Generation — POST /admin/api/licenses/generate
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+class TestAdminGenerateLicense:
+    """POST /admin/api/licenses/generate — admin generates a license for a customer."""
+
+    def test_generate_license_for_customer(self, api_client: TestClient, db_session: Session):
+        product = _seed_product(db_session)
+        db_session.commit()
+
+        token, cid = _setup_customer(api_client, email="gen_lic@example.com", phone="+1000000301")
+
+        _login_admin(api_client)
+        resp = api_client.post(
+            "/admin/api/licenses/generate",
+            data={
+                "customer_id": cid,
+                "product_id": str(product.id),
+                "edition": "PROFESSIONAL",
+                "activation_type": "LIFETIME",
+            },
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["success"] is True
+        assert data["license"] is not None
+        assert data["license"]["license_key"].startswith("AVS-")
+        assert data["issued"] is True
+
+    def test_generate_license_with_duration(self, api_client: TestClient, db_session: Session):
+        product = _seed_product(db_session)
+        db_session.commit()
+
+        token, cid = _setup_customer(api_client, email="gen_dur@example.com", phone="+1000000302")
+
+        _login_admin(api_client)
+        resp = api_client.post(
+            "/admin/api/licenses/generate",
+            data={
+                "customer_id": cid,
+                "product_id": str(product.id),
+                "edition": "PROFESSIONAL",
+                "activation_type": "SUBSCRIPTION",
+                "duration_days": "365",
+            },
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["success"] is True
+        assert data["license"]["expires_at"] is not None
+
+    def test_generate_license_bad_customer(self, api_client: TestClient, db_session: Session):
+        product = _seed_product(db_session)
+        db_session.commit()
+
+        _login_admin(api_client)
+        resp = api_client.post(
+            "/admin/api/licenses/generate",
+            data={
+                "customer_id": "nonexistent-id",
+                "product_id": str(product.id),
+            },
+        )
+        assert resp.status_code == 400
+
+    def test_generate_license_bad_product(self, api_client: TestClient, db_session: Session):
+        _seed_product(db_session)
+        db_session.commit()
+
+        token, cid = _setup_customer(api_client, email="gen_bp@example.com", phone="+1000000303")
+
+        _login_admin(api_client)
+        resp = api_client.post(
+            "/admin/api/licenses/generate",
+            data={
+                "customer_id": cid,
+                "product_id": "99999",
+            },
+        )
+        assert resp.status_code == 400
+
+    def test_generate_license_unauthenticated(self, api_client: TestClient, db_session: Session):
+        product = _seed_product(db_session)
+        db_session.commit()
+
+        token, cid = _setup_customer(api_client, email="gen_noauth@example.com", phone="+1000000304")
+
+        resp = api_client.post(
+            "/admin/api/licenses/generate",
+            data={
+                "customer_id": cid,
+                "product_id": str(product.id),
+            },
+        )
+        assert resp.status_code == 401
+
+    def test_generate_then_redeem_workflow(self, api_client: TestClient, db_session: Session):
+        """Full workflow: admin generates license -> customer redeems it."""
+        product = _seed_product(db_session)
+        db_session.commit()
+
+        # Admin generates a license for customer 1
+        token1, cid1 = _setup_customer(api_client, email="wf1@example.com", phone="+1000000305")
+        _login_admin(api_client)
+        resp = api_client.post(
+            "/admin/api/licenses/generate",
+            data={
+                "customer_id": cid1,
+                "product_id": str(product.id),
+                "edition": "PROFESSIONAL",
+                "activation_type": "LIFETIME",
+            },
+        )
+        assert resp.status_code == 201
+        key = resp.json()["license"]["license_key"]
+
+        # Customer 2 redeems the key
+        token2, cid2 = _setup_customer(api_client, email="wf2@example.com", phone="+1000000306")
+        resp = api_client.post(
+            "/api/customer/licenses/redeem",
+            json={"license_key": key},
+            headers=_auth_header(token2),
+        )
+        assert resp.status_code == 200
+        assert resp.json()["redeemed"] is True
+
+        # Customer 2 can now use the license
+        resp = api_client.get(
+            "/api/customer/license/current",
+            headers=_auth_header(token2),
+        )
+        assert resp.status_code == 200
+        assert resp.json()["license"]["license_key"] == key

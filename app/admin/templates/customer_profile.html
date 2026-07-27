@@ -167,6 +167,8 @@ function renderProfile(d) {
     html += '</div></div>';
 
     html += '<div class="tab-pane fade" id="tabLicenses"><div class="card p-3">';
+    html += '<div class="d-flex justify-content-between align-items-center mb-2"><h6 class="text-secondary mb-0"><i class="bi bi-key"></i> Licenses</h6>';
+    html += '<button class="btn btn-success btn-sm" onclick="generateLicenseForCustomer()"><i class="bi bi-plus-circle"></i> Generate License</button></div>';
     if (!d.licenses || d.licenses.length === 0) {
         html += '<p class="text-secondary">No licenses issued.</p>';
     } else {
@@ -374,6 +376,27 @@ function removeDevice(deviceId) {
     fetch('/admin/api/devices/' + deviceId, { method: 'DELETE' }).then(function(r) {
         if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
     }).then(function() { showToast('Device removed', 'success'); loadProfile(); }).catch(function(err) { showToast(err.message, 'danger'); });
+}
+
+function generateLicenseForCustomer() {
+    var productId = prompt('Enter Product ID (check Products page for ID):', '1');
+    if (productId === null) return;
+    var edition = prompt('Edition (PROFESSIONAL or FREE):', 'PROFESSIONAL');
+    if (edition === null) return;
+    var durationStr = prompt('Duration in days (blank = lifetime):', '');
+    var fd = new FormData();
+    fd.append('customer_id', CUSTOMER_ID);
+    fd.append('product_id', productId);
+    fd.append('edition', edition);
+    fd.append('activation_type', 'LIFETIME');
+    if (durationStr) fd.append('duration_days', durationStr);
+    fetch('/admin/api/licenses/generate', { method: 'POST', body: fd }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function(data) {
+        var key = data.license ? data.license.license_key : '—';
+        showToast('License generated: ' + key, 'success');
+        loadProfile();
+    }).catch(function(err) { showToast(err.message, 'danger'); });
 }
 
 function addNote() {

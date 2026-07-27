@@ -5,21 +5,25 @@
 
 <div class="card p-3 mb-3">
     <div class="row g-2 align-items-end">
-        <div class="col-md-4">
+        <div class="col-md-3">
             <label class="form-label text-secondary small">Search</label>
             <input type="text" id="licSearch" class="form-control" placeholder="Key, email, name...">
         </div>
-        <div class="col-md-3">
+        <div class="col-md-2">
             <label class="form-label text-secondary small">Status</label>
             <select id="licStatus" class="form-select">
                 <option value="all">All</option>
                 <option value="ACTIVE">Active</option>
                 <option value="REVOKED">Revoked</option>
                 <option value="EXPIRED">Expired</option>
+                <option value="SUSPENDED">Suspended</option>
             </select>
         </div>
         <div class="col-md-2">
             <button class="btn btn-primary w-100" onclick="loadLicenses()"><i class="bi bi-funnel"></i> Filter</button>
+        </div>
+        <div class="col-md-2">
+            <button class="btn btn-success w-100" onclick="openGenerateModal()"><i class="bi bi-plus-circle"></i> Generate License</button>
         </div>
     </div>
 </div>
@@ -70,6 +74,86 @@
 </div>
 
 <div id="toastContainer" style="position:fixed;top:20px;right:20px;z-index:9999;"></div>
+
+<!-- Generate License Modal -->
+<div class="modal fade" id="generateModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content" style="background:#16213e;">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title text-light"><i class="bi bi-plus-circle"></i> Generate License</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="generateForm">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label text-light">Customer <span class="text-danger">*</span></label>
+                        <div class="input-group">
+                            <input type="text" id="customerSearch" class="form-control" placeholder="Search by email or name..." autocomplete="off">
+                            <input type="hidden" id="genCustomerId" name="customer_id">
+                        </div>
+                        <div id="customerResults" class="list-group mt-1" style="max-height:200px;overflow-y:auto;display:none;"></div>
+                        <div id="selectedCustomer" class="mt-1" style="display:none;">
+                            <span class="badge text-bg-info" id="selectedCustomerBadge"></span>
+                            <button type="button" class="btn btn-sm btn-outline-danger ms-1" onclick="clearCustomerSelection()"><i class="bi bi-x"></i></button>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label text-light">Product <span class="text-danger">*</span></label>
+                            <select name="product_id" id="genProduct" class="form-select" required></select>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <label class="form-label text-light">Edition</label>
+                            <select name="edition" class="form-select">
+                                <option value="PROFESSIONAL">PROFESSIONAL</option>
+                                <option value="FREE">FREE</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <label class="form-label text-light">Activation Type</label>
+                            <select name="activation_type" class="form-select">
+                                <option value="LIFETIME">LIFETIME</option>
+                                <option value="SUBSCRIPTION">SUBSCRIPTION</option>
+                                <option value="TRIAL">TRIAL</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label text-light">Duration (days)</label>
+                            <input type="number" name="duration_days" class="form-control" placeholder="Blank = lifetime" min="1">
+                        </div>
+                        <div class="col-md-8 mb-3">
+                            <label class="form-label text-light">Notes (internal)</label>
+                            <input type="text" name="notes" class="form-control" placeholder="Optional notes...">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success"><i class="bi bi-check-circle"></i> Generate License</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Generated License Result Modal -->
+<div class="modal fade" id="resultModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content" style="background:#16213e;">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title text-light"><i class="bi bi-check-circle text-success"></i> License Generated</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="resultBody"></div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-primary" onclick="copyGeneratedKey()"><i class="bi bi-clipboard"></i> Copy Key</button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -184,6 +268,108 @@ function submitExtend() {
 }
 
 document.getElementById('licSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { currentPage = 0; loadLicenses(); } });
+
+// ── Generate License ──────────────────────────────────────
+
+let generatedLicenseKey = null;
+let customerSearchTimer = null;
+
+function openGenerateModal() {
+    loadProducts();
+    document.getElementById('generateForm').reset();
+    clearCustomerSelection();
+    new bootstrap.Modal(document.getElementById('generateModal')).show();
+}
+
+function loadProducts() {
+    fetch('/admin/api/products?limit=100').then(r => r.json()).then(data => {
+        const sel = document.getElementById('genProduct');
+        sel.innerHTML = '<option value="">— Select Product —</option>';
+        (data.items || data).forEach(p => {
+            sel.innerHTML += `<option value="${p.id}">${p.name} (${p.internal_code})</option>`;
+        });
+    });
+}
+
+document.getElementById('customerSearch').addEventListener('input', function() {
+    clearTimeout(customerSearchTimer);
+    const q = this.value.trim();
+    if (q.length < 2) {
+        document.getElementById('customerResults').style.display = 'none';
+        return;
+    }
+    customerSearchTimer = setTimeout(() => {
+        fetch('/admin/api/search?q=' + encodeURIComponent(q)).then(r => r.json()).then(customers => {
+            const container = document.getElementById('customerResults');
+            if (customers.length === 0) {
+                container.innerHTML = '<div class="list-group-item text-secondary">No customers found</div>';
+            } else {
+                container.innerHTML = customers.map(c =>
+                    `<button type="button" class="list-group-item list-group-item-action" onclick="selectCustomer('${c.id}','${c.email} — ${c.first_name||''} ${c.last_name||''}')">
+                        <small>${c.email}</small><br><span class="text-secondary">${c.first_name||''} ${c.last_name||''}</span>
+                    </button>`
+                ).join('');
+            }
+            container.style.display = 'block';
+        });
+    }, 300);
+});
+
+function selectCustomer(id, label) {
+    document.getElementById('genCustomerId').value = id;
+    document.getElementById('selectedCustomerBadge').textContent = label;
+    document.getElementById('selectedCustomer').style.display = 'block';
+    document.getElementById('customerSearch').value = '';
+    document.getElementById('customerResults').style.display = 'none';
+}
+
+function clearCustomerSelection() {
+    document.getElementById('genCustomerId').value = '';
+    document.getElementById('selectedCustomer').style.display = 'none';
+    document.getElementById('customerSearch').value = '';
+    document.getElementById('customerResults').style.display = 'none';
+}
+
+document.getElementById('generateForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    const cid = document.getElementById('genCustomerId').value;
+    if (!cid) { showToast('Please select a customer', 'danger'); return; }
+    const fd = new FormData(this);
+    fd.set('customer_id', cid);
+    fetch('/admin/api/licenses/generate', { method: 'POST', body: fd }).then(r => {
+        if (r.ok) return r.json();
+        return r.json().then(d => { throw new Error(d.detail || 'Failed'); });
+    }).then(data => {
+        bootstrap.Modal.getInstance(document.getElementById('generateModal')).hide();
+        showGeneratedLicense(data);
+        loadLicenses();
+    }).catch(err => showToast(err.message, 'danger'));
+});
+
+function showGeneratedLicense(data) {
+    generatedLicenseKey = data.license ? data.license.license_key : null;
+    const lic = data.license || {};
+    const html = `
+        <div class="text-center mb-3">
+            <i class="bi bi-check-circle text-success" style="font-size:3rem;"></i>
+        </div>
+        <table class="table table-sm">
+            <tr><td class="text-secondary">License Key</td><td class="text-light"><code id="generatedKey">${lic.license_key || '—'}</code></td></tr>
+            <tr><td class="text-secondary">Edition</td><td>${lic.edition || '—'}</td></tr>
+            <tr><td class="text-secondary">Status</td><td><span class="badge badge-active">${lic.status || 'ACTIVE'}</span></td></tr>
+            <tr><td class="text-secondary">Issued</td><td>${lic.issued_at ? lic.issued_at.substring(0,19).replace('T',' ') : '—'}</td></tr>
+            <tr><td class="text-secondary">Expires</td><td>${lic.expires_at ? lic.expires_at.substring(0,10) : 'Lifetime'}</td></tr>
+            <tr><td class="text-secondary">Already Issued</td><td>${data.issued ? 'No (newly created)' : 'Yes (returned existing)'}</td></tr>
+        </table>
+        <div class="alert alert-info small"><i class="bi bi-info-circle"></i> Share this license key with the customer. They can enter it in the application's License page to activate.</div>`;
+    document.getElementById('resultBody').innerHTML = html;
+    new bootstrap.Modal(document.getElementById('resultModal')).show();
+}
+
+function copyGeneratedKey() {
+    if (!generatedLicenseKey) return;
+    navigator.clipboard.writeText(generatedLicenseKey).then(() => showToast('License key copied', 'success'));
+}
 
 loadLicenses();
 </script>
