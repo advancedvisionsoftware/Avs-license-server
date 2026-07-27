@@ -40,6 +40,7 @@ class SyncLicenseInfo(BaseModel):
     edition: str
     status: str
     activation_type: str
+    issuance_type: str | None = None
     issued_at: str
     expires_at: str | None = None
     last_refreshed_at: str | None = None
@@ -68,6 +69,7 @@ class SyncResponse(BaseModel):
     features: list[str]
     devices: list[SyncDeviceInfo]
     server_time: str
+    server_version: str | None = None
 
 
 # ── Device Registration ───────────────────────────────────────

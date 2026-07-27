@@ -1,0 +1,430 @@
+"""Purchase service layer — automatic purchase flow for PROFESSIONAL upgrade.
+
+Implements the full checkout-to-license pipeline:
+    Customer → Checkout → Payment Success → Create Order → Upgrade Subscription
+    → Generate Professional License → Assign License → Update Entitlements
+    → Audit Log
+
+No manual redemption. No copy/paste license key. No duplicate customer.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone as dt_timezone
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.customer_account import CustomerAccount
+from app.models.customer_entitlement import (
+    ActivationType,
+    CustomerEntitlement,
+    Edition,
+    EntitlementSource,
+    EntitlementStatus,
+)
+from app.models.customer_subscription import (
+    CustomerSubscription,
+    SubscriptionPlan,
+    SubscriptionStatus,
+)
+from app.models.entitlement_license import EntitlementLicense, LicenseIssuanceType, LicenseStatus
+from app.models.order import Order, OrderStatus, PaymentProvider
+from app.models.product import Product
+from app.models.audit_log import AuditLog
+
+log = logging.getLogger("avs_license_server.purchase")
+
+
+def _utcnow() -> datetime:
+    return datetime.now(dt_timezone.utc)
+
+
+def process_purchase(
+    db: Session,
+    customer_id: str,
+    *,
+    product_code: str = "optimizer",
+    amount: float = 49.99,
+    currency: str = "USD",
+    payment_provider: str = PaymentProvider.STRIPE.value,
+    transaction_id: str | None = None,
+    duration_days: int = 365,
+) -> dict[str, Any]:
+    """Process a PROFESSIONAL purchase for an authenticated customer.
+
+    This is the single entry point for the automatic purchase flow.
+    It atomically:
+      1. Creates a COMPLETED order
+      2. Upgrades subscription FREE → PROFESSIONAL
+      3. Creates/updates a PROFESSIONAL entitlement
+      4. Issues a PROFESSIONAL license (issuance_type=AUTOMATIC_PURCHASE)
+      5. Writes an audit log
+
+    Returns:
+        Dict with order, subscription, license, and entitlement info.
+
+    Raises:
+        ValueError: If customer not found, product not found, or already PRO.
+    """
+    from app.customer.subscription_service import upgrade_to_professional
+    from app.customer.license_service import LicenseService, _build_license_payload, _generate_license_key
+    from app.customer.license_signer import LicenseSigner
+    from app.config.settings import get_settings
+    import uuid as _uuid
+    import secrets
+
+    # ── 1. Validate customer ──────────────────────────────────
+    customer = db.get(CustomerAccount, customer_id)
+    if customer is None:
+        raise ValueError(f"Customer {customer_id} not found")
+
+    # Check if already PRO
+    existing_sub = db.execute(
+        select(CustomerSubscription).where(
+            CustomerSubscription.customer_id == customer_id,
+            CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if existing_sub and existing_sub.plan == SubscriptionPlan.PROFESSIONAL.value:
+        raise ValueError("Customer is already on PROFESSIONAL plan")
+
+    # ── 2. Validate product ───────────────────────────────────
+    product = db.execute(
+        select(Product).where(Product.internal_code == product_code)
+    ).scalar_one_or_none()
+    if product is None:
+        raise ValueError(f"Product '{product_code}' not found")
+
+    now = _utcnow()
+    expires_at = now.replace(year=now.year + 1) if duration_days >= 365 else now.fromtimestamp(
+        now.timestamp() + duration_days * 86400, tz=dt_timezone.utc
+    )
+
+    # ── 3. Create COMPLETED order ─────────────────────────────
+    order = Order(
+        customer_id=customer_id,
+        product_id=product.id,
+        amount=amount,
+        currency=currency,
+        payment_provider=payment_provider,
+        transaction_id=transaction_id,
+        status=OrderStatus.COMPLETED.value,
+        purchase_date=now,
+        renewal_date=expires_at,
+        license_generated=True,
+        subscription_created=True,
+    )
+    db.add(order)
+    db.flush()
+
+    # ── 4. Upgrade subscription ───────────────────────────────
+    new_sub = upgrade_to_professional(
+        db, customer_id,
+        reason="automatic_purchase",
+        expires_at=expires_at,
+    )
+
+    # ── 5. Create/update entitlement ──────────────────────────
+    existing_ent = db.execute(
+        select(CustomerEntitlement).where(
+            CustomerEntitlement.customer_id == customer_id,
+            CustomerEntitlement.product_id == product.id,
+            CustomerEntitlement.status == EntitlementStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if existing_ent is not None:
+        existing_ent.edition = Edition.PROFESSIONAL.value
+        existing_ent.source = EntitlementSource.PURCHASE.value
+        existing_ent.activation_type = ActivationType.SUBSCRIPTION.value
+        existing_ent.valid_until = expires_at
+        existing_ent.order_id = str(order.id)
+        existing_ent.subscription_id = str(new_sub.id)
+        db.flush()
+        entitlement = existing_ent
+    else:
+        entitlement = CustomerEntitlement(
+            customer_id=customer_id,
+            product_id=product.id,
+            edition=Edition.PROFESSIONAL.value,
+            status=EntitlementStatus.ACTIVE.value,
+            source=EntitlementSource.PURCHASE.value,
+            activation_type=ActivationType.SUBSCRIPTION.value,
+            valid_from=now,
+            valid_until=expires_at,
+            order_id=str(order.id),
+            subscription_id=str(new_sub.id),
+        )
+        db.add(entitlement)
+        db.flush()
+
+    # ── 6. Issue license (AUTOMATIC_PURCHASE) ─────────────────
+    # Check for existing active license first
+    existing_lic = db.execute(
+        select(EntitlementLicense).where(
+            EntitlementLicense.customer_id == customer_id,
+            EntitlementLicense.product_id == product.id,
+            EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if existing_lic is not None:
+        # Update existing license
+        existing_lic.edition = Edition.PROFESSIONAL.value
+        existing_lic.entitlement_id = entitlement.id
+        existing_lic.expires_at = expires_at
+        existing_lic.activation_type = ActivationType.SUBSCRIPTION.value
+        existing_lic.private_metadata = {
+            **(existing_lic.private_metadata or {}),
+            "issuance_type": LicenseIssuanceType.AUTOMATIC_PURCHASE.value,
+            "order_id": str(order.id),
+        }
+        signer = LicenseSigner()
+        existing_lic.signature = signer.sign(_build_license_payload(existing_lic))
+        existing_lic.last_refreshed_at = now
+        db.flush()
+        license = existing_lic
+        issued = False
+    else:
+        # Generate unique license key
+        settings = get_settings()
+        for _ in range(10):
+            license_key = _generate_license_key(settings.LICENSE_KEY_PREFIX)
+            dup = db.execute(
+                select(EntitlementLicense).where(
+                    EntitlementLicense.license_key == license_key
+                )
+            ).scalar_one_or_none()
+            if dup is None:
+                break
+        else:
+            raise RuntimeError("Failed to generate unique license key after 10 attempts")
+
+        license = EntitlementLicense(
+            uuid=str(_uuid.uuid4()),
+            license_key=license_key,
+            customer_id=customer_id,
+            entitlement_id=entitlement.id,
+            product_id=product.id,
+            edition=Edition.PROFESSIONAL.value,
+            status=LicenseStatus.ACTIVE.value,
+            activation_type=ActivationType.SUBSCRIPTION.value,
+            issuance_type=LicenseIssuanceType.AUTOMATIC_PURCHASE.value,
+            issued_at=now,
+            expires_at=expires_at,
+            last_refreshed_at=now,
+            signature="",
+            public_metadata={
+                "product_code": product.internal_code,
+                "product_name": product.name,
+                "edition": Edition.PROFESSIONAL.value,
+            },
+            private_metadata={
+                "source": EntitlementSource.PURCHASE.value,
+                "order_id": str(order.id),
+                "entitlement_uuid": entitlement.uuid,
+            },
+        )
+        signer = LicenseSigner()
+        license.signature = signer.sign(_build_license_payload(license))
+        db.add(license)
+        db.flush()
+        issued = True
+
+    # Link order to subscription and license
+    order.subscription_id = new_sub.id
+    order.license_id = license.id
+    db.flush()
+
+    # ── 7. Audit log ──────────────────────────────────────────
+    audit = AuditLog(
+        action="customer.purchase.professional",
+        entity_type="customer",
+        entity_id=customer_id,
+        description=f"Customer {customer.email} purchased PROFESSIONAL (${amount} {currency})",
+        performed_by="system",
+        license_id=license.id,
+        metadata_={
+            "customer_id": customer_id,
+            "order_id": str(order.id),
+            "product_code": product_code,
+            "amount": amount,
+            "currency": currency,
+            "payment_provider": payment_provider,
+            "transaction_id": transaction_id,
+        },
+    )
+    db.add(audit)
+
+    db.commit()
+
+    log.info(
+        "Purchase completed: customer=%s, order=%s, license=%s, issued=%s",
+        customer_id, order.id, license.license_key, issued,
+    )
+
+    return {
+        "order": {
+            "id": order.id,
+            "uuid": order.uuid,
+            "status": order.status,
+            "amount": float(order.amount),
+            "currency": order.currency,
+        },
+        "subscription": {
+            "plan": new_sub.plan,
+            "status": new_sub.status,
+            "expires_at": new_sub.expires_at.isoformat() if new_sub.expires_at else None,
+        },
+        "license": {
+            "uuid": license.uuid,
+            "license_key": license.license_key,
+            "edition": license.edition,
+            "status": license.status,
+            "activation_type": license.activation_type,
+            "issuance_type": license.issuance_type,
+            "expires_at": license.expires_at.isoformat() if license.expires_at else None,
+        },
+        "issued": issued,
+    }
+
+
+def renew_subscription(
+    db: Session,
+    customer_id: str,
+    *,
+    duration_days: int = 365,
+    amount: float = 49.99,
+    currency: str = "USD",
+    payment_provider: str = PaymentProvider.STRIPE.value,
+    transaction_id: str | None = None,
+) -> dict[str, Any]:
+    """Renew a PROFESSIONAL subscription.
+
+    Extends the expiration date, updates the entitlement, updates the license,
+    creates a renewal order, and writes an audit log.
+
+    Raises:
+        ValueError: If customer not found or not on PROFESSIONAL plan.
+    """
+    from app.customer.license_signer import LicenseSigner
+    from app.customer.license_service import _build_license_payload
+
+    customer = db.get(CustomerAccount, customer_id)
+    if customer is None:
+        raise ValueError(f"Customer {customer_id} not found")
+
+    sub = db.execute(
+        select(CustomerSubscription).where(
+            CustomerSubscription.customer_id == customer_id,
+            CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if sub is None or sub.plan != SubscriptionPlan.PROFESSIONAL.value:
+        raise ValueError("Customer does not have an active PROFESSIONAL subscription")
+
+    now = _utcnow()
+
+    # Extend expiration from current expiry or now, whichever is later
+    base = sub.expires_at or now
+    if base.tzinfo is None:
+        base = base.replace(tzinfo=dt_timezone.utc)
+    if base < now:
+        base = now
+
+    import calendar
+    from datetime import timedelta
+
+    new_expires = base + timedelta(days=duration_days)
+    sub.expires_at = new_expires
+    db.flush()
+
+    # Update entitlement
+    entitlement = db.execute(
+        select(CustomerEntitlement).where(
+            CustomerEntitlement.customer_id == customer_id,
+            CustomerEntitlement.status == EntitlementStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if entitlement is not None:
+        entitlement.valid_until = new_expires
+        db.flush()
+
+    # Update license expiry and re-sign
+    license = db.execute(
+        select(EntitlementLicense).where(
+            EntitlementLicense.customer_id == customer_id,
+            EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if license is not None:
+        license.expires_at = new_expires
+        signer = LicenseSigner()
+        license.signature = signer.sign(_build_license_payload(license))
+        license.last_refreshed_at = now
+        db.flush()
+
+    # Create renewal order
+    product = db.get(Product, license.product_id) if license else None
+    order = Order(
+        customer_id=customer_id,
+        product_id=product.id if product else 0,
+        subscription_id=sub.id,
+        license_id=license.id if license else None,
+        amount=amount,
+        currency=currency,
+        payment_provider=payment_provider,
+        transaction_id=transaction_id,
+        status=OrderStatus.COMPLETED.value,
+        purchase_date=now,
+        renewal_date=new_expires,
+        license_generated=False,
+        subscription_created=False,
+    )
+    db.add(order)
+
+    # Audit log
+    audit = AuditLog(
+        action="customer.subscription.renew",
+        entity_type="customer",
+        entity_id=customer_id,
+        description=f"Customer {customer.email} renewed PROFESSIONAL subscription ({duration_days} days)",
+        performed_by="system",
+        license_id=license.id if license else None,
+        metadata_={
+            "customer_id": customer_id,
+            "order_id": str(order.id),
+            "duration_days": duration_days,
+            "new_expires_at": new_expires.isoformat(),
+        },
+    )
+    db.add(audit)
+
+    db.commit()
+
+    log.info("Subscription renewed: customer=%s, new_expires=%s", customer_id, new_expires)
+
+    return {
+        "subscription": {
+            "plan": sub.plan,
+            "status": sub.status,
+            "expires_at": sub.expires_at.isoformat() if sub.expires_at else None,
+        },
+        "license": {
+            "license_key": license.license_key if license else None,
+            "expires_at": license.expires_at.isoformat() if license and license.expires_at else None,
+            "status": license.status if license else None,
+        } if license else None,
+        "order": {
+            "id": order.id,
+            "uuid": order.uuid,
+            "status": order.status,
+        },
+    }

@@ -75,3 +75,4 @@ class DashboardResponse(BaseModel):
     devices: list[dict[str, Any]]
     downloads: list[DownloadSummary]
     account: AccountSummary
+    my_license: dict[str, Any] | None = None

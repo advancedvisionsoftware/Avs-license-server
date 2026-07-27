@@ -124,6 +124,7 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
             "edition": lic.edition,
             "status": lic.status,
             "activation_type": lic.activation_type,
+            "issuance_type": lic.issuance_type,
             "issued_at": _utcnow(lic.issued_at).isoformat() if lic.issued_at else None,
             "expires_at": _utcnow(lic.expires_at).isoformat() if lic.expires_at else None,
             "signature": lic.signature,
@@ -140,6 +141,41 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
     # ── Devices ──────────────────────────────────────────────
     devices = get_customer_devices(db, customer.id)
 
+    # ── My License Section ───────────────────────────────────
+    from app.customer.device_service import _get_active_license, _get_device_limit, get_device_count
+    active_license = _get_active_license(db, customer.id)
+    max_devices = 1
+    active_device_count = 0
+    if active_license is not None:
+        max_devices = _get_device_limit(db, active_license)
+        active_device_count = get_device_count(db, active_license.id, active_only=True)
+
+    my_license: dict[str, Any] = {
+        "subscription_plan": sub_info["plan"],
+        "subscription_status": sub_info["status"],
+        "subscription_started_at": sub_info["started_at"],
+        "subscription_expires_at": sub_info["expires_at"],
+        "license_status": None,
+        "license_key": None,
+        "license_edition": None,
+        "license_expires_at": None,
+        "license_issuance_type": None,
+        "device_limit": max_devices,
+        "registered_devices": active_device_count,
+        "devices": devices,
+        "last_sync": _utcnow(datetime.now(dt_timezone.utc)).isoformat() if devices else None,
+    }
+
+    if licenses:
+        lic = licenses[0]  # Most recent license
+        my_license.update({
+            "license_status": lic["status"],
+            "license_key": lic["license_key"],
+            "license_edition": lic["edition"],
+            "license_expires_at": lic["expires_at"],
+            "license_issuance_type": lic.get("issuance_type"),
+        })
+
     return {
         "customer": customer_summary,
         "products": products,
@@ -147,4 +183,5 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
         "devices": devices,
         "downloads": downloads,
         "account": account,
+        "my_license": my_license,
     }

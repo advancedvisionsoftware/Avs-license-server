@@ -18,6 +18,8 @@ Endpoints:
   GET    /api/customer/subscription
   POST   /api/customer/products/{code}/license
   POST   /api/customer/licenses/redeem
+  POST   /api/customer/purchase
+  POST   /api/customer/subscription/renew
   PUT    /api/customer/profile
   POST   /api/customer/change-password
   DELETE /api/customer/account
@@ -33,6 +35,7 @@ Desktop Sync Endpoints:
   GET    /api/customer/devices
   POST   /api/customer/device/register
   POST   /api/customer/device/heartbeat
+  PUT    /api/customer/device/{device_id}
   DELETE /api/customer/device/{device_id}
 """
 
@@ -53,6 +56,10 @@ from app.customer.license_schemas import (
     LicenseRedeemRequest,
     LicenseRedeemResponse,
     LicenseResponse,
+    PurchaseRequest,
+    PurchaseResponse,
+    RenewRequest,
+    RenewResponse,
 )
 from app.customer.license_service import LicenseService
 from app.customer.subscription_service import get_subscription_summary
@@ -93,6 +100,7 @@ from app.customer.device_service import (
     heartbeat as device_heartbeat,
     register_device,
     remove_device,
+    rename_device,
 )
 from app.database.dependencies import get_db
 from app.models.customer_account import CustomerAccount
@@ -634,6 +642,7 @@ def desktop_sync(
         features=features,
         devices=[SyncDeviceInfo(**d) for d in devices],
         server_time=datetime.now(dt_timezone.utc).isoformat(),
+        server_version=_get_server_version(),
     )
 
 
@@ -851,3 +860,118 @@ def remove_device_endpoint(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     return result
+
+
+@router.put(
+    "/device/{device_id}",
+    summary="Rename a device (sync)",
+)
+def rename_device_endpoint(
+    device_id: str,
+    body: dict,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Rename a registered device.
+
+    Updates the device_name field. Returns 404 if the device is not found
+    or doesn't belong to the customer.
+    """
+    new_name = body.get("device_name")
+    if not new_name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="device_name is required")
+    try:
+        result = rename_device(db, current.id, device_id, new_name)
+        db.commit()
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    return result
+
+
+# ── Purchase & Renewal ───────────────────────────────────────
+
+
+@router.post(
+    "/purchase",
+    response_model=PurchaseResponse,
+    summary="Purchase PROFESSIONAL subscription (automatic flow)",
+)
+def purchase_professional(
+    body: PurchaseRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> PurchaseResponse:
+    """Process an automatic purchase for the authenticated customer.
+
+    This is the single endpoint for the checkout → payment → license flow.
+    It atomically creates an order, upgrades the subscription, creates an
+    entitlement, and issues a PROFESSIONAL license. No manual redemption needed.
+
+    Returns 400 if the customer is already on PROFESSIONAL.
+    """
+    from app.customer.purchase_service import process_purchase
+    log.info("Purchase request: customer=%s, product=%s, amount=%s", current.id, body.product_code, body.amount)
+    try:
+        result = process_purchase(
+            db, current.id,
+            product_code=body.product_code,
+            amount=body.amount,
+            currency=body.currency,
+            payment_provider=body.payment_provider,
+            transaction_id=body.transaction_id,
+            duration_days=body.duration_days,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        log.warning("Purchase failed: customer=%s, reason=%s", current.id, msg)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+    log.info("Purchase completed: customer=%s, issued=%s", current.id, result.get("issued"))
+    return PurchaseResponse(**result)
+
+
+@router.post(
+    "/subscription/renew",
+    response_model=RenewResponse,
+    summary="Renew PROFESSIONAL subscription",
+)
+def renew_subscription(
+    body: RenewRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> RenewResponse:
+    """Renew the customer's PROFESSIONAL subscription.
+
+    Extends the expiration date, updates the entitlement and license,
+    creates a renewal order, and writes an audit log.
+
+    Returns 400 if the customer is not on PROFESSIONAL.
+    """
+    from app.customer.purchase_service import renew_subscription as _renew
+    log.info("Renewal request: customer=%s, duration=%s days", current.id, body.duration_days)
+    try:
+        result = _renew(
+            db, current.id,
+            duration_days=body.duration_days,
+            amount=body.amount,
+            currency=body.currency,
+            payment_provider=body.payment_provider,
+            transaction_id=body.transaction_id,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        log.warning("Renewal failed: customer=%s, reason=%s", current.id, msg)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+    log.info("Renewal completed: customer=%s", current.id)
+    return RenewResponse(**result)
+
+
+# ── Helpers ──────────────────────────────────────────────────
+
+
+def _get_server_version() -> str:
+    """Return the server version string."""
+    try:
+        from app.config.settings import get_settings
+        return get_settings().APP_VERSION or "1.0.0"
+    except Exception:
+        return "1.0.0"

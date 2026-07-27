@@ -31,6 +31,17 @@ class LicenseStatus(str, enum.Enum):
     SUSPENDED = "SUSPENDED"
 
 
+class LicenseIssuanceType(str, enum.Enum):
+    """How a license was created — for reporting, auditing, and automation."""
+    AUTOMATIC_PURCHASE = "AUTOMATIC_PURCHASE"
+    MANUAL_ADMIN = "MANUAL_ADMIN"
+    RESELLER = "RESELLER"
+    PROMOTIONAL = "PROMOTIONAL"
+    TRIAL = "TRIAL"
+    SUPPORT = "SUPPORT"
+    ENTERPRISE = "ENTERPRISE"
+
+
 class EntitlementLicense(Base):
     """A cryptographically signed software license issued from an entitlement.
 
@@ -79,6 +90,10 @@ class EntitlementLicense(Base):
         server_default="'ACTIVE'", index=True,
     )
     activation_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    issuance_type: Mapped[str] = mapped_column(
+        String(30), nullable=False, default=LicenseIssuanceType.MANUAL_ADMIN.value,
+        server_default="'MANUAL_ADMIN'", index=True,
+    )
     issued_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False,
     )

@@ -1294,6 +1294,7 @@ async def api_generate_license(
     product_id = int(form.get("product_id", 0))
     edition = form.get("edition", "PROFESSIONAL")
     activation_type = form.get("activation_type", "LIFETIME")
+    issuance_type = form.get("issuance_type", "MANUAL_ADMIN")
     duration_days_str = form.get("duration_days")
     duration_days = int(duration_days_str) if duration_days_str else None
     notes = form.get("notes", "")
@@ -1301,6 +1302,7 @@ async def api_generate_license(
         result = admin_service.generate_license(
             db, customer_id, product_id,
             edition=edition, activation_type=activation_type,
+            issuance_type=issuance_type,
             duration_days=duration_days, notes=notes,
         )
     except ValueError as exc:

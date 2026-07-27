@@ -2114,6 +2114,7 @@ def generate_license(
     *,
     edition: str = "PROFESSIONAL",
     activation_type: str = "LIFETIME",
+    issuance_type: str = "MANUAL_ADMIN",
     duration_days: int | None = None,
     notes: str = "",
 ) -> dict[str, Any]:
@@ -2126,6 +2127,7 @@ def generate_license(
         CustomerEntitlement, Edition, EntitlementSource,
         EntitlementStatus, ActivationType,
     )
+    from app.models.entitlement_license import LicenseIssuanceType
 
     acct = session.get(CustomerAccount, customer_id)
     if acct is None:
@@ -2175,12 +2177,18 @@ def generate_license(
             select(EntitlementLicense).where(EntitlementLicense.uuid == license_uuid)
         ).scalar_one_or_none()
 
+    # Override issuance_type if a license was created or exists
+    if db_license is not None:
+        db_license.issuance_type = issuance_type
+        session.flush()
+
     _create_admin_audit_log(
         session, action="admin.license.generate",
         description=f"Admin generated license for {acct.email}, product={product.name}",
         entity_type="license", entity_id=str(db_license.id) if db_license else "",
         metadata={"customer_id": customer_id, "product_id": product_id, "edition": edition,
-                  "activation_type": activation_type, "duration_days": duration_days, "notes": notes},
+                  "activation_type": activation_type, "issuance_type": issuance_type,
+                  "duration_days": duration_days, "notes": notes},
     )
     session.commit()
     return {

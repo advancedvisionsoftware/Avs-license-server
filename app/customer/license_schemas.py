@@ -17,6 +17,8 @@ class LicenseResponse(BaseModel):
     license_key: str
     edition: str
     status: str
+    activation_type: str | None = None
+    issuance_type: str | None = None
     issued_at: datetime
     expires_at: datetime | None = None
     signature: str
@@ -79,3 +81,40 @@ class ReissueRequest(BaseModel):
 class RevokeRequest(BaseModel):
     """Request body for admin revoke."""
     license_id: int
+
+
+# ── Purchase & Renewal Schemas ────────────────────────────────
+
+
+class PurchaseRequest(BaseModel):
+    """Request body for POST /api/customer/purchase."""
+    product_code: str = "optimizer"
+    amount: float = 49.99
+    currency: str = "USD"
+    payment_provider: str = "STRIPE"
+    transaction_id: str | None = None
+    duration_days: int = 365
+
+
+class PurchaseResponse(BaseModel):
+    """Response for the automatic purchase flow."""
+    order: dict[str, Any]
+    subscription: dict[str, Any]
+    license: dict[str, Any]
+    issued: bool
+
+
+class RenewRequest(BaseModel):
+    """Request body for POST /api/customer/subscription/renew."""
+    duration_days: int = 365
+    amount: float = 49.99
+    currency: str = "USD"
+    payment_provider: str = "STRIPE"
+    transaction_id: str | None = None
+
+
+class RenewResponse(BaseModel):
+    """Response for subscription renewal."""
+    subscription: dict[str, Any]
+    license: dict[str, Any] | None = None
+    order: dict[str, Any]

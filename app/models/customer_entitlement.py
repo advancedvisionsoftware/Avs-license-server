@@ -46,6 +46,7 @@ class EntitlementSource(str, enum.Enum):
     PROMOTION = "PROMOTION"
     ADMIN = "ADMIN"
     BUNDLE = "BUNDLE"
+    RESELLER = "RESELLER"
 
 
 class ActivationType(str, enum.Enum):

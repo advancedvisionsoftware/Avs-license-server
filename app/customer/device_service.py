@@ -257,3 +257,41 @@ def remove_device(
     db.flush()
     log.info("Device deactivated: device=%s, customer=%s", device_id, customer_id)
     return {"device_id": str(device.id), "status": device.status}
+
+
+def rename_device(
+    db: Session,
+    customer_id: str,
+    device_id: str,
+    new_name: str,
+) -> dict[str, Any]:
+    """Rename a device.
+
+    Updates the device_name field. The device must belong to the customer.
+
+    Raises:
+        ValueError: If device not found or doesn't belong to the customer.
+    """
+    import uuid as _uuid
+
+    try:
+        dev_uuid = _uuid.UUID(device_id)
+    except (ValueError, TypeError):
+        raise ValueError("Invalid device ID format.")
+
+    device = db.execute(
+        select(Device).where(Device.id == dev_uuid)
+    ).scalar_one_or_none()
+
+    if device is None:
+        raise ValueError("Device not found.")
+
+    # Verify ownership
+    license = db.get(EntitlementLicense, device.license_id)
+    if license is None or license.customer_id != customer_id:
+        raise ValueError("Device does not belong to this customer.")
+
+    device.device_name = new_name
+    db.flush()
+    log.info("Device renamed: device=%s, customer=%s, new_name=%s", device_id, customer_id, new_name)
+    return _to_dict(device)
