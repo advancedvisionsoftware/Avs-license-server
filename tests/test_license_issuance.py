@@ -436,7 +436,7 @@ class TestSignature:
         signer = LicenseSigner()
         # Tamper with the payload
         payload = _build_license_payload(lic)
-        payload["edition"] = "ULTIMATE"
+        payload["edition"] = "HACKED"
         assert signer.verify(payload, lic.signature) is False
 
 

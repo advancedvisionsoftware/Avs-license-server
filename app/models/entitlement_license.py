@@ -43,7 +43,7 @@ class EntitlementLicense(Base):
         product_id: FK to products.id.
         edition: Product edition (FREE, PROFESSIONAL, etc.).
         status: LicenseStatus enum value.
-        activation_type: How the license was activated (LIFETIME, SUBSCRIPTION, TRIAL).
+        activation_type: How the license was activated (LIFETIME, SUBSCRIPTION).
         issued_at: When the license was issued.
         expires_at: When the license expires (None for lifetime).
         last_refreshed_at: Last time the license was refreshed/reissued.

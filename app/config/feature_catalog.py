@@ -5,7 +5,7 @@ plan maps to a set of enabled features. The desktop application requests
 the enabled feature set after login and enables/disables functionality
 accordingly.
 
-To add a new plan (Business, Family, Lifetime, Trial, Beta), simply add
+To add a new plan (Business, Family, Lifetime, Beta), simply add
 an entry to FEATURE_CATALOG below — no application logic changes needed.
 """
 

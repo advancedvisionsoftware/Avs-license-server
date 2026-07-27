@@ -13,8 +13,6 @@ from pydantic import BaseModel, Field
 class EditionSchema(BaseModel):
     FREE: str = "FREE"
     PROFESSIONAL: str = "PROFESSIONAL"
-    TOTAL_SECURITY: str = "TOTAL_SECURITY"
-    ULTIMATE: str = "ULTIMATE"
 
 
 # ── Admin Schemas ─────────────────────────────────────────────
@@ -25,10 +23,10 @@ class EntitlementCreateRequest(BaseModel):
 
     customer_id: str = Field(..., description="Customer account UUID")
     product_id: int = Field(..., description="Product ID")
-    edition: str = Field(..., description="Edition: FREE, PROFESSIONAL, TOTAL_SECURITY, ULTIMATE")
+    edition: str = Field(..., description="Edition: FREE, PROFESSIONAL")
     status: str = Field("ACTIVE", description="Status: ACTIVE, EXPIRED, CANCELLED, PENDING, SUSPENDED")
     source: str = Field("ADMIN", description="Source: AUTO_FREE, PURCHASE, PROMOTION, ADMIN, BUNDLE")
-    activation_type: str = Field("LIFETIME", description="ActivationType: LIFETIME, SUBSCRIPTION, TRIAL")
+    activation_type: str = Field("LIFETIME", description="ActivationType: LIFETIME, SUBSCRIPTION")
     valid_from: datetime | None = Field(None, description="Start date (defaults to now)")
     valid_until: datetime | None = Field(None, description="End date (null = lifetime)")
     auto_renew: bool = False

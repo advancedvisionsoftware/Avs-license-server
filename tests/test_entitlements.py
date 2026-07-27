@@ -490,9 +490,9 @@ class TestAdminGetUpdateDelete:
         r = api_client.post("/admin/api/entitlements", data={"customer_id": cid, "product_id": str(p.id), "edition": "FREE"})
         ent_id = r.json()["id"]
 
-        r2 = api_client.put(f"/admin/api/entitlements/{ent_id}", data={"edition": "ULTIMATE"})
+        r2 = api_client.put(f"/admin/api/entitlements/{ent_id}", data={"edition": "PROFESSIONAL"})
         assert r2.status_code == 200
-        assert r2.json()["edition"] == "ULTIMATE"
+        assert r2.json()["edition"] == "PROFESSIONAL"
 
     def test_update_not_found(self, api_client: TestClient):
         _admin_login(api_client)
@@ -681,8 +681,6 @@ class TestEnums:
     def test_edition_values(self):
         assert Edition.FREE.value == "FREE"
         assert Edition.PROFESSIONAL.value == "PROFESSIONAL"
-        assert Edition.TOTAL_SECURITY.value == "TOTAL_SECURITY"
-        assert Edition.ULTIMATE.value == "ULTIMATE"
 
     def test_status_values(self):
         assert EntitlementStatus.ACTIVE.value == "ACTIVE"
@@ -701,4 +699,3 @@ class TestEnums:
     def test_activation_type_values(self):
         assert ActivationType.LIFETIME.value == "LIFETIME"
         assert ActivationType.SUBSCRIPTION.value == "SUBSCRIPTION"
-        assert ActivationType.TRIAL.value == "TRIAL"

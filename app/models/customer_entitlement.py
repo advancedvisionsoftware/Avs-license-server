@@ -5,8 +5,8 @@ An Entitlement may later generate one or more Licenses.
 
     Customer → Entitlement → License → Device
 
-This architecture supports free editions, professional, ultimate, trials,
-subscriptions, promotional access, and product bundles without redesign.
+This architecture supports free and professional editions, subscriptions,
+promotional access, and product bundles without redesign.
 """
 
 from __future__ import annotations
@@ -26,8 +26,6 @@ class Edition(str, enum.Enum):
 
     FREE = "FREE"
     PROFESSIONAL = "PROFESSIONAL"
-    TOTAL_SECURITY = "TOTAL_SECURITY"
-    ULTIMATE = "ULTIMATE"
 
 
 class EntitlementStatus(str, enum.Enum):
@@ -55,7 +53,6 @@ class ActivationType(str, enum.Enum):
 
     LIFETIME = "LIFETIME"
     SUBSCRIPTION = "SUBSCRIPTION"
-    TRIAL = "TRIAL"
 
 
 class CustomerEntitlement(Base):
