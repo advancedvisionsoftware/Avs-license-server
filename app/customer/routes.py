@@ -125,7 +125,17 @@ def register(
     db: Session = Depends(get_db),
 ) -> LoginTokenResponse:
     """Register a new customer and return JWT tokens with customer info."""
-    log.info("Registration request: email=%s, phone=%s, ip=%s", body.email, body.phone_number, request.client.host if request.client else "unknown")
+    client_ip = request.client.host if request.client else None
+    log.info("Registration request: email=%s, phone=%s, ip=%s", body.email, body.phone_number, client_ip or "unknown")
+
+    # Auto-detect country from IP if not provided by frontend
+    country = body.country
+    if not country and client_ip:
+        from app.customer.geoip import detect_country_from_ip
+        country = detect_country_from_ip(client_ip)
+        if country:
+            log.info("Auto-detected country=%s from IP=%s", country, client_ip)
+
     try:
         customer, tokens = CustomerAuthService.register(
             db,
@@ -135,12 +145,12 @@ def register(
             phone_number=body.phone_number,
             password=body.password,
             display_name=body.display_name,
-            country=body.country,
+            country=country,
             timezone=body.timezone,
             preferred_language=body.preferred_language,
             marketing_email_consent=body.marketing_email_consent,
             marketing_sms_consent=body.marketing_sms_consent,
-            registration_ip=request.client.host if request.client else None,
+            registration_ip=client_ip,
             registration_user_agent=request.headers.get("user-agent"),
         )
     except ValueError as exc:
@@ -599,6 +609,10 @@ def desktop_auth(
     summary="Full desktop sync — customer, subscription, license, features, devices",
 )
 def desktop_sync(
+    device_fingerprint: str | None = None,
+    device_name: str | None = None,
+    app_version: str | None = None,
+    windows_version: str | None = None,
     current: CustomerAccount = Depends(get_current_customer),
     db: Session = Depends(get_db),
 ) -> SyncResponse:
@@ -611,12 +625,34 @@ def desktop_sync(
     - Feature flags for the current plan
     - Registered devices
 
+    If ``device_fingerprint`` is provided, the device is auto-registered
+    or updated (heartbeat) so it appears in the admin panel. This works
+    for both FREE and PROFESSIONAL customers.
+
     The desktop should call this on startup, on login, and periodically
     (e.g. every 30 minutes) to stay in sync.
     """
     from datetime import datetime, timezone as dt_timezone
     from app.config.feature_catalog import get_features_for_plan
     from app.customer.license_service import LicenseService
+
+    # Auto-register or heartbeat the device if fingerprint is provided
+    if device_fingerprint:
+        try:
+            register_device(
+                db,
+                current.id,
+                device_fingerprint=device_fingerprint,
+                device_name=device_name,
+                windows_version=windows_version,
+                app_version=app_version,
+            )
+            db.commit()
+        except ValueError:
+            # Device limit reached — continue with sync, don't fail
+            db.rollback()
+        except Exception:
+            db.rollback()
 
     sub_info = get_subscription_summary(db, current.id)
     license_info = LicenseService.getCustomerLicense(db, current.id)
@@ -781,14 +817,14 @@ def register_device_endpoint(
     current: CustomerAccount = Depends(get_current_customer),
     db: Session = Depends(get_db),
 ) -> DeviceRegisterResponse:
-    """Register a device against the customer's active license.
+    """Register a device for the customer.
 
-    Server-side enforcement:
-    - Only PROFESSIONAL customers (with active license) can register devices.
-    - Device limit is checked server-side based on product configuration.
+    Works for both FREE and PROFESSIONAL customers:
+    - PROFESSIONAL: device is linked to the active license, device limit enforced.
+    - FREE: device is linked to the customer_id, limit is 1.
     - If the fingerprint already exists, the device is reactivated (no duplicate).
 
-    Returns 400 if no active license or device limit is reached.
+    Returns 409 if device limit is reached.
     """
     try:
         result = register_device(

@@ -1,8 +1,10 @@
 """Device service layer — registration, heartbeat, removal, limit enforcement.
 
 Business Rules:
-    - Only PROFESSIONAL customers can register devices (FREE customers have no license).
-    - Device limit is enforced server-side using the product's max_devices setting.
+    - All customers (FREE and PROFESSIONAL) can register devices.
+    - For PROFESSIONAL customers, device limit is enforced server-side
+      using the product's max_devices setting.
+    - For FREE customers, device limit is 1 (single device tracking).
     - If a device with the same fingerprint already exists, it is reactivated
       (no new record is created) and last_seen is updated.
     - Heartbeat updates last_seen and optional metadata (app_version, windows_version).
@@ -89,13 +91,9 @@ def _get_device_limit(db: Session, license: EntitlementLicense) -> int:
 
 
 def get_customer_devices(db: Session, customer_id: str) -> list[dict[str, Any]]:
-    """List all devices for a customer's active license."""
-    license = _get_active_license(db, customer_id)
-    if license is None:
-        return []
-
+    """List all devices for a customer (by customer_id, not just license)."""
     devices = db.execute(
-        select(Device).where(Device.license_id == license.id).order_by(Device.created_at.desc())
+        select(Device).where(Device.customer_id == customer_id).order_by(Device.created_at.desc())
     ).scalars().all()
     return [_to_dict(d) for d in devices]
 
@@ -117,17 +115,19 @@ def register_device(
     windows_version: str | None = None,
     app_version: str | None = None,
 ) -> dict[str, Any]:
-    """Register a device for a customer's active license.
+    """Register a device for a customer.
+
+    Works for both FREE and PROFESSIONAL customers:
+    - PROFESSIONAL: device is linked to the active license, device limit enforced.
+    - FREE: device is linked to the customer_id only, limit is 1.
 
     Returns:
-        Dict with 'device' and 'license_key'.
+        Dict with 'device' and 'license_key' (license_key is None for FREE).
 
     Raises:
-        ValueError: If customer has no active license, or device limit is reached.
+        ValueError: If device limit is reached (PROFESSIONAL only).
     """
     license = _get_active_license(db, customer_id)
-    if license is None:
-        raise ValueError("No active license found. Cannot register device without a PROFESSIONAL subscription.")
 
     # Check if device already exists (by fingerprint)
     existing = db.execute(
@@ -138,13 +138,20 @@ def register_device(
 
     if existing is not None:
         # Device already registered — reactivate if needed
-        if existing.license_id != license.id:
-            raise ValueError("Device fingerprint is already registered to a different license.")
+        if existing.customer_id != customer_id and existing.license_id is not None:
+            if license is None or existing.license_id != license.id:
+                raise ValueError("Device fingerprint is already registered to a different customer.")
 
         if existing.status != "active":
             existing.status = "active"
         existing.last_seen = now
         existing.activated_at = existing.activated_at or now
+        # Update customer_id if it was NULL (migrated from license-only)
+        if existing.customer_id is None:
+            existing.customer_id = customer_id
+        # Update license_id if customer now has a license
+        if license is not None and existing.license_id is None:
+            existing.license_id = license.id
         if device_name is not None:
             existing.device_name = device_name
         if windows_version is not None:
@@ -153,19 +160,34 @@ def register_device(
             existing.app_version = app_version
         db.flush()
         log.info("Device re-registered: fingerprint=%s, customer=%s", device_fingerprint, customer_id)
-        return {"device": _to_dict(existing), "license_key": license.license_key}
+        return {"device": _to_dict(existing), "license_key": license.license_key if license else None}
 
     # New device — check limit
-    limit = _get_device_limit(db, license)
-    active_count = get_device_count(db, license.id, active_only=True)
-    if active_count >= limit:
-        raise ValueError(
-            f"Device limit reached ({active_count}/{limit}). "
-            f"Please deactivate an existing device before registering a new one."
-        )
+    if license is not None:
+        limit = _get_device_limit(db, license)
+        active_count = get_device_count(db, license.id, active_only=True)
+        if active_count >= limit:
+            raise ValueError(
+                f"Device limit reached ({active_count}/{limit}). "
+                f"Please deactivate an existing device before registering a new one."
+            )
+    else:
+        # FREE customer — limit to 1 device
+        free_count = db.execute(
+            select(func.count()).select_from(Device).where(
+                Device.customer_id == customer_id,
+                Device.status == "active",
+            )
+        ).scalar_one()
+        if free_count >= 1:
+            raise ValueError(
+                "Device limit reached (1/1). "
+                "Please deactivate your existing device before registering a new one."
+            )
 
     device = Device(
-        license_id=license.id,
+        customer_id=customer_id,
+        license_id=license.id if license else None,
         device_fingerprint=device_fingerprint,
         device_name=device_name,
         windows_version=windows_version,
@@ -177,7 +199,7 @@ def register_device(
     db.add(device)
     db.flush()
     log.info("Device registered: fingerprint=%s, customer=%s, device=%s", device_fingerprint, customer_id, device.id)
-    return {"device": _to_dict(device), "license_key": license.license_key}
+    return {"device": _to_dict(device), "license_key": license.license_key if license else None}
 
 
 def heartbeat(
@@ -200,9 +222,14 @@ def heartbeat(
     if device is None:
         raise ValueError("Device not found.")
 
-    # Verify ownership
-    license = db.get(EntitlementLicense, device.license_id)
-    if license is None or license.customer_id != customer_id:
+    # Verify ownership — check customer_id first, fall back to license
+    if device.customer_id == customer_id:
+        license = db.get(EntitlementLicense, device.license_id) if device.license_id else None
+    elif device.license_id is not None:
+        license = db.get(EntitlementLicense, device.license_id)
+        if license is None or license.customer_id != customer_id:
+            raise ValueError("Device does not belong to this customer.")
+    else:
         raise ValueError("Device does not belong to this customer.")
 
     now = _utcnow()
@@ -248,10 +275,14 @@ def remove_device(
     if device is None:
         raise ValueError("Device not found.")
 
-    # Verify ownership
-    license = db.get(EntitlementLicense, device.license_id)
-    if license is None or license.customer_id != customer_id:
-        raise ValueError("Device does not belong to this customer.")
+    # Verify ownership — check customer_id first, fall back to license
+    if device.customer_id != customer_id:
+        if device.license_id is not None:
+            license = db.get(EntitlementLicense, device.license_id)
+            if license is None or license.customer_id != customer_id:
+                raise ValueError("Device does not belong to this customer.")
+        else:
+            raise ValueError("Device does not belong to this customer.")
 
     device.status = "deactivated"
     db.flush()
@@ -286,10 +317,14 @@ def rename_device(
     if device is None:
         raise ValueError("Device not found.")
 
-    # Verify ownership
-    license = db.get(EntitlementLicense, device.license_id)
-    if license is None or license.customer_id != customer_id:
-        raise ValueError("Device does not belong to this customer.")
+    # Verify ownership — check customer_id first, fall back to license
+    if device.customer_id != customer_id:
+        if device.license_id is not None:
+            license = db.get(EntitlementLicense, device.license_id)
+            if license is None or license.customer_id != customer_id:
+                raise ValueError("Device does not belong to this customer.")
+        else:
+            raise ValueError("Device does not belong to this customer.")
 
     device.device_name = new_name
     db.flush()

@@ -629,8 +629,10 @@ def list_all_devices(
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, Any]:
-    query = select(Device, EntitlementLicense).join(
-        EntitlementLicense, Device.license_id == EntitlementLicense.id
+    query = (
+        select(Device, EntitlementLicense, CustomerAccount)
+        .outerjoin(EntitlementLicense, Device.license_id == EntitlementLicense.id)
+        .outerjoin(CustomerAccount, Device.customer_id == CustomerAccount.id)
     )
     count_query = select(sa_func.count()).select_from(Device)
 
@@ -641,6 +643,7 @@ def list_all_devices(
                 Device.device_fingerprint.ilike(pattern),
                 Device.device_name.ilike(pattern),
                 EntitlementLicense.license_key.ilike(pattern),
+                CustomerAccount.email.ilike(pattern),
             )
         )
     if status:
@@ -661,11 +664,12 @@ def list_all_devices(
                 "status": dev.status,
                 "app_version": dev.app_version or "—",
                 "windows_version": dev.windows_version or "—",
-                "license_key": lic.license_key,
+                "license_key": lic.license_key if lic else None,
+                "user_email": cust.email if cust else None,
                 "activated_at": _ensure_aware(dev.activated_at).isoformat() if dev.activated_at else None,
                 "last_seen": _ensure_aware(dev.last_seen).isoformat() if dev.last_seen else None,
             }
-            for dev, lic in results
+            for dev, lic, cust in results
         ],
         "total": total,
         "limit": limit,
@@ -885,6 +889,36 @@ def get_customer_profile(session: Session, customer_id: str) -> dict[str, Any] |
     d["total_active_devices"] = total_active_devices
     d["licenses"] = licenses_data
     d["notes_list"] = notes_data
+
+    # Include all devices for the customer (by customer_id or license_id)
+    all_devices = session.execute(
+        select(Device)
+        .where(
+            (Device.customer_id == acct.id)
+            | (
+                Device.license_id.in_(
+                    select(EntitlementLicense.id).where(
+                        EntitlementLicense.customer_id == acct.id
+                    )
+                )
+            )
+        )
+        .order_by(Device.last_seen.desc())
+    ).scalars().all()
+    d["devices"] = [
+        {
+            "id": str(dev.id),
+            "device_fingerprint": dev.device_fingerprint,
+            "device_name": dev.device_name,
+            "windows_version": dev.windows_version,
+            "app_version": dev.app_version,
+            "status": dev.status,
+            "activated_at": _ensure_aware(dev.activated_at).isoformat() if dev.activated_at else None,
+            "last_seen": _ensure_aware(dev.last_seen).isoformat() if dev.last_seen else None,
+        }
+        for dev in all_devices
+    ]
+
     return d
 
 
@@ -921,8 +955,16 @@ def get_customer_devices(session: Session, customer_id: str) -> list[dict[str, A
         return None
     devices = session.execute(
         select(Device)
-        .join(EntitlementLicense, Device.license_id == EntitlementLicense.id)
-        .where(EntitlementLicense.customer_id == customer_id)
+        .where(
+            (Device.customer_id == customer_id)
+            | (
+                Device.license_id.in_(
+                    select(EntitlementLicense.id).where(
+                        EntitlementLicense.customer_id == customer_id
+                    )
+                )
+            )
+        )
         .order_by(Device.last_seen.desc())
     ).scalars().all()
     return [

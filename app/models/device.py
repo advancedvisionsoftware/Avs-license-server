@@ -1,7 +1,12 @@
 """Device model for the AVS License Server.
 
-A Device is bound to an EntitlementLicense (Professional customers only).
-FREE customers do not have device records — they authenticate by email+password.
+A Device can be bound to either a CustomerAccount (for all customers,
+including FREE) or an EntitlementLicense (for PROFESSIONAL customers
+who activated via the SDK).
+
+When ``license_id`` is NULL, the device is tracked as an installation
+for a FREE customer. When the customer upgrades to PROFESSIONAL and
+activates a license, the device record is linked to the license.
 """
 
 from __future__ import annotations
@@ -16,15 +21,18 @@ from app.database.connection import Base
 
 
 class Device(Base):
-    """Represents a physical device bound to an entitlement license."""
+    """Represents a physical device associated with a customer account."""
 
     __tablename__ = "devices"
 
     id: Mapped[uuid.UUID] = mapped_column(
         primary_key=True, default=uuid.uuid4
     )
-    license_id: Mapped[int] = mapped_column(
-        ForeignKey("entitlement_licenses.id", ondelete="CASCADE"), nullable=False, index=True
+    customer_id: Mapped[str | None] = mapped_column(
+        ForeignKey("customer_accounts.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    license_id: Mapped[int | None] = mapped_column(
+        ForeignKey("entitlement_licenses.id", ondelete="CASCADE"), nullable=True, index=True
     )
     device_fingerprint: Mapped[str] = mapped_column(
         String(255), unique=True, nullable=False, index=True

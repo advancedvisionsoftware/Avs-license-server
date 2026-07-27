@@ -298,7 +298,7 @@ class TestFeaturesSync:
 class TestDeviceRegistration:
     """POST /api/customer/device/register — device registration with limit enforcement."""
 
-    def test_register_device_free_customer_fails(self, api_client: TestClient, db_session: Session):
+    def test_register_device_free_customer_success(self, api_client: TestClient, db_session: Session):
         _seed_product(db_session)
         db_session.commit()
 
@@ -310,8 +310,12 @@ class TestDeviceRegistration:
             json={"device_fingerprint": "FP-001", "device_name": "My PC"},
             headers=_auth_header(token),
         )
-        assert r.status_code == 400
-        assert "license" in r.json()["detail"].lower()
+        assert r.status_code == 201
+        data = r.json()
+        assert data["device"]["device_fingerprint"] == "FP-001"
+        assert data["device"]["status"] == "active"
+        assert data["device"]["device_name"] == "My PC"
+        assert data["license_key"] is None
 
     def test_register_device_professional_success(self, api_client: TestClient, db_session: Session):
         _seed_product(db_session, max_devices=3)

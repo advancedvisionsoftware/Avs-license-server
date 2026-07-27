@@ -76,12 +76,14 @@ function loadDevices() {
     fetch('/admin/api/devices?' + params.toString()).then(r => r.json()).then(data => {
         const tbody = document.getElementById('devTableBody');
         tbody.innerHTML = '';
-        if (data.devices.length === 0) {
+        const devices = data.items || data.devices || [];
+        if (devices.length === 0) {
             tbody.innerHTML = '<tr><td colspan="10" class="text-secondary">No devices found</td></tr>';
         }
-        data.devices.forEach(d => {
+        devices.forEach(d => {
             const badge = `badge-${d.status}`;
-            const licLink = d.license_id ? `<a href="/admin/licenses/${d.license_id}" class="text-info">${d.license_key}</a>` : '—';
+            const licLink = d.license_key ? `<a href="/admin/licenses/${d.license_id}" class="text-info">${d.license_key}</a>` : '—';
+            const custEmail = d.user_email || '—';
             const actionBtn = d.status === 'active'
                 ? `<button class="btn btn-sm btn-outline-danger" data-device-id="${d.id}">Deactivate</button>`
                 : '';
@@ -94,7 +96,7 @@ function loadDevices() {
                 <td>${d.activated_at ? d.activated_at.substring(0,10) : '—'}</td>
                 <td>${d.last_seen ? d.last_seen.substring(0,10) : '—'}</td>
                 <td>${licLink}</td>
-                <td>${d.user_email}</td>
+                <td>${custEmail}</td>
                 <td>${actionBtn}</td>
             </tr>`;
         });
