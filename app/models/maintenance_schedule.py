@@ -27,7 +27,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Uuid, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
@@ -51,6 +51,7 @@ class MaintenanceSchedule(Base):
         index=True,
     )
     device_id: Mapped[str | None] = mapped_column(
+        Uuid,
         ForeignKey("devices.id", ondelete="SET NULL"),
         nullable=True,
         index=True,

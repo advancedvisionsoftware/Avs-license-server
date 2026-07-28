@@ -35,7 +35,7 @@ def upgrade() -> None:
         ),
         sa.Column(
             "device_id",
-            sa.String(36),
+            sa.Uuid,
             sa.ForeignKey("devices.id", ondelete="SET NULL"),
             nullable=True,
         ),
