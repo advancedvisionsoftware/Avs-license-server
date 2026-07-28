@@ -2261,6 +2261,8 @@ def delete_customer(session: Session, customer_id: str, reason: str = "") -> dic
 def hard_delete_customer(session: Session, customer_id: str, reason: str = "") -> dict[str, Any] | None:
     """Permanently delete a customer and all related records from the system.
     This cannot be undone. Cascades to entitlements, licenses, devices, notes, subscriptions, orders.
+    Uses raw SQL DELETE to let the database handle FK cascades directly, avoiding ORM
+    relationship nullification issues on non-nullable FKs.
     """
     acct = session.get(CustomerAccount, customer_id)
     if acct is None:
@@ -2273,8 +2275,12 @@ def hard_delete_customer(session: Session, customer_id: str, reason: str = "") -
         entity_type="customer", entity_id=customer_id,
         metadata={"reason": reason, "hard_delete": True},
     )
-    # Delete the customer account row — cascades will remove all related records
-    session.delete(acct)
+    session.flush()  # ensure audit log is written before the delete
+    # Expire the loaded acct so ORM doesn't try to manage its relationships
+    session.expunge(acct)
+    # Raw SQL DELETE — database-level ON DELETE CASCADE handles all related records
+    from sqlalchemy import delete as sa_delete
+    session.execute(sa_delete(CustomerAccount).where(CustomerAccount.id == customer_id))
     session.commit()
     return {"success": True, "customer_id": customer_id, "status": "PERMANENTLY_DELETED"}
 
