@@ -19,9 +19,10 @@
             --avs-text: #e8e8f0;
             --avs-text-secondary: #8a8a9a;
             --avs-text-muted: #5a5a6a;
-            --avs-primary: #e53935;
-            --avs-primary-hover: #f44336;
-            --avs-primary-soft: rgba(229,57,53,0.12);
+            --avs-primary: #e53945;
+            --avs-primary-hover: #d32f3a;
+            --avs-primary-dark: #b71c2a;
+            --avs-primary-soft: rgba(229,57,69,0.12);
             --avs-success: #22c55e;
             --avs-success-soft: rgba(34,197,94,0.12);
             --avs-warning: #f59e0b;
@@ -37,12 +38,45 @@
             --avs-radius-lg: 16px;
             --avs-shadow: 0 1px 3px rgba(0,0,0,0.3), 0 1px 2px rgba(0,0,0,0.2);
             --avs-shadow-lg: 0 10px 30px rgba(0,0,0,0.4), 0 3px 10px rgba(0,0,0,0.3);
-            --avs-shadow-glow: 0 0 20px rgba(229,57,53,0.15);
+            --avs-shadow-glow: 0 0 20px rgba(229,57,69,0.15);
             --avs-font: 'Inter', system-ui, -apple-system, sans-serif;
             --avs-font-display: 'Roboto Condensed', 'Inter', system-ui, sans-serif;
             --avs-sidebar-w: 240px;
             --avs-sidebar-collapsed: 64px;
             --avs-transition: 0.2s cubic-bezier(0.4,0,0.2,1);
+            --avs-topbar-bg: rgba(10,10,15,0.8);
+            --avs-logo-filter: brightness(0) invert(1);
+        }
+        /* ── Light Theme ── */
+        [data-bs-theme="light"] {
+            --avs-bg: #f8fafc;
+            --avs-surface: #ffffff;
+            --avs-surface-2: #f1f5f9;
+            --avs-surface-3: #e2e8f0;
+            --avs-border: #e2e8f0;
+            --avs-border-hover: #cbd5e1;
+            --avs-text: #111827;
+            --avs-text-secondary: #475467;
+            --avs-text-muted: #94a3b8;
+            --avs-primary: #e53945;
+            --avs-primary-hover: #d32f3a;
+            --avs-primary-dark: #b71c2a;
+            --avs-primary-soft: rgba(229,57,69,0.10);
+            --avs-success: #16a34a;
+            --avs-success-soft: rgba(22,163,74,0.10);
+            --avs-warning: #d97706;
+            --avs-warning-soft: rgba(217,119,6,0.10);
+            --avs-danger: #dc2626;
+            --avs-danger-soft: rgba(220,38,38,0.10);
+            --avs-info: #2563eb;
+            --avs-info-soft: rgba(37,99,235,0.10);
+            --avs-purple: #9333ea;
+            --avs-purple-soft: rgba(147,51,234,0.10);
+            --avs-shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
+            --avs-shadow-lg: 0 10px 30px rgba(0,0,0,0.10), 0 3px 10px rgba(0,0,0,0.06);
+            --avs-shadow-glow: 0 0 20px rgba(229,57,69,0.10);
+            --avs-topbar-bg: rgba(255,255,255,0.8);
+            --avs-logo-filter: none;
         }
         * { box-sizing: border-box; }
         body {
@@ -135,7 +169,7 @@
         /* ── Top Bar ── */
         .avs-topbar {
             position: sticky; top: 0; z-index: 1020;
-            background: rgba(10,10,15,0.8);
+            background: var(--avs-topbar-bg);
             backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
             border-bottom: 1px solid var(--avs-border);
             padding: 12px 24px;
@@ -203,7 +237,7 @@
         .avs-topbar-profile:hover { background: var(--avs-surface); border-color: var(--avs-border); }
         .avs-avatar {
             width: 30px; height: 30px; border-radius: 8px;
-            background: linear-gradient(135deg, var(--avs-primary), #b71c1c);
+            background: linear-gradient(135deg, var(--avs-primary), var(--avs-primary-dark));
             display: flex; align-items: center; justify-content: center;
             color: #fff; font-weight: 700; font-size: 12px; flex-shrink: 0;
         }
@@ -374,6 +408,9 @@
         .modal-footer { border-top: 1px solid var(--avs-border); }
         .modal-title { font-family: var(--avs-font-display); font-weight: 700; }
         .btn-close { filter: invert(1) grayscale(100%) brightness(200%); }
+        [data-bs-theme="light"] .btn-close { filter: none; }
+        [data-bs-theme="light"] .avs-sidebar-brand .logo-img { filter: none; }
+        .avs-sidebar-brand .logo-img { filter: var(--avs-logo-filter); }
         /* ── Legacy card compat ── */
         .card { background: var(--avs-surface); border: 1px solid var(--avs-border); border-radius: var(--avs-radius); }
         .stat-card { transition: all var(--avs-transition); }
@@ -446,6 +483,7 @@
                     System Operational
                 </div>
                 <a class="avs-icon-btn" href="/admin/audit" title="Notifications"><i class="bi bi-bell"></i><span class="dot"></span></a>
+                <button class="avs-icon-btn" onclick="toggleTheme()" title="Toggle theme" id="themeToggle"><i class="bi bi-moon-stars-fill"></i></button>
                 <a class="avs-icon-btn" href="/admin/settings" title="Settings"><i class="bi bi-gear"></i></a>
                 <div class="avs-topbar-profile">
                     <div class="avs-avatar">AD</div>
@@ -463,6 +501,15 @@
         </div>
     </div>
 
+    <script>
+        // Apply saved theme before render to prevent flash
+        (function() {
+            var saved = localStorage.getItem('avs-admin-theme');
+            if (saved) {
+                document.documentElement.setAttribute('data-bs-theme', saved);
+            }
+        })();
+    </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>
         // Sidebar toggle
@@ -479,6 +526,27 @@
             }
         }
         document.getElementById('avsOverlay').addEventListener('click', toggleSidebar);
+
+        // Theme toggle
+        function toggleTheme() {
+            var html = document.documentElement;
+            var current = html.getAttribute('data-bs-theme');
+            var next = current === 'dark' ? 'light' : 'dark';
+            html.setAttribute('data-bs-theme', next);
+            localStorage.setItem('avs-admin-theme', next);
+            updateThemeIcon(next);
+        }
+        function updateThemeIcon(theme) {
+            var icon = document.querySelector('#themeToggle i');
+            if (icon) {
+                icon.className = theme === 'dark' ? 'bi bi-moon-stars-fill' : 'bi bi-sun-fill';
+            }
+        }
+        // Set correct icon on load
+        (function() {
+            var theme = document.documentElement.getAttribute('data-bs-theme') || 'dark';
+            updateThemeIcon(theme);
+        })();
 
         // Active nav highlighting
         (function() {
