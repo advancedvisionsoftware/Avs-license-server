@@ -15,6 +15,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.customer.capability_schemas import CapabilitiesSection
+
 
 # ── Active sections (implemented now) ─────────────────────────
 
@@ -115,4 +117,6 @@ class CustomerConfigurationResponse(BaseModel):
     privacy_settings: PlaceholderSection = Field(default_factory=PlaceholderSection)
     browser_cleaning_preferences: PlaceholderSection = Field(default_factory=PlaceholderSection)
     startup_optimization: PlaceholderSection = Field(default_factory=PlaceholderSection)
-    feature_flags: PlaceholderSection = Field(default_factory=PlaceholderSection)
+
+    # ── Capabilities (feature access control) ────────────────
+    capabilities: CapabilitiesSection = Field(default_factory=CapabilitiesSection)

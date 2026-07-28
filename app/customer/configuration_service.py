@@ -35,6 +35,7 @@ from datetime import datetime, timezone as dt_timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.customer.capability_service import CapabilityService
 from app.customer.maintenance_repository import MaintenanceScheduleRepository
 from app.models.customer_account import CustomerAccount
 from app.models.customer_configuration import CustomerConfiguration
@@ -49,6 +50,7 @@ class ConfigurationService:
     def __init__(self, db: Session):
         self.db = db
         self.schedule_repo = MaintenanceScheduleRepository(db)
+        self.capability_service = CapabilityService(db)
 
     def get_configuration(self, customer: CustomerAccount) -> CustomerConfiguration:
         """Build and return the full configuration for a customer.
@@ -135,6 +137,17 @@ class ConfigurationService:
             "channels": customer.notification_preferences or {},
         }
 
+        # ── Capabilities ───────────────────────────────────────
+        available = self.capability_service.list_available(customer)
+        locked = self.capability_service.list_locked(customer)
+        upcoming = self.capability_service.list_upcoming()
+
+        capabilities = {
+            "available": [c.model_dump() for c in available],
+            "locked": [c.model_dump() for c in locked],
+            "upcoming": [c.model_dump() for c in upcoming],
+        }
+
         # ── Assemble full configuration ─────────────────────────
         return {
             "maintenance_scheduler": {
@@ -148,7 +161,8 @@ class ConfigurationService:
             "privacy_settings": {"status": "not_implemented"},
             "browser_cleaning_preferences": {"status": "not_implemented"},
             "startup_optimization": {"status": "not_implemented"},
-            "feature_flags": {"status": "not_implemented"},
+            # ── Capabilities ───────────────────────────────────────
+            "capabilities": capabilities,
         }
 
     @staticmethod

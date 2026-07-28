@@ -14,6 +14,7 @@ import logging
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.customer.capability_schemas import CapabilitiesSection, CapabilityInfo
 from app.customer.configuration_schemas import (
     ApplicationPreferencesSection,
     CustomerConfigurationResponse,
@@ -85,5 +86,10 @@ def get_configuration(
         privacy_settings=PlaceholderSection(**config.get("privacy_settings", {"status": "not_implemented"})),
         browser_cleaning_preferences=PlaceholderSection(**config.get("browser_cleaning_preferences", {"status": "not_implemented"})),
         startup_optimization=PlaceholderSection(**config.get("startup_optimization", {"status": "not_implemented"})),
-        feature_flags=PlaceholderSection(**config.get("feature_flags", {"status": "not_implemented"})),
+        # Capabilities
+        capabilities=CapabilitiesSection(
+            available=[CapabilityInfo(**c) for c in config.get("capabilities", {}).get("available", [])],
+            locked=[CapabilityInfo(**c) for c in config.get("capabilities", {}).get("locked", [])],
+            upcoming=[CapabilityInfo(**c) for c in config.get("capabilities", {}).get("upcoming", [])],
+        ),
     )

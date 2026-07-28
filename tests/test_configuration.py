@@ -214,10 +214,11 @@ class TestConfigurationAPI:
             "privacy_settings",
             "browser_cleaning_preferences",
             "startup_optimization",
-            "feature_flags",
         ]:
             assert section in data
             assert data[section]["status"] == "not_implemented"
+        # Capabilities section should be present (not a placeholder)
+        assert "capabilities" in data
 
     def test_unauthenticated_access_denied(self, api_client: TestClient):
         resp = api_client.get("/api/customer/configuration")
@@ -361,10 +362,11 @@ class TestConfigurationService:
             "privacy_settings",
             "browser_cleaning_preferences",
             "startup_optimization",
-            "feature_flags",
         ]:
             assert section in record.config
             assert record.config[section]["status"] == "not_implemented"
+        # Capabilities section should be present
+        assert "capabilities" in record.config
 
     def test_version_increments_on_change(self, db_session: Session):
         customer = _seed_customer(db_session)
@@ -460,7 +462,8 @@ class TestConfigurationSerialization:
         model = CustomerConfigurationResponse(**data)
         assert model.ai_settings.status == "not_implemented"
         assert model.privacy_settings.status == "not_implemented"
-        assert model.feature_flags.status == "not_implemented"
+        # Capabilities should be present (not a placeholder)
+        assert model.capabilities is not None
 
 
 # ── Backward Compatibility Tests ──────────────────────────────
