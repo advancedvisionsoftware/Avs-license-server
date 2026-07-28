@@ -1,0 +1,91 @@
+{% extends "auth_base.html" %}
+{% block title %}Sign In — AVS Shield{% endblock %}
+
+{% block form_content %}
+<h2 class="auth-form-title">Welcome back</h2>
+<p class="auth-form-subtitle">Sign in to your AVS Shield account.</p>
+
+<div id="alertBox"></div>
+
+<form id="loginForm" autocomplete="on">
+    <div class="form-group">
+        <label for="identifier">Email or phone number</label>
+        <input type="text" class="form-control" id="identifier" name="identifier" required placeholder="john@example.com" autocomplete="username">
+    </div>
+
+    <div class="form-group">
+        <label for="password">Password</label>
+        <div class="password-wrap">
+            <input type="password" class="form-control" id="password" name="password" required placeholder="Your password" autocomplete="current-password">
+            <button type="button" class="toggle-pw" onclick="togglePw('password')"><i class="bi bi-eye"></i></button>
+        </div>
+    </div>
+
+    <div class="d-flex justify-content-end mb-3">
+        <a href="/portal/forgot-password" style="font-size: 13px; color: var(--avs-primary); text-decoration: none; font-weight: 600;">Forgot password?</a>
+    </div>
+
+    <button type="submit" class="btn-primary" id="submitBtn">
+        <i class="bi bi-box-arrow-in-right"></i> Sign In
+    </button>
+</form>
+
+<div class="auth-divider">or</div>
+
+<a href="/portal/register" class="btn-outline">
+    <i class="bi bi-person-plus"></i> Create new account
+</a>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function togglePw(id) {
+    var inp = document.getElementById(id);
+    var icon = inp.nextElementSibling.querySelector('i');
+    if (inp.type === 'password') { inp.type = 'text'; icon.className = 'bi bi-eye-slash'; }
+    else { inp.type = 'password'; icon.className = 'bi bi-eye'; }
+}
+
+function showAlert(msg, type) {
+    var box = document.getElementById('alertBox');
+    var icon = type === 'error' ? 'bi-x-circle-fill' : type === 'success' ? 'bi-check-circle-fill' : 'bi-info-circle-fill';
+    box.innerHTML = '<div class="auth-alert ' + type + '"><i class="bi ' + icon + '"></i> ' + msg + '</div>';
+}
+
+document.getElementById('loginForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    var btn = document.getElementById('submitBtn');
+    var data = {
+        identifier: document.getElementById('identifier').value,
+        password: document.getElementById('password').value
+    };
+
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-arrow-repeat spin"></i> Signing in...';
+
+    fetch('/api/customer/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+    }).then(function(r) {
+        return r.json().then(function(d) { return { status: r.status, data: d }; });
+    }).then(function(res) {
+        if (res.status === 200) {
+            localStorage.setItem('avs_access_token', res.data.access_token);
+            localStorage.setItem('avs_refresh_token', res.data.refresh_token);
+            showAlert('Login successful! Redirecting...', 'success');
+            setTimeout(function() { window.location.href = '/portal/dashboard'; }, 800);
+        } else {
+            showAlert(res.data.detail || 'Invalid credentials', 'error');
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-box-arrow-in-right"></i> Sign In';
+        }
+    }).catch(function() {
+        showAlert('Network error. Please try again.', 'error');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-box-arrow-in-right"></i> Sign In';
+    });
+});
+</script>
+<style>.spin { animation: spin 1s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }</style>
+{% endblock %}

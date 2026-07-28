@@ -1,0 +1,122 @@
+{% extends "auth_base.html" %}
+{% block title %}Create Account — AVS Shield{% endblock %}
+
+{% block form_content %}
+<h2 class="auth-form-title">Create your account</h2>
+<p class="auth-form-subtitle">Get started with AVS Shield in seconds.</p>
+
+<div id="alertBox"></div>
+
+<form id="registerForm" autocomplete="on">
+    <div class="row g-3">
+        <div class="col-md-6">
+            <div class="form-group">
+                <label for="first_name">First name</label>
+                <input type="text" class="form-control" id="first_name" name="first_name" required placeholder="John">
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="form-group">
+                <label for="last_name">Last name</label>
+                <input type="text" class="form-control" id="last_name" name="last_name" required placeholder="Doe">
+            </div>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label for="email">Email address</label>
+        <input type="email" class="form-control" id="email" name="email" required placeholder="john@example.com" autocomplete="email">
+    </div>
+
+    <div class="form-group">
+        <label for="phone_number">Phone number</label>
+        <input type="tel" class="form-control" id="phone_number" name="phone_number" required placeholder="+1234567890" autocomplete="tel">
+    </div>
+
+    <div class="form-group">
+        <label for="password">Password</label>
+        <div class="password-wrap">
+            <input type="password" class="form-control" id="password" name="password" required placeholder="Min 8 chars, 1 uppercase, 1 digit" autocomplete="new-password">
+            <button type="button" class="toggle-pw" onclick="togglePw('password')"><i class="bi bi-eye"></i></button>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label for="confirm_password">Confirm password</label>
+        <div class="password-wrap">
+            <input type="password" class="form-control" id="confirm_password" name="confirm_password" required placeholder="Re-enter password" autocomplete="new-password">
+            <button type="button" class="toggle-pw" onclick="togglePw('confirm_password')"><i class="bi bi-eye"></i></button>
+        </div>
+    </div>
+
+    <div class="form-check">
+        <input type="checkbox" id="terms" required>
+        <label for="terms">I agree to the <a href="#">Terms of Service</a> and <a href="#">Privacy Policy</a>.</label>
+    </div>
+
+    <button type="submit" class="btn-primary" id="submitBtn">
+        <i class="bi bi-person-plus"></i> Create Account
+    </button>
+</form>
+
+<div class="auth-link">
+    Already have an account? <a href="/portal/login">Sign in</a>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function togglePw(id) {
+    var inp = document.getElementById(id);
+    var icon = inp.nextElementSibling.querySelector('i');
+    if (inp.type === 'password') { inp.type = 'text'; icon.className = 'bi bi-eye-slash'; }
+    else { inp.type = 'password'; icon.className = 'bi bi-eye'; }
+}
+
+function showAlert(msg, type) {
+    var box = document.getElementById('alertBox');
+    var icon = type === 'error' ? 'bi-x-circle-fill' : type === 'success' ? 'bi-check-circle-fill' : 'bi-info-circle-fill';
+    box.innerHTML = '<div class="auth-alert ' + type + '"><i class="bi ' + icon + '"></i> ' + msg + '</div>';
+}
+
+document.getElementById('registerForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    var btn = document.getElementById('submitBtn');
+    var data = {
+        first_name: document.getElementById('first_name').value,
+        last_name: document.getElementById('last_name').value,
+        email: document.getElementById('email').value,
+        phone_number: document.getElementById('phone_number').value,
+        password: document.getElementById('password').value,
+        confirm_password: document.getElementById('confirm_password').value,
+    };
+
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-arrow-repeat spin"></i> Creating...';
+
+    fetch('/api/customer/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+    }).then(function(r) {
+        return r.json().then(function(d) { return { status: r.status, data: d }; });
+    }).then(function(res) {
+        if (res.status === 201) {
+            localStorage.setItem('avs_access_token', res.data.access_token);
+            localStorage.setItem('avs_refresh_token', res.data.refresh_token);
+            showAlert('Account created successfully! Redirecting...', 'success');
+            setTimeout(function() { window.location.href = '/portal/dashboard'; }, 1000);
+        } else {
+            showAlert(res.data.detail || 'Registration failed', 'error');
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-person-plus"></i> Create Account';
+        }
+    }).catch(function() {
+        showAlert('Network error. Please try again.', 'error');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-person-plus"></i> Create Account';
+    });
+});
+</script>
+<style>.spin { animation: spin 1s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }</style>
+{% endblock %}

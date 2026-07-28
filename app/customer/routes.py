@@ -43,7 +43,11 @@ from __future__ import annotations
 
 import logging
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.customer.dependencies import get_current_customer
@@ -106,7 +110,34 @@ from app.database.dependencies import get_db
 from app.models.customer_account import CustomerAccount
 
 router = APIRouter(prefix="/api/customer", tags=["Customer Auth"])
+
+portal_templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+portal_router = APIRouter(prefix="/portal", tags=["Customer Portal"])
+
 log = logging.getLogger("avs_license_server.customer")
+
+
+# ── HTML Pages (Customer Portal) ─────────────────────────────
+
+
+@portal_router.get("/login", response_class=HTMLResponse)
+async def portal_login_page(request: Request) -> HTMLResponse:
+    return portal_templates.TemplateResponse(request=request, name="login.html")
+
+
+@portal_router.get("/register", response_class=HTMLResponse)
+async def portal_register_page(request: Request) -> HTMLResponse:
+    return portal_templates.TemplateResponse(request=request, name="register.html")
+
+
+@portal_router.get("/forgot-password", response_class=HTMLResponse)
+async def portal_forgot_password_page(request: Request) -> HTMLResponse:
+    return portal_templates.TemplateResponse(request=request, name="forgot_password.html")
+
+
+@portal_router.get("/dashboard", response_class=HTMLResponse)
+async def portal_dashboard_page(request: Request) -> HTMLResponse:
+    return portal_templates.TemplateResponse(request=request, name="dashboard.html")
 
 
 # ── Auth Endpoints ────────────────────────────────────────────
