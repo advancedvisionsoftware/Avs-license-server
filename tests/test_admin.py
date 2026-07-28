@@ -700,8 +700,10 @@ class TestExecutiveDashboardDeviceHealth:
         r = api_client.get("/admin/api/dashboard/device-health")
         assert r.status_code == 200
         data = r.json()
-        assert "total" in data
-        assert "active" in data
+        assert "active_24h" in data
+        assert "inactive_7d" in data
+        assert "blocked" in data
+        assert "duplicate_fingerprints" in data
 
     def test_device_health_requires_auth(self, api_client: TestClient) -> None:
         assert api_client.get("/admin/api/dashboard/device-health").status_code == 401
@@ -713,7 +715,7 @@ class TestExecutiveDashboardSystemHealth:
         r = api_client.get("/admin/api/dashboard/system-health")
         assert r.status_code == 200
         data = r.json()
-        assert "database_connected" in data
+        assert "database_status" in data
         assert "version" in data
 
     def test_system_health_requires_auth(self, api_client: TestClient) -> None:

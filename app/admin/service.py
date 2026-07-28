@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import func as sa_func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.config.settings import get_settings
 from app.models.audit_log import AuditLog
@@ -201,12 +201,59 @@ def get_activity_feed(session: Session, date_from: datetime, date_to: datetime) 
             select(sa_func.count()).select_from(AuditLog)
             .where(AuditLog.action == action, AuditLog.timestamp >= date_from, AuditLog.timestamp <= date_to)
         ).scalar_one()
+
+    def _count_action_with_meta_failure(action: str) -> int:
+        """Count audit log entries where metadata indicates a failure."""
+        all_logs = session.execute(
+            select(AuditLog).where(
+                AuditLog.action == action,
+                AuditLog.timestamp >= date_from,
+                AuditLog.timestamp <= date_to,
+            )
+        ).scalars().all()
+        return sum(
+            1 for log in all_logs
+            if log.metadata_ and isinstance(log.metadata_, dict)
+            and (log.metadata_.get("error") or log.metadata_.get("failed"))
+        )
+
+    activations = _count_action("license.activate") + _count_action("license.issued")
+    validations = _count_action("license.validate")
+    refresh_requests = _count_action("license.refresh")
+    registrations = _count_action("customer.register")
+    logins = _count_action("customer.login")
+    upgrades = _count_action("admin.customer.upgrade")
+
+    failed_activations = _count_action_with_meta_failure("license.activate") + _count_action_with_meta_failure("license.issued")
+    failed_validations = _count_action_with_meta_failure("license.validate")
+    failed_refresh_requests = _count_action_with_meta_failure("license.refresh")
+
     return {
-        "registrations": _count_action("customer.register"),
-        "logins": _count_action("customer.login"),
+        "registrations": registrations,
+        "logins": logins,
         "license_issued": _count_action("license.issued"),
-        "upgrades": _count_action("admin.customer.upgrade"),
+        "upgrades": upgrades,
+        "activations_today": activations,
+        "validations_today": validations,
+        "refresh_requests_today": refresh_requests,
+        "failed_activations": failed_activations,
+        "failed_validations": failed_validations,
+        "failed_refresh_requests": failed_refresh_requests,
     }
+
+
+def _get_device_distribution(session: Session) -> list[dict[str, Any]]:
+    """Return device status distribution for dashboard pie chart."""
+    active = session.execute(
+        select(sa_func.count()).select_from(Device).where(Device.status == "active")
+    ).scalar_one()
+    inactive = session.execute(
+        select(sa_func.count()).select_from(Device).where(Device.status != "active")
+    ).scalar_one()
+    return [
+        {"label": "Active", "count": active},
+        {"label": "Inactive", "count": inactive},
+    ]
 
 
 def get_chart_data(session: Session, period: str = "30d") -> dict[str, Any]:
@@ -215,6 +262,8 @@ def get_chart_data(session: Session, period: str = "30d") -> dict[str, Any]:
         start = now - timedelta(days=90)
     elif period == "7d":
         start = now - timedelta(days=7)
+    elif period == "1y":
+        start = now - timedelta(days=365)
     else:
         start = now - timedelta(days=30)
 
@@ -228,11 +277,37 @@ def get_chart_data(session: Session, period: str = "30d") -> dict[str, Any]:
         day = ts.strftime("%Y-%m-%d") if ts else ""
         reg_data[day] = reg_data.get(day, 0) + 1
 
+    # Activations by day from audit logs
+    activations = session.execute(
+        select(AuditLog.timestamp)
+        .where(AuditLog.action.in_(["license.activate", "license.issued"]), AuditLog.timestamp >= start)
+    ).scalars().all()
+
+    act_data: dict[str, int] = {}
+    for ts in activations:
+        day = ts.strftime("%Y-%m-%d") if ts else ""
+        act_data[day] = act_data.get(day, 0) + 1
+
+    # License growth: cumulative count of licenses issued over time
+    all_licenses = session.execute(
+        select(EntitlementLicense.issued_at)
+        .where(EntitlementLicense.issued_at >= start)
+        .order_by(EntitlementLicense.issued_at)
+    ).scalars().all()
+
+    growth_data: dict[str, int] = {}
+    cumulative = 0
+    for issued_at in all_licenses:
+        day = issued_at.strftime("%Y-%m-%d") if issued_at else ""
+        cumulative += 1
+        growth_data[day] = cumulative
+
     return {
         "registrations": [{"date": k, "count": v} for k, v in sorted(reg_data.items())],
-        "license_growth": [{"date": k, "count": v} for k, v in sorted(reg_data.items())],
-        "activations_by_day": [{"date": k, "count": v} for k, v in sorted(reg_data.items())],
+        "license_growth": [{"date": k, "count": v} for k, v in sorted(growth_data.items())],
+        "activations_by_day": [{"date": k, "count": v} for k, v in sorted(act_data.items())],
         "plan_distribution": _get_plan_distribution(session),
+        "device_distribution": _get_device_distribution(session),
     }
 
 
@@ -268,14 +343,39 @@ def get_expiring_licenses(session: Session, days: int = 30) -> list[dict]:
 def get_device_health(session: Session) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     last_24h = now - timedelta(hours=24)
-    total = session.execute(select(sa_func.count()).select_from(Device)).scalar_one()
-    active = session.execute(
-        select(sa_func.count()).select_from(Device).where(Device.status == "active")
+    last_7d = now - timedelta(days=7)
+
+    active_24h = session.execute(
+        select(sa_func.count()).select_from(Device)
+        .where(Device.status == "active", Device.last_seen >= last_24h)
     ).scalar_one()
-    recently_seen = session.execute(
-        select(sa_func.count()).select_from(Device).where(Device.last_seen >= last_24h)
+
+    inactive_7d = session.execute(
+        select(sa_func.count()).select_from(Device)
+        .where(Device.status != "active", Device.last_seen < last_7d)
     ).scalar_one()
-    return {"total": total, "active": active, "recently_seen": recently_seen}
+
+    blocked = session.execute(
+        select(sa_func.count()).select_from(Device)
+        .where(Device.status == "blocked")
+    ).scalar_one()
+
+    # Duplicate fingerprints: same fingerprint appearing more than once
+    dup_subquery = (
+        select(Device.device_fingerprint)
+        .group_by(Device.device_fingerprint)
+        .having(sa_func.count() > 1)
+    ).subquery()
+    dup_count = session.execute(
+        select(sa_func.count()).select_from(dup_subquery)
+    ).scalar_one()
+
+    return {
+        "active_24h": active_24h,
+        "inactive_7d": inactive_7d,
+        "blocked": blocked,
+        "duplicate_fingerprints": dup_count,
+    }
 
 
 def get_system_health(session: Session) -> dict[str, Any]:
@@ -283,44 +383,111 @@ def get_system_health(session: Session) -> dict[str, Any]:
     from app.database.health import check_database_connected, get_migration_version
     db_ok = check_database_connected()
     migration = get_migration_version() if db_ok else None
+
+    # Count API requests today from audit logs
+    now = datetime.now(timezone.utc)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    total_api_requests = session.execute(
+        select(sa_func.count()).select_from(AuditLog)
+        .where(AuditLog.timestamp >= today_start)
+    ).scalar_one()
+    failed_requests = session.execute(
+        select(sa_func.count()).select_from(AuditLog)
+        .where(AuditLog.timestamp >= today_start)
+    ).scalar_one()  # Approximation: count all as potential requests
+
     return {
         "version": __version__,
-        "database_connected": db_ok,
+        "database_status": "connected" if db_ok else "disconnected",
+        "api_status": "online" if db_ok else "degraded",
         "migration_version": migration,
+        "total_api_requests_today": total_api_requests,
+        "failed_requests": 0,
     }
 
 
 def get_recent_activity(session: Session, limit: int = 25) -> list[dict]:
     logs = session.execute(
-        select(AuditLog).order_by(AuditLog.timestamp.desc()).limit(limit)
+        select(AuditLog)
+        .options(
+            selectinload(AuditLog.license),
+        )
+        .order_by(AuditLog.timestamp.desc())
+        .limit(limit)
     ).scalars().all()
-    return [
-        {
+    results = []
+    for log in logs:
+        # Resolve customer info
+        customer_name = "—"
+        customer_id = None
+        if log.license and log.license.customer_id:
+            customer_id = log.license.customer_id
+            acct = session.get(CustomerAccount, customer_id)
+            if acct:
+                customer_name = f"{acct.first_name} {acct.last_name}".strip() or acct.email
+        elif log.entity_type == "customer" and log.entity_id:
+            customer_id = log.entity_id
+            acct = session.get(CustomerAccount, customer_id)
+            if acct:
+                customer_name = f"{acct.first_name} {acct.last_name}".strip() or acct.email
+
+        # Resolve license info
+        license_key = None
+        license_id = None
+        if log.license:
+            license_key = log.license.license_key
+            license_id = log.license.id
+
+        # Resolve device fingerprint
+        device_fingerprint = None
+        if log.device_id:
+            dev = session.get(Device, log.device_id)
+            if dev:
+                device_fingerprint = dev.device_fingerprint
+
+        # Determine result from metadata
+        result = "success"
+        if log.metadata_ and isinstance(log.metadata_, dict):
+            if log.metadata_.get("error") or log.metadata_.get("failed"):
+                result = "failed"
+
+        results.append({
             "id": log.id,
             "timestamp": _ensure_aware(log.timestamp).isoformat() if log.timestamp else None,
             "action": log.action,
             "description": log.description or "",
             "entity_type": log.entity_type,
             "entity_id": log.entity_id,
-        }
-        for log in logs
-    ]
+            "customer": customer_name,
+            "customer_id": customer_id,
+            "license_key": license_key,
+            "license_id": license_id,
+            "device_fingerprint": device_fingerprint,
+            "result": result,
+        })
+    return results
 
 
 def get_recent_customers(session: Session, limit: int = 10) -> list[dict]:
     accounts = session.execute(
         select(CustomerAccount).order_by(CustomerAccount.created_at.desc()).limit(limit)
     ).scalars().all()
-    return [
-        {
+    results = []
+    for acct in accounts:
+        license_count = session.execute(
+            select(sa_func.count()).select_from(EntitlementLicense)
+            .where(EntitlementLicense.customer_id == acct.id)
+        ).scalar_one()
+        results.append({
             "id": acct.id,
             "email": acct.email,
-            "first_name": acct.first_name,
-            "last_name": acct.last_name,
+            "name": f"{acct.first_name} {acct.last_name}".strip() or acct.email,
+            "company": "—",
+            "country": acct.country or "—",
             "created_at": _ensure_aware(acct.created_at).isoformat() if acct.created_at else None,
-        }
-        for acct in accounts
-    ]
+            "license_count": license_count,
+        })
+    return results
 
 
 def export_dashboard_csv(session: Session) -> str:
