@@ -1,18 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Dashboard — AVS Admin{% endblock %}
 {% block content %}
-<h3 class="text-light mb-3"><i class="bi bi-speedometer2"></i> Executive Dashboard</h3>
-
-<!-- Global Filters + Export -->
-<div class="card p-3 mb-3">
+<!-- Filter Bar -->
+<div class="avs-card mb-3" style="padding:12px 16px;">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div class="d-flex gap-1 flex-wrap" id="filterButtons">
-            <button class="btn btn-sm btn-outline-primary active" data-range="today">Today</button>
-            <button class="btn btn-sm btn-outline-primary" data-range="7d">7 Days</button>
-            <button class="btn btn-sm btn-outline-primary" data-range="30d">30 Days</button>
-            <button class="btn btn-sm btn-outline-primary" data-range="90d">90 Days</button>
-            <button class="btn btn-sm btn-outline-primary" data-range="1y">This Year</button>
-            <button class="btn btn-sm btn-outline-primary" data-range="custom">Custom</button>
+            <button class="btn btn-sm btn-outline-secondary active" data-range="today">Today</button>
+            <button class="btn btn-sm btn-outline-secondary" data-range="7d">7 Days</button>
+            <button class="btn btn-sm btn-outline-secondary" data-range="30d">30 Days</button>
+            <button class="btn btn-sm btn-outline-secondary" data-range="90d">90 Days</button>
+            <button class="btn btn-sm btn-outline-secondary" data-range="1y">This Year</button>
+            <button class="btn btn-sm btn-outline-secondary" data-range="custom">Custom</button>
         </div>
         <div id="customRangePicker" class="d-flex gap-2 align-items-center" style="display:none!important;">
             <input type="date" id="dateFrom" class="form-control form-control-sm" style="width:150px;">
@@ -21,113 +19,113 @@
             <button class="btn btn-sm btn-primary" id="applyCustomRange">Apply</button>
         </div>
         <div class="d-flex gap-1">
-            <button class="btn btn-sm btn-success" id="exportCsvBtn"><i class="bi bi-filetype-csv"></i> CSV</button>
-            <button class="btn btn-sm btn-danger" id="exportPdfBtn"><i class="bi bi-filetype-pdf"></i> PDF</button>
+            <button class="btn btn-sm btn-outline-success" id="exportCsvBtn"><i class="bi bi-filetype-csv"></i> CSV</button>
+            <button class="btn btn-sm btn-outline-danger" id="exportPdfBtn"><i class="bi bi-filetype-pdf"></i> PDF</button>
         </div>
     </div>
 </div>
 
-<!-- Row 1: Business Overview -->
-<h6 class="text-secondary mb-2">Business Overview</h6>
+<!-- Business Overview -->
+<div class="avs-section-label">Business Overview</div>
 <div class="row g-3 mb-4" id="summaryCards">
     <div class="col-md-2 col-sm-6">
-        <a href="/admin/customers" class="text-decoration-none">
-            <div class="card stat-card p-3 text-center">
-                <div class="stat-number text-info" id="statTotalCustomers"><span class="skeleton">—</span></div>
-                <div class="text-secondary"><i class="bi bi-people"></i> Total Customers</div>
-            </div>
+        <a href="/admin/customers" class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-info-soft);color:var(--avs-info);"><i class="bi bi-people-fill"></i></div>
+            <div class="stat-value" id="statTotalCustomers"><span class="skeleton">—</span></div>
+            <div class="stat-label">Total Customers</div>
         </a>
     </div>
     <div class="col-md-2 col-sm-6">
-        <a href="/admin/licenses" class="text-decoration-none">
-            <div class="card stat-card p-3 text-center">
-                <div class="stat-number text-primary" id="statTotalLicenses"><span class="skeleton">—</span></div>
-                <div class="text-secondary"><i class="bi bi-key"></i> Total Licenses</div>
-            </div>
+        <a href="/admin/licenses" class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-primary-soft);color:var(--avs-primary);"><i class="bi bi-key-fill"></i></div>
+            <div class="stat-value" id="statTotalLicenses"><span class="skeleton">—</span></div>
+            <div class="stat-label">Total Licenses</div>
         </a>
     </div>
     <div class="col-md-2 col-sm-6">
-        <a href="/admin/licenses?status=active" class="text-decoration-none">
-            <div class="card stat-card p-3 text-center">
-                <div class="stat-number text-success" id="statActiveLicenses"><span class="skeleton">—</span></div>
-                <div class="text-secondary"><i class="bi bi-check-circle"></i> Active Licenses</div>
-            </div>
+        <a href="/admin/licenses?status=active" class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-success-soft);color:var(--avs-success);"><i class="bi bi-check-circle-fill"></i></div>
+            <div class="stat-value" id="statActiveLicenses"><span class="skeleton">—</span></div>
+            <div class="stat-label">Active Licenses</div>
         </a>
     </div>
     <div class="col-md-2 col-sm-6">
-        <a href="/admin/licenses?status=expired" class="text-decoration-none">
-            <div class="card stat-card p-3 text-center">
-                <div class="stat-number text-danger" id="statExpiredLicenses"><span class="skeleton">—</span></div>
-                <div class="text-secondary"><i class="bi bi-x-circle"></i> Expired Licenses</div>
-            </div>
+        <a href="/admin/licenses?status=expired" class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-danger-soft);color:var(--avs-danger);"><i class="bi bi-x-circle-fill"></i></div>
+            <div class="stat-value" id="statExpiredLicenses"><span class="skeleton">—</span></div>
+            <div class="stat-label">Expired Licenses</div>
         </a>
     </div>
     <div class="col-md-2 col-sm-6">
-        <a href="/admin/licenses?status=revoked" class="text-decoration-none">
-            <div class="card stat-card p-3 text-center">
-                <div class="stat-number" style="color:#8b0000" id="statSuspendedLicenses"><span class="skeleton">—</span></div>
-                <div class="text-secondary"><i class="bi bi-slash-circle"></i> Suspended Licenses</div>
-            </div>
+        <a href="/admin/licenses?status=revoked" class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-warning-soft);color:var(--avs-warning);"><i class="bi bi-slash-circle-fill"></i></div>
+            <div class="stat-value" id="statSuspendedLicenses"><span class="skeleton">—</span></div>
+            <div class="stat-label">Suspended Licenses</div>
         </a>
     </div>
     <div class="col-md-2 col-sm-6">
-        <a href="/admin/devices" class="text-decoration-none">
-            <div class="card stat-card p-3 text-center">
-                <div class="stat-number text-warning" id="statTotalDevices"><span class="skeleton">—</span></div>
-                <div class="text-secondary"><i class="bi bi-hdd"></i> Total Devices</div>
-            </div>
+        <a href="/admin/devices" class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-purple-soft);color:var(--avs-purple);"><i class="bi bi-hdd-fill"></i></div>
+            <div class="stat-value" id="statTotalDevices"><span class="skeleton">—</span></div>
+            <div class="stat-label">Total Devices</div>
         </a>
     </div>
 </div>
 
-<!-- Row 2: Activity -->
-<h6 class="text-secondary mb-2">Activity</h6>
+<!-- Activity -->
+<div class="avs-section-label">Activity</div>
 <div class="row g-3 mb-4" id="activityCards">
     <div class="col-md-2 col-sm-6">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-success" id="actActivations"><span class="skeleton">—</span></div>
-            <div class="text-secondary small">Activations</div>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-success-soft);color:var(--avs-success);"><i class="bi bi-lightning-charge-fill"></i></div>
+            <div class="stat-value" id="actActivations"><span class="skeleton">—</span></div>
+            <div class="stat-label">Activations</div>
         </div>
     </div>
     <div class="col-md-2 col-sm-6">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-info" id="actValidations"><span class="skeleton">—</span></div>
-            <div class="text-secondary small">Validations</div>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-info-soft);color:var(--avs-info);"><i class="bi bi-shield-check"></i></div>
+            <div class="stat-value" id="actValidations"><span class="skeleton">—</span></div>
+            <div class="stat-label">Validations</div>
         </div>
     </div>
     <div class="col-md-2 col-sm-6">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-primary" id="actRefresh"><span class="skeleton">—</span></div>
-            <div class="text-secondary small">Refresh Requests</div>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-primary-soft);color:var(--avs-primary);"><i class="bi bi-arrow-repeat"></i></div>
+            <div class="stat-value" id="actRefresh"><span class="skeleton">—</span></div>
+            <div class="stat-label">Refresh Requests</div>
         </div>
     </div>
     <div class="col-md-2 col-sm-6">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-danger" id="actFailedActivations"><span class="skeleton">—</span></div>
-            <div class="text-secondary small">Failed Activations</div>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-danger-soft);color:var(--avs-danger);"><i class="bi bi-exclamation-triangle-fill"></i></div>
+            <div class="stat-value" id="actFailedActivations"><span class="skeleton">—</span></div>
+            <div class="stat-label">Failed Activations</div>
         </div>
     </div>
     <div class="col-md-2 col-sm-6">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-danger" id="actFailedValidations"><span class="skeleton">—</span></div>
-            <div class="text-secondary small">Failed Validations</div>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-danger-soft);color:var(--avs-danger);"><i class="bi bi-x-octagon-fill"></i></div>
+            <div class="stat-value" id="actFailedValidations"><span class="skeleton">—</span></div>
+            <div class="stat-label">Failed Validations</div>
         </div>
     </div>
     <div class="col-md-2 col-sm-6">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-danger" id="actFailedRefresh"><span class="skeleton">—</span></div>
-            <div class="text-secondary small"> Failed Refresh</div>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-danger-soft);color:var(--avs-danger);"><i class="bi bi-arrow-counterclockwise"></i></div>
+            <div class="stat-value" id="actFailedRefresh"><span class="skeleton">—</span></div>
+            <div class="stat-label">Failed Refresh</div>
         </div>
     </div>
 </div>
 
-<!-- Row 3: Charts -->
-<h6 class="text-secondary mb-2">Charts</h6>
+<!-- Charts -->
+<div class="avs-section-label">Charts</div>
 <div class="row g-3 mb-4">
     <div class="col-md-6">
-        <div class="card p-3">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-                <h6 class="text-light mb-0"><i class="bi bi-graph-up"></i> License Growth</h6>
+        <div class="avs-card">
+            <div class="avs-card-header">
+                <div class="avs-card-title"><i class="bi bi-graph-up-arrow"></i> License Growth</div>
                 <select id="licenseGrowthPeriod" class="form-select form-select-sm" style="width:auto;">
                     <option value="30d">Last 30 Days</option>
                     <option value="90d">Last 90 Days</option>
@@ -138,146 +136,156 @@
         </div>
     </div>
     <div class="col-md-6">
-        <div class="card p-3">
-            <h6 class="text-light mb-2"><i class="bi bi-bar-chart"></i> Activations by Day</h6>
+        <div class="avs-card">
+            <div class="avs-card-header"><div class="avs-card-title"><i class="bi bi-bar-chart-fill"></i> Activations by Day</div></div>
             <canvas id="activationsChart" height="200"></canvas>
         </div>
     </div>
     <div class="col-md-6">
-        <div class="card p-3">
-            <h6 class="text-light mb-2"><i class="bi bi-pie-chart"></i> Subscription Distribution</h6>
+        <div class="avs-card">
+            <div class="avs-card-header"><div class="avs-card-title"><i class="bi bi-pie-chart-fill"></i> Subscription Distribution</div></div>
             <canvas id="plansChart" height="200"></canvas>
         </div>
     </div>
     <div class="col-md-6">
-        <div class="card p-3">
-            <h6 class="text-light mb-2"><i class="bi bi-pie-chart"></i> Devices Distribution</h6>
+        <div class="avs-card">
+            <div class="avs-card-header"><div class="avs-card-title"><i class="bi bi-pie-chart-fill"></i> Devices Distribution</div></div>
             <canvas id="devicesChart" height="200"></canvas>
         </div>
     </div>
 </div>
 
-<!-- Row 3b: Product Analytics -->
-<h6 class="text-secondary mb-2">Product Analytics</h6>
+<!-- Product Analytics -->
+<div class="avs-section-label">Product Analytics</div>
 <div class="row g-3 mb-4">
     <div class="col-md-3 col-sm-6">
-        <div class="card p-3 stat-card text-center">
-            <div class="stat-number text-info" id="paTopProduct">—</div>
-            <small class="text-secondary">Top Product (by licenses)</small>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-info-soft);color:var(--avs-info);"><i class="bi bi-trophy-fill"></i></div>
+            <div class="stat-value" id="paTopProduct">—</div>
+            <div class="stat-label">Top Product (by licenses)</div>
         </div>
     </div>
     <div class="col-md-3 col-sm-6">
-        <div class="card p-3 stat-card text-center">
-            <div class="stat-number text-success" id="paMostActive">—</div>
-            <small class="text-secondary">Most Active Product</small>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-success-soft);color:var(--avs-success);"><i class="bi bi-rocket-takeoff-fill"></i></div>
+            <div class="stat-value" id="paMostActive">—</div>
+            <div class="stat-label">Most Active Product</div>
         </div>
     </div>
     <div class="col-md-3 col-sm-6">
-        <div class="card p-3 stat-card text-center">
-            <div class="stat-number text-primary" id="paTotalProducts">—</div>
-            <small class="text-secondary">Total Products</small>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-primary-soft);color:var(--avs-primary);"><i class="bi bi-box-seam-fill"></i></div>
+            <div class="stat-value" id="paTotalProducts">—</div>
+            <div class="stat-label">Total Products</div>
         </div>
     </div>
     <div class="col-md-3 col-sm-6">
-        <div class="card p-3 stat-card text-center">
-            <div class="stat-number text-warning" id="paProductLicenses">—</div>
-            <small class="text-secondary">Product Licenses</small>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-purple-soft);color:var(--avs-purple);"><i class="bi bi-key-fill"></i></div>
+            <div class="stat-value" id="paProductLicenses">—</div>
+            <div class="stat-label">Product Licenses</div>
         </div>
     </div>
 </div>
-<div class="card p-3 mb-4">
-    <h6 class="text-light mb-3">Licenses by Product</h6>
+<div class="avs-card mb-4">
+    <div class="avs-card-header"><div class="avs-card-title"><i class="bi bi-bar-chart-steps"></i> Licenses by Product</div></div>
     <div id="productBars"></div>
 </div>
 
-<!-- Row 4: Recent Activity -->
-<h6 class="text-secondary mb-2">Recent Activity</h6>
-<div class="card p-3 mb-4">
-    <table class="table table-sm">
+<!-- Recent Activity -->
+<div class="avs-section-label">Recent Activity</div>
+<div class="avs-table-wrap mb-4">
+    <table class="avs-table">
         <thead><tr><th>Time</th><th>Customer</th><th>License</th><th>Device</th><th>Action</th><th>Result</th></tr></thead>
-        <tbody id="recentActivity"><tr><td colspan="6" class="text-secondary text-center">Loading...</td></tr></tbody>
+        <tbody id="recentActivity"><tr><td colspan="6" style="text-align:center;color:var(--avs-text-muted);padding:32px;">Loading...</td></tr></tbody>
     </table>
 </div>
 
-<!-- Row 5: Expiring Licenses -->
-<h6 class="text-secondary mb-2">Expiring Licenses</h6>
-<div class="card p-3 mb-4">
-    <div class="d-flex gap-1 mb-2" id="expiringTabs">
+<!-- Expiring Licenses -->
+<div class="avs-section-label">Expiring Licenses</div>
+<div class="avs-card mb-4">
+    <div class="d-flex gap-1 mb-3" id="expiringTabs">
         <button class="btn btn-sm btn-outline-warning active" data-days="7">7 Days</button>
         <button class="btn btn-sm btn-outline-warning" data-days="15">15 Days</button>
         <button class="btn btn-sm btn-outline-warning" data-days="30">30 Days</button>
     </div>
-    <table class="table table-sm">
-        <thead><tr><th>Customer</th><th>License</th><th>Edition</th><th>Expiry</th><th>Days Remaining</th><th>Actions</th></tr></thead>
-        <tbody id="expiringLicenses"><tr><td colspan="6" class="text-secondary text-center">Loading...</td></tr></tbody>
-    </table>
+    <div class="avs-table-wrap">
+        <table class="avs-table">
+            <thead><tr><th>Customer</th><th>License</th><th>Edition</th><th>Expiry</th><th>Days Remaining</th><th>Actions</th></tr></thead>
+            <tbody id="expiringLicenses"><tr><td colspan="6" style="text-align:center;color:var(--avs-text-muted);padding:32px;">Loading...</td></tr></tbody>
+        </table>
+    </div>
 </div>
 
-<!-- Row 6: Recently Created Customers -->
-<h6 class="text-secondary mb-2">Recently Created Customers</h6>
-<div class="card p-3 mb-4">
-    <table class="table table-sm">
+<!-- Recent Customers -->
+<div class="avs-section-label">Recent Customers</div>
+<div class="avs-table-wrap mb-4">
+    <table class="avs-table">
         <thead><tr><th>Customer</th><th>Company</th><th>Country</th><th>Created</th><th>Licenses</th></tr></thead>
-        <tbody id="recentCustomers"><tr><td colspan="5" class="text-secondary text-center">Loading...</td></tr></tbody>
+        <tbody id="recentCustomers"><tr><td colspan="5" style="text-align:center;color:var(--avs-text-muted);padding:32px;">Loading...</td></tr></tbody>
     </table>
 </div>
 
-<!-- Row 7: Device Health -->
-<h6 class="text-secondary mb-2">Device Health</h6>
+<!-- Device Health -->
+<div class="avs-section-label">Device Health</div>
 <div class="row g-3 mb-4">
     <div class="col-md-3 col-sm-6">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-success" id="dhActive24h"><span class="skeleton">—</span></div>
-            <div class="text-secondary small">Active (24h)</div>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-success-soft);color:var(--avs-success);"><i class="bi bi-broadcast-pin"></i></div>
+            <div class="stat-value" id="dhActive24h"><span class="skeleton">—</span></div>
+            <div class="stat-label">Active (24h)</div>
         </div>
     </div>
     <div class="col-md-3 col-sm-6">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-warning" id="dhInactive7d"><span class="skeleton">—</span></div>
-            <div class="text-secondary small">Inactive (7d+)</div>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-warning-soft);color:var(--avs-warning);"><i class="bi bi-moon-stars"></i></div>
+            <div class="stat-value" id="dhInactive7d"><span class="skeleton">—</span></div>
+            <div class="stat-label">Inactive (7d+)</div>
         </div>
     </div>
     <div class="col-md-3 col-sm-6">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-danger" id="dhBlocked"><span class="skeleton">—</span></div>
-            <div class="text-secondary small">Blocked</div>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-danger-soft);color:var(--avs-danger);"><i class="bi bi-slash-circle-fill"></i></div>
+            <div class="stat-value" id="dhBlocked"><span class="skeleton">—</span></div>
+            <div class="stat-label">Blocked</div>
         </div>
     </div>
     <div class="col-md-3 col-sm-6">
-        <div class="card stat-card p-3 text-center">
-            <div class="stat-number text-info" id="dhDuplicates"><span class="skeleton">—</span></div>
-            <div class="text-secondary small">Duplicate Fingerprints</div>
+        <div class="avs-stat">
+            <div class="stat-icon" style="background:var(--avs-info-soft);color:var(--avs-info);"><i class="bi bi-files"></i></div>
+            <div class="stat-value" id="dhDuplicates"><span class="skeleton">—</span></div>
+            <div class="stat-label">Duplicate Fingerprints</div>
         </div>
     </div>
 </div>
 
-<!-- Row 8: System Health -->
-<h6 class="text-secondary mb-2">System Health</h6>
-<div class="card p-3 mb-4">
+<!-- System Health -->
+<div class="avs-section-label">System Health</div>
+<div class="avs-card mb-4">
     <div class="row g-3">
         <div class="col-md-3">
-            <div class="text-secondary small">Database Status</div>
-            <div class="text-light" id="sysDbStatus"><span class="skeleton">—</span></div>
+            <div class="stat-label">Database Status</div>
+            <div style="font-size:14px;font-weight:600;" id="sysDbStatus"><span class="skeleton">—</span></div>
         </div>
         <div class="col-md-3">
-            <div class="text-secondary small">API Status</div>
-            <div class="text-light" id="sysApiStatus"><span class="skeleton">—</span></div>
+            <div class="stat-label">API Status</div>
+            <div style="font-size:14px;font-weight:600;" id="sysApiStatus"><span class="skeleton">—</span></div>
         </div>
         <div class="col-md-3">
-            <div class="text-secondary small">Version</div>
-            <div class="text-light" id="sysVersion"><span class="skeleton">—</span></div>
+            <div class="stat-label">Version</div>
+            <div style="font-size:14px;font-weight:600;" id="sysVersion"><span class="skeleton">—</span></div>
         </div>
         <div class="col-md-3">
-            <div class="text-secondary small">Migration Version</div>
-            <div class="text-light" id="sysMigration"><span class="skeleton">—</span></div>
+            <div class="stat-label">Migration Version</div>
+            <div style="font-size:14px;font-weight:600;" id="sysMigration"><span class="skeleton">—</span></div>
         </div>
         <div class="col-md-3">
-            <div class="text-secondary small">API Requests Today</div>
-            <div class="text-light" id="sysApiRequests"><span class="skeleton">—</span></div>
+            <div class="stat-label">API Requests Today</div>
+            <div style="font-size:14px;font-weight:600;" id="sysApiRequests"><span class="skeleton">—</span></div>
         </div>
         <div class="col-md-3">
-            <div class="text-secondary small">Failed Requests</div>
-            <div class="text-light" id="sysFailedRequests"><span class="skeleton">—</span></div>
+            <div class="stat-label">Failed Requests</div>
+            <div style="font-size:14px;font-weight:600;" id="sysFailedRequests"><span class="skeleton">—</span></div>
         </div>
     </div>
 </div>

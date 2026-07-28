@@ -1,9 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Audit Viewer — AVS Admin{% endblock %}
 {% block content %}
-<h3 class="text-light mb-4"><i class="bi bi-list-check"></i> Audit Viewer</h3>
 
-<div class="card p-3 mb-4">
+<div class="avs-card mb-4" style="padding:16px;">
     <div class="row g-2">
         <div class="col-md-2"><input type="date" id="filterDateFrom" class="form-control"></div>
         <div class="col-md-2"><input type="date" id="filterDateTo" class="form-control"></div>
@@ -11,16 +10,16 @@
         <div class="col-md-2"><input type="text" id="filterCustomer" class="form-control" placeholder="Customer email"></div>
         <div class="col-md-2"><input type="text" id="filterLicenseKey" class="form-control" placeholder="License key"></div>
         <div class="col-md-1"><button class="btn btn-primary w-100" onclick="searchAudit()"><i class="bi bi-search"></i></button></div>
-        <div class="col-md-1"><button class="btn btn-success w-100" onclick="exportCSV()"><i class="bi bi-download"></i></button></div>
+        <div class="col-md-1"><button class="btn btn-outline-success w-100" onclick="exportCSV()"><i class="bi bi-download"></i></button></div>
     </div>
 </div>
 
-<div class="card p-3">
-    <table class="table table-sm">
+<div class="avs-table-wrap">
+    <table class="avs-table">
         <thead><tr><th>ID</th><th>Timestamp</th><th>Action</th><th>Description</th><th>Entity ID</th><th>Performed By</th></tr></thead>
-        <tbody id="auditTable"></tbody>
+        <tbody id="auditTable"><tr><td colspan="6" style="text-align:center;color:var(--avs-text-muted);padding:32px;">Loading...</td></tr></tbody>
     </table>
-    <p class="text-secondary" id="auditCount"></p>
+    <div style="padding:12px 16px;"><p class="text-secondary mb-0" id="auditCount"></p></div>
 </div>
 {% endblock %}
 

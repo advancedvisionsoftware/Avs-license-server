@@ -1,16 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Customers — AVS Admin{% endblock %}
 {% block content %}
-<h3 class="text-light mb-4"><i class="bi bi-people"></i> Customers</h3>
 
-<div class="row mb-4">
-    <div class="col-md-3"><div class="card p-3 text-center stat-card"><div class="stat-number text-primary" id="statTotal">—</div><div class="text-secondary small">Total Customers</div></div></div>
-    <div class="col-md-3"><div class="card p-3 text-center stat-card"><div class="stat-number text-success" id="statActive">—</div><div class="text-secondary small">Active</div></div></div>
-    <div class="col-md-3"><div class="card p-3 text-center stat-card"><div class="stat-number text-info" id="statWithLicenses">—</div><div class="text-secondary small">With Active Licenses</div></div></div>
-    <div class="col-md-3"><div class="card p-3 text-center stat-card"><div class="stat-number text-light" id="statNewMonth">—</div><div class="text-secondary small">New This Month</div></div></div>
+<div class="row g-3 mb-4">
+    <div class="col-md-3"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-primary-soft);color:var(--avs-primary);"><i class="bi bi-people-fill"></i></div><div class="stat-value" id="statTotal">—</div><div class="stat-label">Total Customers</div></div></div>
+    <div class="col-md-3"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-success-soft);color:var(--avs-success);"><i class="bi bi-check-circle-fill"></i></div><div class="stat-value" id="statActive">—</div><div class="stat-label">Active</div></div></div>
+    <div class="col-md-3"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-info-soft);color:var(--avs-info);"><i class="bi bi-key-fill"></i></div><div class="stat-value" id="statWithLicenses">—</div><div class="stat-label">With Active Licenses</div></div></div>
+    <div class="col-md-3"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-purple-soft);color:var(--avs-purple);"><i class="bi bi-person-plus-fill"></i></div><div class="stat-value" id="statNewMonth">—</div><div class="stat-label">New This Month</div></div></div>
 </div>
 
-<div class="card p-3 mb-3">
+<div class="avs-card mb-3" style="padding:16px;">
     <div class="row g-2 align-items-end">
         <div class="col-md-4"><label class="form-label text-secondary small mb-1">Search</label><input type="text" id="searchInput" class="form-control" placeholder="Name, email, company..."></div>
         <div class="col-md-2"><label class="form-label text-secondary small mb-1">Status</label><select id="filterStatus" class="form-select"><option value="">All</option><option value="active">Active</option><option value="inactive">Inactive</option><option value="suspended">Suspended</option></select></div>
@@ -24,7 +23,7 @@
     </div>
 </div>
 
-<div class="card p-3 mb-3" id="bulkActionsBar" style="display:none;">
+<div class="avs-card mb-3" id="bulkActionsBar" style="display:none;padding:12px 16px;">
     <div class="d-flex align-items-center gap-2 flex-wrap">
         <span class="text-secondary small me-2"><span id="selectedCount">0</span> selected</span>
         <button class="btn btn-sm btn-outline-success" onclick="bulkAction('activate')"><i class="bi bi-play-circle"></i> Activate</button>
@@ -34,12 +33,12 @@
     </div>
 </div>
 
-<div class="card p-3">
-    <table class="table table-sm">
+<div class="avs-table-wrap">
+    <table class="avs-table">
         <thead><tr><th style="width:30px;"><input type="checkbox" id="selectAll" onchange="toggleAll(this)"></th><th>Name</th><th>Email</th><th>Company</th><th>Country</th><th>Subscription</th><th>Licenses</th><th>Devices</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
         <tbody id="customersTable"></tbody>
     </table>
-    <div id="pagination" class="d-flex justify-content-between align-items-center mt-2"></div>
+    <div id="pagination" class="d-flex justify-content-between align-items-center" style="padding:12px 16px;"></div>
 </div>
 
 <div id="toastContainer" style="position:fixed;top:20px;right:20px;z-index:9999;"></div>

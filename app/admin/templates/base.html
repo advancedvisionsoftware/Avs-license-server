@@ -6,70 +6,504 @@
     <title>{% block title %}AVS Admin Portal{% endblock %}</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        body { background-color: #1a1a2e; }
-        .sidebar { min-height: 100vh; background: #16213e; }
-        .sidebar .nav-link { color: #a0a0b0; border-radius: 8px; margin: 4px 8px; }
-        .sidebar .nav-link:hover, .sidebar .nav-link.active { background: #0f3460; color: #fff; }
-        .card { background: #16213e; border: 1px solid #0f3460; }
-        .stat-card { transition: transform 0.15s; }
-        .stat-card:hover { transform: translateY(-2px); }
-        .stat-number { font-size: 2rem; font-weight: 700; }
-        .table { --bs-table-bg: transparent; }
-        .table thead th { border-bottom: 2px solid #0f3460; }
-        .badge-active { background: #198754; }
-        .badge-inactive { background: #6c757d; }
-        .badge-expired { background: #dc3545; }
-        .badge-revoked { background: #8b0000; }
-        .badge-suspended { background: #fd7e14; }
-        .badge-active-customer { background: #198754; }
-        .badge-inactive-customer { background: #adb5bd; color: #333; }
-        .badge-suspended-customer { background: #dc3545; }
+        /* ═══ AVS Shield Admin Design System ═══ */
+        :root {
+            --avs-bg: #0a0a0f;
+            --avs-surface: #121218;
+            --avs-surface-2: #1a1a24;
+            --avs-surface-3: #22222e;
+            --avs-border: #2a2a38;
+            --avs-border-hover: #3a3a4a;
+            --avs-text: #e8e8f0;
+            --avs-text-secondary: #8a8a9a;
+            --avs-text-muted: #5a5a6a;
+            --avs-primary: #e53935;
+            --avs-primary-hover: #f44336;
+            --avs-primary-soft: rgba(229,57,53,0.12);
+            --avs-success: #22c55e;
+            --avs-success-soft: rgba(34,197,94,0.12);
+            --avs-warning: #f59e0b;
+            --avs-warning-soft: rgba(245,158,11,0.12);
+            --avs-danger: #ef4444;
+            --avs-danger-soft: rgba(239,68,68,0.12);
+            --avs-info: #3b82f6;
+            --avs-info-soft: rgba(59,130,246,0.12);
+            --avs-purple: #a855f7;
+            --avs-purple-soft: rgba(168,85,247,0.12);
+            --avs-radius: 12px;
+            --avs-radius-sm: 8px;
+            --avs-radius-lg: 16px;
+            --avs-shadow: 0 1px 3px rgba(0,0,0,0.3), 0 1px 2px rgba(0,0,0,0.2);
+            --avs-shadow-lg: 0 10px 30px rgba(0,0,0,0.4), 0 3px 10px rgba(0,0,0,0.3);
+            --avs-shadow-glow: 0 0 20px rgba(229,57,53,0.15);
+            --avs-font: 'Inter', system-ui, -apple-system, sans-serif;
+            --avs-font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+            --avs-sidebar-w: 240px;
+            --avs-sidebar-collapsed: 64px;
+            --avs-transition: 0.2s cubic-bezier(0.4,0,0.2,1);
+        }
+        * { box-sizing: border-box; }
+        body {
+            background: var(--avs-bg);
+            color: var(--avs-text);
+            font-family: var(--avs-font);
+            font-size: 14px;
+            line-height: 1.5;
+            margin: 0;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+        /* ── Sidebar ── */
+        .avs-sidebar {
+            position: fixed; top: 0; left: 0; bottom: 0;
+            width: var(--avs-sidebar-w);
+            background: var(--avs-surface);
+            border-right: 1px solid var(--avs-border);
+            display: flex; flex-direction: column;
+            z-index: 1030;
+            transition: width var(--avs-transition);
+            overflow: hidden;
+        }
+        .avs-sidebar.collapsed { width: var(--avs-sidebar-collapsed); }
+        .avs-sidebar-brand {
+            padding: 20px 20px 16px;
+            display: flex; align-items: center; gap: 10px;
+            border-bottom: 1px solid var(--avs-border);
+            white-space: nowrap;
+        }
+        .avs-sidebar-brand .logo {
+            width: 32px; height: 32px; border-radius: 8px;
+            background: linear-gradient(135deg, var(--avs-primary), #b71c1c);
+            display: flex; align-items: center; justify-content: center;
+            flex-shrink: 0;
+            box-shadow: var(--avs-shadow-glow);
+        }
+        .avs-sidebar-brand .logo i { color: #fff; font-size: 18px; }
+        .avs-sidebar-brand .brand-text {
+            font-family: var(--avs-font-display);
+            font-weight: 800; font-size: 16px; color: var(--avs-text);
+            letter-spacing: -0.02em;
+        }
+        .avs-sidebar-brand .brand-text span { color: var(--avs-primary); }
+        .avs-sidebar-nav {
+            flex: 1; overflow-y: auto; padding: 12px 12px;
+            scrollbar-width: thin; scrollbar-color: var(--avs-border) transparent;
+        }
+        .avs-sidebar-nav::-webkit-scrollbar { width: 4px; }
+        .avs-sidebar-nav::-webkit-scrollbar-thumb { background: var(--avs-border); border-radius: 4px; }
+        .avs-sidebar-section {
+            font-size: 10px; font-weight: 700; text-transform: uppercase;
+            letter-spacing: 0.08em; color: var(--avs-text-muted);
+            padding: 16px 12px 6px; white-space: nowrap;
+        }
+        .avs-nav-item {
+            display: flex; align-items: center; gap: 12px;
+            padding: 9px 12px; border-radius: var(--avs-radius-sm);
+            color: var(--avs-text-secondary); text-decoration: none;
+            font-size: 13.5px; font-weight: 500;
+            margin-bottom: 2px; white-space: nowrap;
+            transition: all var(--avs-transition);
+            position: relative;
+        }
+        .avs-nav-item i { font-size: 17px; flex-shrink: 0; width: 20px; text-align: center; }
+        .avs-nav-item:hover {
+            background: var(--avs-surface-2); color: var(--avs-text);
+        }
+        .avs-nav-item.active {
+            background: var(--avs-primary-soft); color: var(--avs-primary);
+            font-weight: 600;
+        }
+        .avs-nav-item.active::before {
+            content: ''; position: absolute; left: -12px; top: 50%;
+            transform: translateY(-50%); width: 3px; height: 20px;
+            background: var(--avs-primary); border-radius: 0 3px 3px 0;
+        }
+        .avs-nav-item .badge {
+            margin-left: auto; font-size: 10px; padding: 2px 7px;
+            border-radius: 10px; font-weight: 600;
+        }
+        .avs-sidebar-footer {
+            padding: 12px; border-top: 1px solid var(--avs-border);
+        }
+        .avs-sidebar-footer .avs-nav-item { margin-bottom: 0; }
+        /* ── Main Layout ── */
+        .avs-main {
+            margin-left: var(--avs-sidebar-w);
+            transition: margin-left var(--avs-transition);
+            min-height: 100vh;
+        }
+        .avs-main.expanded { margin-left: var(--avs-sidebar-collapsed); }
+        /* ── Top Bar ── */
+        .avs-topbar {
+            position: sticky; top: 0; z-index: 1020;
+            background: rgba(10,10,15,0.8);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            border-bottom: 1px solid var(--avs-border);
+            padding: 12px 24px;
+            display: flex; align-items: center; gap: 16px;
+        }
+        .avs-topbar-toggle {
+            width: 36px; height: 36px; border-radius: 8px;
+            border: 1px solid var(--avs-border); background: var(--avs-surface);
+            color: var(--avs-text-secondary); cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            transition: all var(--avs-transition); flex-shrink: 0;
+        }
+        .avs-topbar-toggle:hover { background: var(--avs-surface-2); color: var(--avs-text); }
+        .avs-topbar-search {
+            flex: 1; max-width: 400px; position: relative;
+        }
+        .avs-topbar-search input {
+            width: 100%; height: 36px; border-radius: 8px;
+            border: 1px solid var(--avs-border); background: var(--avs-surface);
+            color: var(--avs-text); padding: 0 12px 0 36px;
+            font-size: 13px; font-family: var(--avs-font);
+            transition: all var(--avs-transition);
+        }
+        .avs-topbar-search input::placeholder { color: var(--avs-text-muted); }
+        .avs-topbar-search input:focus {
+            outline: none; border-color: var(--avs-primary);
+            box-shadow: 0 0 0 3px var(--avs-primary-soft);
+        }
+        .avs-topbar-search i {
+            position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+            color: var(--avs-text-muted); font-size: 14px;
+        }
+        .avs-topbar-actions {
+            display: flex; align-items: center; gap: 8px; margin-left: auto;
+        }
+        .avs-icon-btn {
+            width: 36px; height: 36px; border-radius: 8px;
+            border: 1px solid var(--avs-border); background: var(--avs-surface);
+            color: var(--avs-text-secondary); cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            transition: all var(--avs-transition); position: relative;
+            text-decoration: none;
+        }
+        .avs-icon-btn:hover { background: var(--avs-surface-2); color: var(--avs-text); border-color: var(--avs-border-hover); }
+        .avs-icon-btn .dot {
+            position: absolute; top: 7px; right: 7px; width: 7px; height: 7px;
+            border-radius: 50%; background: var(--avs-primary); border: 2px solid var(--avs-surface);
+        }
+        .avs-topbar-status {
+            display: flex; align-items: center; gap: 6px;
+            padding: 6px 12px; border-radius: 8px;
+            background: var(--avs-success-soft); border: 1px solid rgba(34,197,94,0.2);
+            font-size: 12px; font-weight: 600; color: var(--avs-success);
+        }
+        .avs-topbar-status .pulse {
+            width: 6px; height: 6px; border-radius: 50%; background: var(--avs-success);
+            animation: avs-pulse 2s infinite;
+        }
+        @keyframes avs-pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+        .avs-topbar-profile {
+            display: flex; align-items: center; gap: 10px; cursor: pointer;
+            padding: 4px 8px 4px 4px; border-radius: 8px;
+            border: 1px solid transparent; transition: all var(--avs-transition);
+        }
+        .avs-topbar-profile:hover { background: var(--avs-surface); border-color: var(--avs-border); }
+        .avs-avatar {
+            width: 30px; height: 30px; border-radius: 8px;
+            background: linear-gradient(135deg, var(--avs-primary), #b71c1c);
+            display: flex; align-items: center; justify-content: center;
+            color: #fff; font-weight: 700; font-size: 12px; flex-shrink: 0;
+        }
+        .avs-topbar-profile .info { line-height: 1.2; }
+        .avs-topbar-profile .info .name { font-size: 13px; font-weight: 600; color: var(--avs-text); }
+        .avs-topbar-profile .info .role { font-size: 11px; color: var(--avs-text-muted); }
+        /* ── Content Area ── */
+        .avs-content { padding: 24px; }
+        /* ── Cards ── */
+        .avs-card {
+            background: var(--avs-surface); border: 1px solid var(--avs-border);
+            border-radius: var(--avs-radius); padding: 20px;
+            transition: all var(--avs-transition);
+        }
+        .avs-card:hover { border-color: var(--avs-border-hover); }
+        .avs-card-header {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 16px;
+        }
+        .avs-card-title {
+            font-family: var(--avs-font-display); font-size: 15px; font-weight: 700;
+            color: var(--avs-text); margin: 0; display: flex; align-items: center; gap: 8px;
+        }
+        .avs-card-title i { color: var(--avs-text-secondary); font-size: 16px; }
+        /* ── Stat Cards ── */
+        .avs-stat {
+            background: var(--avs-surface); border: 1px solid var(--avs-border);
+            border-radius: var(--avs-radius); padding: 20px;
+            transition: all var(--avs-transition); text-decoration: none; color: inherit;
+            display: block; position: relative; overflow: hidden;
+        }
+        .avs-stat:hover { border-color: var(--avs-border-hover); transform: translateY(-2px); box-shadow: var(--avs-shadow-lg); }
+        .avs-stat .stat-icon {
+            width: 40px; height: 40px; border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            margin-bottom: 14px; font-size: 18px;
+        }
+        .avs-stat .stat-value {
+            font-family: var(--avs-font-display); font-size: 28px; font-weight: 800;
+            color: var(--avs-text); line-height: 1; margin-bottom: 4px;
+            letter-spacing: -0.03em;
+        }
+        .avs-stat .stat-label {
+            font-size: 12px; color: var(--avs-text-secondary); font-weight: 500;
+        }
+        .avs-stat .stat-trend {
+            font-size: 11px; font-weight: 600; margin-top: 8px;
+            display: inline-flex; align-items: center; gap: 3px;
+        }
+        .avs-stat .stat-trend.up { color: var(--avs-success); }
+        .avs-stat .stat-trend.down { color: var(--avs-danger); }
+        /* ── Tables ── */
+        .avs-table-wrap { background: var(--avs-surface); border: 1px solid var(--avs-border); border-radius: var(--avs-radius); overflow: hidden; }
+        .avs-table { width: 100%; border-collapse: collapse; }
+        .avs-table thead th {
+            background: var(--avs-surface-2); padding: 10px 16px;
+            font-size: 11px; font-weight: 700; text-transform: uppercase;
+            letter-spacing: 0.05em; color: var(--avs-text-secondary);
+            border-bottom: 1px solid var(--avs-border); white-space: nowrap;
+            position: sticky; top: 0;
+        }
+        .avs-table tbody td {
+            padding: 12px 16px; border-bottom: 1px solid var(--avs-border);
+            font-size: 13px; color: var(--avs-text); vertical-align: middle;
+        }
+        .avs-table tbody tr { transition: background var(--avs-transition); }
+        .avs-table tbody tr:hover { background: var(--avs-surface-2); }
+        .avs-table tbody tr:last-child td { border-bottom: none; }
+        .avs-table a { color: var(--avs-info); text-decoration: none; }
+        .avs-table a:hover { text-decoration: underline; }
+        /* ── Badges ── */
+        .avs-badge {
+            display: inline-flex; align-items: center; gap: 4px;
+            padding: 3px 10px; border-radius: 20px;
+            font-size: 11px; font-weight: 600; line-height: 1.4;
+        }
+        .avs-badge-success { background: var(--avs-success-soft); color: var(--avs-success); }
+        .avs-badge-danger { background: var(--avs-danger-soft); color: var(--avs-danger); }
+        .avs-badge-warning { background: var(--avs-warning-soft); color: var(--avs-warning); }
+        .avs-badge-info { background: var(--avs-info-soft); color: var(--avs-info); }
+        .avs-badge-secondary { background: var(--avs-surface-3); color: var(--avs-text-secondary); }
+        .avs-badge-purple { background: var(--avs-purple-soft); color: var(--avs-purple); }
+        /* legacy badge compat */
+        .badge-active { background: var(--avs-success-soft) !important; color: var(--avs-success) !important; border-radius: 20px; }
+        .badge-inactive { background: var(--avs-surface-3) !important; color: var(--avs-text-secondary) !important; border-radius: 20px; }
+        .badge-expired { background: var(--avs-danger-soft) !important; color: var(--avs-danger) !important; border-radius: 20px; }
+        .badge-revoked { background: var(--avs-danger-soft) !important; color: var(--avs-danger) !important; border-radius: 20px; }
+        .badge-suspended { background: var(--avs-warning-soft) !important; color: var(--avs-warning) !important; border-radius: 20px; }
+        .badge-active-customer { background: var(--avs-success-soft) !important; color: var(--avs-success) !important; border-radius: 20px; }
+        .badge-inactive-customer { background: var(--avs-surface-3) !important; color: var(--avs-text-secondary) !important; border-radius: 20px; }
+        .badge-suspended-customer { background: var(--avs-danger-soft) !important; color: var(--avs-danger) !important; border-radius: 20px; }
+        /* ── Buttons ── */
+        .btn { border-radius: var(--avs-radius-sm); font-weight: 600; font-size: 13px; transition: all var(--avs-transition); }
+        .btn-primary { background: var(--avs-primary); border-color: var(--avs-primary); }
+        .btn-primary:hover { background: var(--avs-primary-hover); border-color: var(--avs-primary-hover); }
+        .btn-success { background: var(--avs-success); border-color: var(--avs-success); }
+        .btn-danger { background: var(--avs-danger); border-color: var(--avs-danger); }
+        .btn-outline-primary { color: var(--avs-primary); border-color: var(--avs-primary); }
+        .btn-outline-primary:hover { background: var(--avs-primary); border-color: var(--avs-primary); }
+        .btn-outline-secondary { color: var(--avs-text-secondary); border-color: var(--avs-border); }
+        .btn-outline-secondary:hover { background: var(--avs-surface-2); color: var(--avs-text); border-color: var(--avs-border-hover); }
+        .btn-outline-success { color: var(--avs-success); border-color: rgba(34,197,94,0.3); }
+        .btn-outline-success:hover { background: var(--avs-success-soft); color: var(--avs-success); border-color: var(--avs-success); }
+        .btn-outline-warning { color: var(--avs-warning); border-color: rgba(245,158,11,0.3); }
+        .btn-outline-warning:hover { background: var(--avs-warning-soft); color: var(--avs-warning); border-color: var(--avs-warning); }
+        .btn-outline-danger { color: var(--avs-danger); border-color: rgba(239,68,68,0.3); }
+        .btn-outline-danger:hover { background: var(--avs-danger-soft); color: var(--avs-danger); border-color: var(--avs-danger); }
+        .btn-outline-info { color: var(--avs-info); border-color: rgba(59,130,246,0.3); }
+        .btn-outline-info:hover { background: var(--avs-info-soft); color: var(--avs-info); border-color: var(--avs-info); }
+        .btn-sm { font-size: 12px; padding: 4px 10px; }
+        /* ── Forms ── */
+        .form-control, .form-select {
+            background: var(--avs-surface-2); border-color: var(--avs-border);
+            color: var(--avs-text); border-radius: var(--avs-radius-sm);
+            font-size: 13px; transition: all var(--avs-transition);
+        }
+        .form-control:focus, .form-select:focus {
+            background: var(--avs-surface-2); border-color: var(--avs-primary);
+            color: var(--avs-text); box-shadow: 0 0 0 3px var(--avs-primary-soft);
+        }
+        .form-control::placeholder { color: var(--avs-text-muted); }
+        .form-label { font-size: 12px; font-weight: 600; color: var(--avs-text-secondary); margin-bottom: 4px; }
+        /* ── Section Labels ── */
+        .avs-section-label {
+            font-family: var(--avs-font-display); font-size: 12px; font-weight: 700;
+            text-transform: uppercase; letter-spacing: 0.06em;
+            color: var(--avs-text-muted); margin: 0 0 12px;
+        }
+        /* ── Skeleton ── */
+        .skeleton {
+            display: inline-block; width: 30px; text-align: center;
+            color: var(--avs-text-muted);
+        }
+        .skeleton-box {
+            background: linear-gradient(90deg, var(--avs-surface-2) 25%, var(--avs-surface-3) 50%, var(--avs-surface-2) 75%);
+            background-size: 200% 100%; animation: avs-shimmer 1.5s infinite;
+            border-radius: 4px;
+        }
+        @keyframes avs-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+        /* ── Empty State ── */
+        .avs-empty {
+            text-align: center; padding: 48px 20px;
+        }
+        .avs-empty i { font-size: 40px; color: var(--avs-text-muted); margin-bottom: 12px; }
+        .avs-empty h6 { font-family: var(--avs-font-display); color: var(--avs-text); margin-bottom: 4px; }
+        .avs-empty p { color: var(--avs-text-secondary); font-size: 13px; margin: 0; }
+        /* ── Toast ── */
+        .avs-toast {
+            position: fixed; top: 20px; right: 20px; z-index: 9999;
+            min-width: 300px; max-width: 400px;
+            background: var(--avs-surface); border: 1px solid var(--avs-border);
+            border-radius: var(--avs-radius); padding: 14px 16px;
+            box-shadow: var(--avs-shadow-lg);
+            display: flex; align-items: flex-start; gap: 10px;
+            animation: avs-slide-in 0.3s ease;
+        }
+        @keyframes avs-slide-in { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        .avs-toast.success { border-left: 3px solid var(--avs-success); }
+        .avs-toast.danger { border-left: 3px solid var(--avs-danger); }
+        .avs-toast.info { border-left: 3px solid var(--avs-info); }
+        .avs-toast.warning { border-left: 3px solid var(--avs-warning); }
+        /* ── Progress ── */
+        .progress { background: var(--avs-surface-3); border-radius: 20px; }
+        .progress-bar { border-radius: 20px; }
+        /* ── Modal Override ── */
+        .modal-content { background: var(--avs-surface); border: 1px solid var(--avs-border); border-radius: var(--avs-radius); color: var(--avs-text); }
+        .modal-header { border-bottom: 1px solid var(--avs-border); }
+        .modal-footer { border-top: 1px solid var(--avs-border); }
+        .modal-title { font-family: var(--avs-font-display); font-weight: 700; }
+        .btn-close { filter: invert(1) grayscale(100%) brightness(200%); }
+        /* ── Legacy card compat ── */
+        .card { background: var(--avs-surface); border: 1px solid var(--avs-border); border-radius: var(--avs-radius); }
+        .stat-card { transition: all var(--avs-transition); }
+        .stat-card:hover { transform: translateY(-2px); border-color: var(--avs-border-hover); }
+        .stat-number { font-family: var(--avs-font-display); font-size: 28px; font-weight: 800; letter-spacing: -0.03em; }
+        .table { --bs-table-bg: transparent; color: var(--avs-text); }
+        .table thead th { border-bottom: 1px solid var(--avs-border); color: var(--avs-text-secondary); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+        .table td { border-color: var(--avs-border); }
+        .text-secondary { color: var(--avs-text-secondary) !important; }
+        .text-light { color: var(--avs-text) !important; }
+        .text-info { color: var(--avs-info) !important; }
+        .text-danger { color: var(--avs-danger) !important; }
+        .text-success { color: var(--avs-success) !important; }
+        .text-warning { color: var(--avs-warning) !important; }
+        /* ── Mobile ── */
+        .avs-sidebar-overlay {
+            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+            z-index: 1029;
+        }
+        @media (max-width: 768px) {
+            .avs-sidebar { transform: translateX(-100%); }
+            .avs-sidebar.open { transform: translateX(0); }
+            .avs-main { margin-left: 0; }
+            .avs-sidebar-overlay.show { display: block; }
+            .avs-topbar-search { display: none; }
+            .avs-content { padding: 16px; }
+        }
     </style>
 </head>
 <body>
-    <div class="container-fluid">
-        <div class="row">
-            <!-- Sidebar -->
-            <nav class="col-md-2 d-none d-md-block sidebar py-3">
-                <div class="text-center mb-4">
-                    <h5 class="text-light"><i class="bi bi-shield-lock-fill"></i> AVS Admin</h5>
-                </div>
-                <ul class="nav flex-column">
-                    <li class="nav-item"><a class="nav-link" href="/admin/"><i class="bi bi-speedometer2"></i> Dashboard</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/admin/products"><i class="bi bi-box-seam"></i> Products</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/admin/releases"><i class="bi bi-cloud-arrow-down"></i> Releases</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/admin/customers"><i class="bi bi-people"></i> Customers</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/admin/orders"><i class="bi bi-receipt"></i> Orders</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/admin/licenses"><i class="bi bi-key"></i> Professional Licenses</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/admin/devices"><i class="bi bi-hdd"></i> Devices</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/admin/audit"><i class="bi bi-list-check"></i> Audit Logs</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/admin/search"><i class="bi bi-search"></i> Search</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/admin/settings"><i class="bi bi-gear"></i> Settings</a></li>
-                    <li class="nav-item mt-3"><a class="nav-link text-danger" href="#" onclick="document.getElementById('logoutForm').submit()"><i class="bi bi-box-arrow-right"></i> Logout</a></li>
-                </ul>
-                <form id="logoutForm" method="POST" action="/admin/logout" class="d-none"></form>
-            </nav>
+    <!-- Sidebar -->
+    <aside class="avs-sidebar" id="avsSidebar">
+        <div class="avs-sidebar-brand">
+            <div class="logo"><i class="bi bi-shield-lock-fill"></i></div>
+            <div class="brand-text">AVS<span>Shield</span></div>
+        </div>
+        <nav class="avs-sidebar-nav">
+            <div class="avs-sidebar-section">Overview</div>
+            <a class="avs-nav-item" href="/admin/"><i class="bi bi-grid-fill"></i> Dashboard</a>
+            <div class="avs-sidebar-section">Management</div>
+            <a class="avs-nav-item" href="/admin/customers"><i class="bi bi-people-fill"></i> Customers</a>
+            <a class="avs-nav-item" href="/admin/licenses"><i class="bi bi-key-fill"></i> Licenses</a>
+            <a class="avs-nav-item" href="/admin/orders"><i class="bi bi-receipt-fill"></i> Orders</a>
+            <a class="avs-nav-item" href="/admin/products"><i class="bi bi-box-seam-fill"></i> Products</a>
+            <a class="avs-nav-item" href="/admin/releases"><i class="bi bi-cloud-arrow-down-fill"></i> Releases</a>
+            <a class="avs-nav-item" href="/admin/devices"><i class="bi bi-hdd-fill"></i> Devices</a>
+            <div class="avs-sidebar-section">Insights</div>
+            <a class="avs-nav-item" href="/admin/audit"><i class="bi bi-shield-check"></i> Audit Logs</a>
+            <a class="avs-nav-item" href="/admin/search"><i class="bi bi-search"></i> Search</a>
+        </nav>
+        <div class="avs-sidebar-footer">
+            <a class="avs-nav-item" href="/admin/settings"><i class="bi bi-gear-fill"></i> Settings</a>
+            <a class="avs-nav-item" href="#" onclick="document.getElementById('logoutForm').submit(); return false;" style="color: var(--avs-danger);"><i class="bi bi-box-arrow-right"></i> Logout</a>
+        </div>
+    </aside>
+    <div class="avs-sidebar-overlay" id="avsOverlay"></div>
+    <form id="logoutForm" method="POST" action="/admin/logout" class="d-none"></form>
 
-            <!-- Main content -->
-            <main class="col-md-10 ms-sm-auto px-md-4 py-4">
-                {% block content %}{% endblock %}
-            </main>
+    <!-- Main -->
+    <div class="avs-main" id="avsMain">
+        <!-- Top Bar -->
+        <header class="avs-topbar">
+            <button class="avs-topbar-toggle" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+            <div class="avs-topbar-search">
+                <i class="bi bi-search"></i>
+                <input type="text" placeholder="Search customers, licenses, orders..." id="globalSearchInput">
+            </div>
+            <div class="avs-topbar-actions">
+                <div class="avs-topbar-status">
+                    <div class="pulse"></div>
+                    System Operational
+                </div>
+                <a class="avs-icon-btn" href="/admin/audit" title="Notifications"><i class="bi bi-bell"></i><span class="dot"></span></a>
+                <a class="avs-icon-btn" href="/admin/settings" title="Settings"><i class="bi bi-gear"></i></a>
+                <div class="avs-topbar-profile">
+                    <div class="avs-avatar">AD</div>
+                    <div class="info d-none d-md-block">
+                        <div class="name">Admin</div>
+                        <div class="role">Administrator</div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Content -->
+        <div class="avs-content">
+            {% block content %}{% endblock %}
         </div>
     </div>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>
+        // Sidebar toggle
+        function toggleSidebar() {
+            var sidebar = document.getElementById('avsSidebar');
+            var main = document.getElementById('avsMain');
+            var overlay = document.getElementById('avsOverlay');
+            if (window.innerWidth <= 768) {
+                sidebar.classList.toggle('open');
+                overlay.classList.toggle('show');
+            } else {
+                sidebar.classList.toggle('collapsed');
+                main.classList.toggle('expanded');
+            }
+        }
+        document.getElementById('avsOverlay').addEventListener('click', toggleSidebar);
+
+        // Active nav highlighting
         (function() {
-            const path = window.location.pathname;
-            document.querySelectorAll('.sidebar .nav-link').forEach(function(link) {
-                const href = link.getAttribute('href');
-                if (href && path === href) {
+            var path = window.location.pathname;
+            document.querySelectorAll('.avs-nav-item').forEach(function(link) {
+                var href = link.getAttribute('href');
+                if (!href || href === '#') return;
+                if (path === href) {
                     link.classList.add('active');
-                } else if (href && href !== '/admin/' && path.startsWith(href)) {
+                } else if (href !== '/admin/' && path.startsWith(href)) {
                     link.classList.add('active');
                 }
             });
         })();
+
+        // Global search
+        document.getElementById('globalSearchInput').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && this.value.trim()) {
+                window.location.href = '/admin/search?q=' + encodeURIComponent(this.value.trim());
+            }
+        });
     </script>
     {% block scripts %}{% endblock %}
 </body>

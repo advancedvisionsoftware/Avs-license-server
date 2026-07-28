@@ -1,12 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Professional License Detail — AVS Admin{% endblock %}
 {% block content %}
-<h3 class="text-light mb-4"><i class="bi bi-key"></i> Professional License Detail</h3>
-
 <div id="licenseInfo" class="mb-4"></div>
 
-<div class="card p-3 mb-4">
-    <h6 class="text-light mb-3"><i class="bi bi-gear"></i> License Actions</h6>
+<div class="avs-card mb-4">
+    <div class="avs-card-header"><div class="avs-card-title"><i class="bi bi-gear-fill"></i> License Actions</div></div>
     <div class="row g-2">
         <div class="col-md-3">
             <button class="btn btn-success w-100" onclick="updateStatus('ACTIVE')"><i class="bi bi-check-circle"></i> Activate</button>
@@ -23,17 +21,17 @@
     </div>
 </div>
 
-<div class="card p-3 mb-4">
-    <h6 class="text-light mb-3"><i class="bi bi-calendar-plus"></i> Extend Expiry</h6>
+<div class="avs-card mb-4">
+    <div class="avs-card-header"><div class="avs-card-title"><i class="bi bi-calendar-plus"></i> Extend Expiry</div></div>
     <form id="extendForm" class="d-flex gap-2">
         <input type="datetime-local" name="expiry_date" class="form-control" required>
         <button type="submit" class="btn btn-primary"><i class="bi bi-save"></i> Extend</button>
     </form>
 </div>
 
-<div class="card p-3">
-    <h6 class="text-light mb-3"><i class="bi bi-hdd"></i> Devices</h6>
-    <table class="table table-sm">
+<div class="avs-table-wrap">
+    <div style="padding:16px 16px 0;"><div class="avs-card-title"><i class="bi bi-hdd-fill"></i> Devices</div></div>
+    <table class="avs-table">
         <thead><tr><th>Name</th><th>Fingerprint</th><th>Windows</th><th>App Version</th><th>Status</th><th>Activated</th><th>Last Seen</th><th></th></tr></thead>
         <tbody id="devicesTable"></tbody>
     </table>

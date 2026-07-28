@@ -1,9 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Customer Search — AVS Admin{% endblock %}
 {% block content %}
-<h3 class="text-light mb-4"><i class="bi bi-search"></i> Customer Search</h3>
 
-<div class="card p-3 mb-4">
+<div class="avs-card mb-4" style="padding:16px;">
     <div class="input-group">
         <input type="text" id="searchInput" class="form-control" placeholder="Search by email, name, or license key...">
         <button class="btn btn-primary" onclick="doSearch()"><i class="bi bi-search"></i> Search</button>
@@ -21,22 +20,22 @@ function doSearch() {
     fetch('/admin/api/search?q=' + encodeURIComponent(q)).then(r => r.json()).then(data => {
         const container = document.getElementById('searchResults');
         if (data.length === 0) {
-            container.innerHTML = '<div class="alert alert-secondary">No results found.</div>';
+            container.innerHTML = '<div class="avs-empty"><i class="bi bi-search"></i><h6>No results found</h6><p>Try a different search term.</p></div>';
             return;
         }
         container.innerHTML = '';
         data.forEach(customer => {
-            let html = `<div class="card p-3 mb-3">
-                <h6 class="text-light">${customer.first_name || ''} ${customer.last_name || ''} <span class="text-secondary">(${customer.email})</span></h6>
+            let html = `<div class="avs-card mb-3">
+                <h6 style="font-family:var(--avs-font-display);font-weight:700;margin-bottom:8px;">${customer.first_name || ''} ${customer.last_name || ''} <span class="text-secondary">(${customer.email})</span></h6>
                 <p class="mb-2"><a href="/admin/customers/${customer.id}" class="btn btn-sm btn-outline-primary">View Profile</a></p>`;
             if (customer.licenses && customer.licenses.length > 0) {
-                html += `<table class="table table-sm">
+                html += `<div class="avs-table-wrap"><table class="avs-table">
                     <thead><tr><th>License Key</th><th>Edition</th><th>Status</th><th>Expires</th><th></th></tr></thead><tbody>`;
                 customer.licenses.forEach(l => {
                     const badge = `badge-${l.status.toLowerCase()}`;
                     html += `<tr><td>${l.license_key}</td><td>${l.edition || '—'}</td><td><span class="badge ${badge}">${l.status}</span></td><td>${l.expires_at ? l.expires_at.substring(0,10) : 'Lifetime'}</td><td><a href="/admin/licenses/${l.id}" class="btn btn-sm btn-outline-primary">Manage</a></td></tr>`;
                 });
-                html += '</tbody></table>';
+                html += '</tbody></table></div>';
             }
             html += '</div>';
             container.innerHTML += html;

@@ -1,41 +1,42 @@
 {% extends "base.html" %}
 {% block title %}Products — AVS Admin{% endblock %}
 {% block content %}
-<h3 class="text-light mb-4"><i class="bi bi-box-seam"></i> Products</h3>
 
-<!-- Stats cards -->
-<div class="row mb-4" id="statsRow">
-    <div class="col-md-2"><div class="card p-3 stat-card text-center"><div class="stat-number text-info" id="statTotal">—</div><small class="text-secondary">Total Products</small></div></div>
-    <div class="col-md-2"><div class="card p-3 stat-card text-center"><div class="stat-number text-success" id="statActive">—</div><small class="text-secondary">Active</small></div></div>
-    <div class="col-md-2"><div class="card p-3 stat-card text-center"><div class="stat-number text-warning" id="statBeta">—</div><small class="text-secondary">Beta</small></div></div>
-    <div class="col-md-2"><div class="card p-3 stat-card text-center"><div class="stat-number text-danger" id="statRetired">—</div><small class="text-secondary">Retired</small></div></div>
-    <div class="col-md-2"><div class="card p-3 stat-card text-center"><div class="stat-number text-primary" id="statLicenses">—</div><small class="text-secondary">Total Licenses</small></div></div>
-    <div class="col-md-2"><div class="card p-3 stat-card text-center"><div class="stat-number text-info" id="statActivations">—</div><small class="text-secondary">Total Activations</small></div></div>
+<!-- Stats -->
+<div class="row g-3 mb-4" id="statsRow">
+    <div class="col-md-2"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-info-soft);color:var(--avs-info);"><i class="bi bi-box-seam-fill"></i></div><div class="stat-value" id="statTotal">—</div><div class="stat-label">Total Products</div></div></div>
+    <div class="col-md-2"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-success-soft);color:var(--avs-success);"><i class="bi bi-check-circle-fill"></i></div><div class="stat-value" id="statActive">—</div><div class="stat-label">Active</div></div></div>
+    <div class="col-md-2"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-warning-soft);color:var(--avs-warning);"><i class="bi bi-flask"></i></div><div class="stat-value" id="statBeta">—</div><div class="stat-label">Beta</div></div></div>
+    <div class="col-md-2"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-danger-soft);color:var(--avs-danger);"><i class="bi bi-x-circle-fill"></i></div><div class="stat-value" id="statRetired">—</div><div class="stat-label">Retired</div></div></div>
+    <div class="col-md-2"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-primary-soft);color:var(--avs-primary);"><i class="bi bi-key-fill"></i></div><div class="stat-value" id="statLicenses">—</div><div class="stat-label">Total Licenses</div></div></div>
+    <div class="col-md-2"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-purple-soft);color:var(--avs-purple);"><i class="bi bi-lightning-charge-fill"></i></div><div class="stat-value" id="statActivations">—</div><div class="stat-label">Total Activations</div></div></div>
 </div>
 
 <!-- Toolbar -->
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <div class="d-flex gap-2">
-        <input type="text" id="searchInput" class="form-control" placeholder="Search products..." style="width:250px;">
-        <select id="statusFilter" class="form-select" style="width:150px;">
-            <option value="">All Status</option>
-            <option value="active">Active</option>
-            <option value="beta">Beta</option>
-            <option value="deprecated">Deprecated</option>
-            <option value="retired">Retired</option>
-        </select>
-        <button class="btn btn-outline-light" onclick="loadProducts()"><i class="bi bi-search"></i></button>
+<div class="avs-card mb-3" style="padding:12px 16px;">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div class="d-flex gap-2">
+            <input type="text" id="searchInput" class="form-control" placeholder="Search products..." style="width:250px;">
+            <select id="statusFilter" class="form-select" style="width:150px;">
+                <option value="">All Status</option>
+                <option value="active">Active</option>
+                <option value="beta">Beta</option>
+                <option value="deprecated">Deprecated</option>
+                <option value="retired">Retired</option>
+            </select>
+            <button class="btn btn-outline-secondary" onclick="loadProducts()"><i class="bi bi-search"></i></button>
+        </div>
+        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#productModal" onclick="openCreate()"><i class="bi bi-plus-circle"></i> Create Product</button>
     </div>
-    <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#productModal" onclick="openCreate()"><i class="bi bi-plus-circle"></i> Create Product</button>
 </div>
 
 <!-- Products table -->
-<div class="card p-3">
-    <div id="loadingSpinner" class="text-center py-4">
-        <div class="spinner-border text-primary" role="status"></div>
-        <p class="text-secondary mt-2">Loading products...</p>
+<div class="avs-table-wrap">
+    <div id="loadingSpinner" class="avs-empty">
+        <div class="spinner-border" style="color:var(--avs-primary);" role="status"></div>
+        <p style="margin-top:12px;">Loading products...</p>
     </div>
-    <table class="table table-sm" id="productsTable" style="display:none;">
+    <table class="avs-table" id="productsTable" style="display:none;">
         <thead>
             <tr>
                 <th>Name</th>
@@ -51,18 +52,17 @@
         </thead>
         <tbody id="productsBody"></tbody>
     </table>
-    <div id="emptyState" class="text-center py-4" style="display:none;">
-        <i class="bi bi-box-seam" style="font-size:3rem;color:#0f3460;"></i>
-        <p class="text-secondary mt-2">No products found. Create one to get started.</p>
+    <div id="emptyState" class="avs-empty" style="display:none;">
+        <i class="bi bi-box-seam"></i>
+        <h6>No products found</h6>
+        <p>Create one to get started.</p>
     </div>
-</div>
-
-<!-- Pagination -->
-<div class="d-flex justify-content-between align-items-center mt-3" id="paginationBar" style="display:none;">
-    <small class="text-secondary" id="paginationInfo"></small>
-    <div class="btn-group">
-        <button class="btn btn-sm btn-outline-light" id="prevBtn" onclick="changePage(-1)"><i class="bi bi-chevron-left"></i> Prev</button>
-        <button class="btn btn-sm btn-outline-light" id="nextBtn" onclick="changePage(1)">Next <i class="bi bi-chevron-right"></i></button>
+    <div id="paginationBar" class="d-flex justify-content-between align-items-center" style="display:none;padding:12px 16px;">
+        <small class="text-secondary" id="paginationInfo"></small>
+        <div class="btn-group">
+            <button class="btn btn-sm btn-outline-secondary" id="prevBtn" onclick="changePage(-1)"><i class="bi bi-chevron-left"></i> Prev</button>
+            <button class="btn btn-sm btn-outline-secondary" id="nextBtn" onclick="changePage(1)">Next <i class="bi bi-chevron-right"></i></button>
+        </div>
     </div>
 </div>
 

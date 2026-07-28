@@ -1,45 +1,43 @@
 {% extends "base.html" %}
 {% block title %}Product Details — AVS Admin{% endblock %}
 {% block content %}
-<h3 class="text-light mb-4"><i class="bi bi-box-seam"></i> <span id="productName">Product</span></h3>
-
-<!-- Info card -->
-<div class="card p-4 mb-4">
+<div class="avs-card mb-4">
+    <div class="avs-card-header"><div class="avs-card-title" id="productName"><i class="bi bi-box-seam-fill"></i> Product</div>
+        <div><button class="btn btn-sm btn-outline-primary" onclick="openEdit()"><i class="bi bi-pencil"></i> Edit</button>
+        <a href="/admin/products" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> Back</a></div>
+    </div>
     <div class="row" id="infoRow">
         <div class="col-md-6">
-            <p><strong>Display Name:</strong> <span id="infoDisplayName">—</span></p>
-            <p><strong>Internal Code:</strong> <code id="infoCode">—</code></p>
-            <p><strong>Description:</strong> <span id="infoDescription">—</span></p>
-            <p><strong>Current Version:</strong> <span id="infoCurrentVer">—</span></p>
-            <p><strong>Latest Version:</strong> <span id="infoLatestVer">—</span></p>
-            <p><strong>Force Upgrade Version:</strong> <span id="infoForceVer">—</span></p>
+            <p style="margin-bottom:8px;"><strong>Display Name:</strong> <span id="infoDisplayName">—</span></p>
+            <p style="margin-bottom:8px;"><strong>Internal Code:</strong> <code id="infoCode">—</code></p>
+            <p style="margin-bottom:8px;"><strong>Description:</strong> <span id="infoDescription">—</span></p>
+            <p style="margin-bottom:8px;"><strong>Current Version:</strong> <span id="infoCurrentVer">—</span></p>
+            <p style="margin-bottom:8px;"><strong>Latest Version:</strong> <span id="infoLatestVer">—</span></p>
+            <p style="margin-bottom:8px;"><strong>Force Upgrade Version:</strong> <span id="infoForceVer">—</span></p>
         </div>
         <div class="col-md-6">
-            <p><strong>Minimum Version:</strong> <span id="infoMinVer">—</span></p>
-            <p><strong>Support Email:</strong> <span id="infoSupportEmail">—</span></p>
-            <p><strong>Website:</strong> <a id="infoWebsite" href="#" target="_blank">—</a></p>
-            <p><strong>Status:</strong> <span id="infoStatus">—</span></p>
-            <p><strong>Created:</strong> <span id="infoCreated">—</span></p>
-            <p><strong>Updated:</strong> <span id="infoUpdated">—</span></p>
+            <p style="margin-bottom:8px;"><strong>Minimum Version:</strong> <span id="infoMinVer">—</span></p>
+            <p style="margin-bottom:8px;"><strong>Support Email:</strong> <span id="infoSupportEmail">—</span></p>
+            <p style="margin-bottom:8px;"><strong>Website:</strong> <a id="infoWebsite" href="#" target="_blank">—</a></p>
+            <p style="margin-bottom:8px;"><strong>Status:</strong> <span id="infoStatus">—</span></p>
+            <p style="margin-bottom:8px;"><strong>Created:</strong> <span id="infoCreated">—</span></p>
+            <p style="margin-bottom:8px;"><strong>Updated:</strong> <span id="infoUpdated">—</span></p>
         </div>
-    </div>
-    <div class="mt-2">
-        <button class="btn btn-sm btn-outline-primary" onclick="openEdit()"><i class="bi bi-pencil"></i> Edit</button>
-        <a href="/admin/products" class="btn btn-sm btn-outline-light"><i class="bi bi-arrow-left"></i> Back to Products</a>
     </div>
 </div>
 
-<!-- Stats cards -->
-<div class="row mb-4">
-    <div class="col-md-3"><div class="card p-3 stat-card text-center"><div class="stat-number text-info" id="sCustomers">—</div><small class="text-secondary">Customers</small></div></div>
-    <div class="col-md-3"><div class="card p-3 stat-card text-center"><div class="stat-number text-success" id="sLicenses">—</div><small class="text-secondary">Licenses</small></div></div>
-    <div class="col-md-3"><div class="card p-3 stat-card text-center"><div class="stat-number text-primary" id="sDevices">—</div><small class="text-secondary">Devices</small></div></div>
-    <div class="col-md-3"><div class="card p-3 stat-card text-center"><div class="stat-number text-warning" id="sActivations">—</div><small class="text-secondary">Activations</small></div></div>
+<!-- Stats -->
+<div class="avs-section-label">Statistics</div>
+<div class="row g-3 mb-4">
+    <div class="col-md-3"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-info-soft);color:var(--avs-info);"><i class="bi bi-people-fill"></i></div><div class="stat-value" id="sCustomers">—</div><div class="stat-label">Customers</div></div></div>
+    <div class="col-md-3"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-success-soft);color:var(--avs-success);"><i class="bi bi-key-fill"></i></div><div class="stat-value" id="sLicenses">—</div><div class="stat-label">Licenses</div></div></div>
+    <div class="col-md-3"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-primary-soft);color:var(--avs-primary);"><i class="bi bi-hdd-fill"></i></div><div class="stat-value" id="sDevices">—</div><div class="stat-label">Devices</div></div></div>
+    <div class="col-md-3"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-warning-soft);color:var(--avs-warning);"><i class="bi bi-lightning-charge-fill"></i></div><div class="stat-value" id="sActivations">—</div><div class="stat-label">Activations</div></div></div>
 </div>
-<div class="row mb-4">
-    <div class="col-md-3"><div class="card p-3 stat-card text-center"><div class="stat-number text-danger" id="sFailed">—</div><small class="text-secondary">Failed Activations</small></div></div>
-    <div class="col-md-3"><div class="card p-3 stat-card text-center"><div class="stat-number text-info" id="sValidations">—</div><small class="text-secondary">Validations</small></div></div>
-    <div class="col-md-3"><div class="card p-3 stat-card text-center"><div class="stat-number text-primary" id="sRefresh">—</div><small class="text-secondary">Refresh Requests</small></div></div>
+<div class="row g-3 mb-4">
+    <div class="col-md-3"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-danger-soft);color:var(--avs-danger);"><i class="bi bi-x-circle-fill"></i></div><div class="stat-value" id="sFailed">—</div><div class="stat-label">Failed Activations</div></div></div>
+    <div class="col-md-3"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-info-soft);color:var(--avs-info);"><i class="bi bi-shield-check"></i></div><div class="stat-value" id="sValidations">—</div><div class="stat-label">Validations</div></div></div>
+    <div class="col-md-3"><div class="avs-stat"><div class="stat-icon" style="background:var(--avs-primary-soft);color:var(--avs-primary);"><i class="bi bi-arrow-repeat"></i></div><div class="stat-value" id="sRefresh">—</div><div class="stat-label">Refresh Requests</div></div></div>
 </div>
 
 <!-- Tabs -->
@@ -52,8 +50,8 @@
 <div class="tab-content">
     <!-- Plans tab -->
     <div class="tab-pane fade show active" id="plansTab">
-        <div class="card p-3">
-            <table class="table table-sm">
+        <div class="avs-table-wrap">
+            <table class="avs-table">
                 <thead><tr><th>ID</th><th>Name</th><th>Edition</th><th>Duration</th><th>Max Devices</th><th>Active</th></tr></thead>
                 <tbody id="plansBody"></tbody>
             </table>
@@ -61,8 +59,8 @@
     </div>
     <!-- Licenses tab -->
     <div class="tab-pane fade" id="licensesTab">
-        <div class="card p-3">
-            <table class="table table-sm">
+        <div class="avs-table-wrap">
+            <table class="avs-table">
                 <thead><tr><th>License Key</th><th>Email</th><th>Plan</th><th>Status</th><th>Expiry</th></tr></thead>
                 <tbody id="licensesBody"></tbody>
             </table>
@@ -70,8 +68,8 @@
     </div>
     <!-- Devices tab -->
     <div class="tab-pane fade" id="devicesTab">
-        <div class="card p-3">
-            <table class="table table-sm">
+        <div class="avs-table-wrap">
+            <table class="avs-table">
                 <thead><tr><th>Device</th><th>Fingerprint</th><th>Status</th><th>App Version</th><th>Last Seen</th></tr></thead>
                 <tbody id="devicesBody"></tbody>
             </table>
