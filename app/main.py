@@ -21,6 +21,8 @@ from app.config.settings import get_settings
 from app.customer.routes import router as customer_router
 from app.customer.routes import portal_router as customer_portal_router
 from app.customer.product_routes import router as product_router
+from app.customer.maintenance_routes import router as maintenance_router
+from app.customer.configuration_routes import router as configuration_router
 from app.database.connection import engine
 from app.database.schema_check import validate_schema
 
@@ -82,6 +84,8 @@ def create_app() -> FastAPI:
     app.include_router(customer_router)
     app.include_router(customer_portal_router)
     app.include_router(product_router)
+    app.include_router(maintenance_router)
+    app.include_router(configuration_router)
 
     return app
 

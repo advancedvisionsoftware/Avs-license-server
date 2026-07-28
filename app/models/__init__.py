@@ -6,11 +6,13 @@ before Alembic autogenerate or ``create_all()`` runs.
 
 from app.models.audit_log import AuditLog
 from app.models.customer_account import CustomerAccount
+from app.models.customer_configuration import CustomerConfiguration
 from app.models.customer_entitlement import CustomerEntitlement
 from app.models.customer_subscription import CustomerSubscription, SubscriptionPlan, SubscriptionStatus
 from app.models.customer_note import CustomerNote
 from app.models.device import Device
 from app.models.entitlement_license import EntitlementLicense, LicenseStatus
+from app.models.maintenance_schedule import MaintenanceSchedule
 from app.models.order import Order, OrderStatus, PaymentProvider
 from app.models.product import Product, ProductDownload
 from app.models.product_release import Platform, ProductRelease, ReleaseChannel
@@ -19,6 +21,7 @@ from app.models.setting import Setting
 __all__ = [
     "AuditLog",
     "CustomerAccount",
+    "CustomerConfiguration",
     "CustomerEntitlement",
     "CustomerSubscription",
     "SubscriptionPlan",
@@ -27,6 +30,7 @@ __all__ = [
     "Device",
     "EntitlementLicense",
     "LicenseStatus",
+    "MaintenanceSchedule",
     "Order",
     "OrderStatus",
     "PaymentProvider",
