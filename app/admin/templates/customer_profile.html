@@ -291,12 +291,12 @@ function activateCustomer() {
 }
 
 function deleteCustomer() {
-    if (!confirm('Soft-delete this customer? Can be restored later.')) return;
+    if (!confirm('Permanently delete this customer? This will completely remove the record from the system and cannot be undone.')) return;
     var reason = prompt('Reason (optional):', '') || '';
     var fd = new FormData(); fd.append('reason', reason);
-    fetch('/admin/api/customers/' + CUSTOMER_ID, { method: 'DELETE', body: fd }).then(function(r) {
+    fetch('/admin/api/customers/' + CUSTOMER_ID + '/hard-delete', { method: 'POST', body: fd }).then(function(r) {
         if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
-    }).then(function() { showToast('Customer deleted', 'success'); loadProfile(); }).catch(function(err) { showToast(err.message, 'danger'); });
+    }).then(function() { showToast('Customer permanently deleted', 'success'); window.location.href = '/admin/customers'; }).catch(function(err) { showToast(err.message, 'danger'); });
 }
 
 function restoreCustomer() {

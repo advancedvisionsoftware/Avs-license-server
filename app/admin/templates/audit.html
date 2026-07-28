@@ -42,8 +42,9 @@ function searchAudit() {
     fetch('/admin/api/audit?' + params.toString()).then(r => r.json()).then(data => {
         const t = document.getElementById('auditTable');
         t.innerHTML = '';
-        if (data.events.length === 0) t.innerHTML = '<tr><td colspan="6" class="text-secondary">No events found</td></tr>';
-        data.events.forEach(e => {
+        var events = data.items || data.events || [];
+        if (events.length === 0) t.innerHTML = '<tr><td colspan="6" class="text-secondary">No events found</td></tr>';
+        events.forEach(e => {
             t.innerHTML += `<tr><td>${e.id}</td><td>${e.timestamp || '—'}</td><td>${e.action}</td><td>${e.description}</td><td>${e.entity_id || '—'}</td><td>${e.performed_by || '—'}</td></tr>`;
         });
         document.getElementById('auditCount').textContent = `${data.total} total events`;

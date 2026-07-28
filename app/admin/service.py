@@ -653,6 +653,8 @@ def search_audit_logs(
     date_to: datetime | None = None,
     action: str | None = None,
     entity_type: str | None = None,
+    customer_email: str | None = None,
+    license_key: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, Any]:
@@ -670,6 +672,29 @@ def search_audit_logs(
     if entity_type:
         query = query.where(AuditLog.entity_type == entity_type)
         count_query = count_query.where(AuditLog.entity_type == entity_type)
+    if customer_email:
+        # Find customer by email, then filter audit logs by entity_id
+        acct = session.execute(
+            select(CustomerAccount).where(CustomerAccount.email.ilike(f"%{customer_email}%"))
+        ).scalars().all()
+        customer_ids = [a.id for a in acct]
+        if customer_ids:
+            query = query.where(AuditLog.entity_id.in_(customer_ids))
+            count_query = count_query.where(AuditLog.entity_id.in_(customer_ids))
+        else:
+            # No matching customer — return empty results
+            return {"items": [], "total": 0, "limit": limit, "offset": offset}
+    if license_key:
+        # Find license by key, then filter audit logs by license_id
+        licenses = session.execute(
+            select(EntitlementLicense).where(EntitlementLicense.license_key.ilike(f"%{license_key}%"))
+        ).scalars().all()
+        license_ids = [l.id for l in licenses]
+        if license_ids:
+            query = query.where(AuditLog.license_id.in_(license_ids))
+            count_query = count_query.where(AuditLog.license_id.in_(license_ids))
+        else:
+            return {"items": [], "total": 0, "limit": limit, "offset": offset}
     total = session.execute(count_query).scalar_one()
     logs = session.execute(
         query.order_by(AuditLog.timestamp.desc()).limit(limit).offset(offset)
@@ -2233,6 +2258,27 @@ def delete_customer(session: Session, customer_id: str, reason: str = "") -> dic
     return {"success": True, "customer_id": customer_id, "status": "DELETED"}
 
 
+def hard_delete_customer(session: Session, customer_id: str, reason: str = "") -> dict[str, Any] | None:
+    """Permanently delete a customer and all related records from the system.
+    This cannot be undone. Cascades to entitlements, licenses, devices, notes, subscriptions, orders.
+    """
+    acct = session.get(CustomerAccount, customer_id)
+    if acct is None:
+        return None
+    email = acct.email
+    # Log audit entry BEFORE deleting (so entity_id is recorded)
+    _create_admin_audit_log(
+        session, action="admin.customer.hard_delete",
+        description=f"Admin permanently deleted customer {email}" + (f": {reason}" if reason else ""),
+        entity_type="customer", entity_id=customer_id,
+        metadata={"reason": reason, "hard_delete": True},
+    )
+    # Delete the customer account row — cascades will remove all related records
+    session.delete(acct)
+    session.commit()
+    return {"success": True, "customer_id": customer_id, "status": "PERMANENTLY_DELETED"}
+
+
 def restore_customer(session: Session, customer_id: str) -> dict[str, Any] | None:
     """Restore a soft-deleted customer account."""
     acct = session.get(CustomerAccount, customer_id)
@@ -3321,6 +3367,20 @@ def bulk_delete_customers(session: Session, customer_ids: list[str], reason: str
     for cid in customer_ids:
         try:
             r = delete_customer(session, cid, reason=reason)
+            if r:
+                results["success"].append(cid)
+            else:
+                results["failed"].append({"id": cid, "error": "Not found"})
+        except Exception as exc:
+            results["failed"].append({"id": cid, "error": str(exc)})
+    return results
+
+
+def bulk_hard_delete_customers(session: Session, customer_ids: list[str], reason: str = "bulk_hard_delete") -> dict[str, Any]:
+    results = {"success": [], "failed": []}
+    for cid in customer_ids:
+        try:
+            r = hard_delete_customer(session, cid, reason=reason)
             if r:
                 results["success"].append(cid)
             else:

@@ -316,6 +316,8 @@ async def api_audit_search(
     date_to: str | None = None,
     action: str | None = None,
     entity_type: str | None = None,
+    customer: str | None = None,
+    license_key: str | None = None,
     limit: int = 50,
     offset: int = 0,
     db: Session = Depends(get_db),
@@ -330,6 +332,8 @@ async def api_audit_search(
         date_to=dt,
         action=action,
         entity_type=entity_type,
+        customer_email=customer,
+        license_key=license_key,
         limit=limit,
         offset=offset,
     )
@@ -1220,6 +1224,24 @@ async def api_delete_customer(
     return JSONResponse(result)
 
 
+@router.post("/api/customers/{customer_id}/hard-delete")
+async def api_hard_delete_customer(
+    request: Request,
+    customer_id: str,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.hard_delete_customer(db, customer_id, reason=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if result is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return JSONResponse(result)
+
+
 @router.post("/api/customers/{customer_id}/restore")
 async def api_restore_customer(
     request: Request,
@@ -1807,6 +1829,19 @@ async def api_bulk_delete_customers(
     ids = form.getlist("customer_ids")
     reason = form.get("reason", "bulk_delete")
     return JSONResponse(admin_service.bulk_delete_customers(db, ids, reason=reason))
+
+
+@router.post("/api/bulk/customers/hard-delete")
+async def api_bulk_hard_delete_customers(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    form = await request.form()
+    ids = form.getlist("customer_ids")
+    reason = form.get("reason", "bulk_hard_delete")
+    return JSONResponse(admin_service.bulk_hard_delete_customers(db, ids, reason=reason))
 
 
 @router.post("/api/bulk/licenses/extend")

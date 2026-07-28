@@ -24,9 +24,19 @@
     </div>
 </div>
 
+<div class="card p-3 mb-3" id="bulkActionsBar" style="display:none;">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <span class="text-secondary small me-2"><span id="selectedCount">0</span> selected</span>
+        <button class="btn btn-sm btn-outline-success" onclick="bulkAction('activate')"><i class="bi bi-play-circle"></i> Activate</button>
+        <button class="btn btn-sm btn-outline-warning" onclick="bulkAction('suspend')"><i class="bi bi-pause-circle"></i> Suspend</button>
+        <button class="btn btn-sm btn-outline-danger" onclick="bulkAction('delete')"><i class="bi bi-trash"></i> Delete</button>
+        <button class="btn btn-sm btn-secondary ms-auto" onclick="clearSelection()"><i class="bi bi-x-lg"></i> Clear</button>
+    </div>
+</div>
+
 <div class="card p-3">
     <table class="table table-sm">
-        <thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Country</th><th>Subscription</th><th>Licenses</th><th>Devices</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+        <thead><tr><th style="width:30px;"><input type="checkbox" id="selectAll" onchange="toggleAll(this)"></th><th>Name</th><th>Email</th><th>Company</th><th>Country</th><th>Subscription</th><th>Licenses</th><th>Devices</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
         <tbody id="customersTable"></tbody>
     </table>
     <div id="pagination" class="d-flex justify-content-between align-items-center mt-2"></div>
@@ -46,6 +56,7 @@ function showToast(msg, type) {
 }
 
 var currentOffset = 0;
+var selectedIds = new Set();
 
 function getParams() {
     var params = new URLSearchParams();
@@ -80,14 +91,25 @@ function loadCustomers() {
         var tbody = document.getElementById('customersTable');
         tbody.innerHTML = '';
         if (data.customers.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="10" class="text-secondary text-center py-3">No customers found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="11" class="text-secondary text-center py-3">No customers found</td></tr>';
         }
         data.customers.forEach(function(c) {
             var statusBadge = c.status === 'active' ? '<span class="badge badge-active-customer">Active</span>' : c.status === 'suspended' ? '<span class="badge badge-suspended-customer">Suspended</span>' : '<span class="badge badge-inactive-customer">Inactive</span>';
             var joined = c.created_at ? new Date(c.created_at).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : '\u2014';
             var planBadge = c.plan === 'PROFESSIONAL' ? '<span class="badge bg-primary">PRO</span>' : '<span class="badge bg-secondary">FREE</span>';
-            tbody.innerHTML += '<tr><td>' + (c.first_name || '') + ' ' + (c.last_name || '') + '</td><td>' + c.email + '</td><td>' + (c.company || '\u2014') + '</td><td>' + (c.country || '\u2014') + '</td><td>' + planBadge + '</td><td>' + (c.license_count || 0) + '</td><td>' + (c.active_devices || 0) + '</td><td>' + statusBadge + '</td><td>' + joined + '</td><td><div class="btn-group btn-group-sm"><a href="/admin/customers/' + c.id + '" class="btn btn-outline-primary" title="View"><i class="bi bi-eye"></i></a></div></td></tr>';
+            var checked = selectedIds.has(c.id) ? 'checked' : '';
+            var actions = '<div class="btn-group btn-group-sm">';
+            actions += '<a href="/admin/customers/' + c.id + '" class="btn btn-outline-primary" title="View"><i class="bi bi-eye"></i></a>';
+            if (c.status === 'active') {
+                actions += '<button class="btn btn-outline-warning" title="Suspend" onclick="rowAction(\'' + c.id + '\', \'suspend\')"><i class="bi bi-pause-circle"></i></button>';
+            } else {
+                actions += '<button class="btn btn-outline-success" title="Activate" onclick="rowAction(\'' + c.id + '\', \'activate\')"><i class="bi bi-play-circle"></i></button>';
+            }
+            actions += '<button class="btn btn-outline-danger" title="Delete" onclick="rowAction(\'' + c.id + '\', \'delete\')"><i class="bi bi-trash"></i></button>';
+            actions += '</div>';
+            tbody.innerHTML += '<tr><td><input type="checkbox" class="row-check" value="' + c.id + '" ' + checked + ' onchange="toggleRow(\'' + c.id + '\', this)"></td><td>' + (c.first_name || '') + ' ' + (c.last_name || '') + '</td><td>' + c.email + '</td><td>' + (c.company || '\u2014') + '</td><td>' + (c.country || '\u2014') + '</td><td>' + planBadge + '</td><td>' + (c.license_count || 0) + '</td><td>' + (c.active_devices || 0) + '</td><td>' + statusBadge + '</td><td>' + joined + '</td><td>' + actions + '</td></tr>';
         });
+        updateBulkBar();
         var pagDiv = document.getElementById('pagination');
         var total = data.total;
         var limit = parseInt(document.getElementById('pageLimit').value) || 25;
@@ -124,6 +146,86 @@ function resetFilters() {
 }
 
 function exportCSV() { window.location.href = '/admin/api/customers/export'; }
+
+function toggleAll(master) {
+    var checkboxes = document.querySelectorAll('.row-check');
+    checkboxes.forEach(function(cb) {
+        cb.checked = master.checked;
+        if (master.checked) { selectedIds.add(cb.value); } else { selectedIds.delete(cb.value); }
+    });
+    updateBulkBar();
+}
+
+function toggleRow(id, cb) {
+    if (cb.checked) { selectedIds.add(id); } else { selectedIds.delete(id); }
+    updateBulkBar();
+}
+
+function updateBulkBar() {
+    var bar = document.getElementById('bulkActionsBar');
+    var count = document.getElementById('selectedCount');
+    if (selectedIds.size > 0) {
+        bar.style.display = '';
+        count.textContent = selectedIds.size;
+    } else {
+        bar.style.display = 'none';
+    }
+    var master = document.getElementById('selectAll');
+    var checkboxes = document.querySelectorAll('.row-check');
+    master.checked = checkboxes.length > 0 && Array.from(checkboxes).every(function(cb) { return cb.checked; });
+}
+
+function clearSelection() {
+    selectedIds.clear();
+    document.querySelectorAll('.row-check').forEach(function(cb) { cb.checked = false; });
+    document.getElementById('selectAll').checked = false;
+    updateBulkBar();
+}
+
+function rowAction(id, action) {
+    if (action === 'delete') {
+        if (!confirm('Permanently delete this customer? This will completely remove the record from the system and cannot be undone.')) return;
+        var fd = new FormData(); fd.append('reason', 'admin_delete');
+        fetch('/admin/api/customers/' + id + '/hard-delete', { method: 'POST', body: fd }).then(function(r) {
+            if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+        }).then(function() { showToast('Customer permanently deleted', 'success'); loadCustomers(); }).catch(function(err) { showToast(err.message, 'danger'); });
+    } else if (action === 'suspend') {
+        if (!confirm('Suspend this customer?')) return;
+        var fd2 = new FormData(); fd2.append('reason', 'admin_suspend');
+        fetch('/admin/api/customers/' + id + '/suspend', { method: 'POST', body: fd2 }).then(function(r) {
+            if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+        }).then(function() { showToast('Customer suspended', 'success'); loadCustomers(); }).catch(function(err) { showToast(err.message, 'danger'); });
+    } else if (action === 'activate') {
+        if (!confirm('Activate this customer?')) return;
+        fetch('/admin/api/customers/' + id + '/activate', { method: 'POST' }).then(function(r) {
+            if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+        }).then(function() { showToast('Customer activated', 'success'); loadCustomers(); }).catch(function(err) { showToast(err.message, 'danger'); });
+    }
+}
+
+function bulkAction(action) {
+    var ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    var msg = action === 'delete' ? 'Permanently delete ' + ids.length + ' customer(s)? This cannot be undone.' :
+              action === 'suspend' ? 'Suspend ' + ids.length + ' customer(s)?' :
+              'Activate ' + ids.length + ' customer(s)?';
+    if (!confirm(msg)) return;
+    var fd = new FormData();
+    ids.forEach(function(id) { fd.append('customer_ids', id); });
+    if (action === 'delete') { fd.append('reason', 'bulk_hard_delete'); }
+    var endpoint = action === 'delete' ? '/admin/api/bulk/customers/hard-delete' :
+                   action === 'suspend' ? '/admin/api/bulk/customers/suspend' :
+                   '/admin/api/bulk/customers/activate';
+    fetch(endpoint, { method: 'POST', body: fd }).then(function(r) {
+        if (r.ok) return r.json(); return r.json().then(function(d) { throw new Error(d.detail || 'Failed'); });
+    }).then(function(data) {
+        var successCount = data.success ? data.success.length : 0;
+        var failCount = data.failed ? data.failed.length : 0;
+        showToast(successCount + ' succeeded, ' + failCount + ' failed', failCount > 0 ? 'danger' : 'success');
+        clearSelection();
+        loadCustomers();
+    }).catch(function(err) { showToast(err.message, 'danger'); });
+}
 
 document.getElementById('searchInput').addEventListener('keydown', function(e) { if (e.key === 'Enter') { currentOffset = 0; loadCustomers(); } });
 ['filterStatus','filterPlan','sortBy','sortDir','pageLimit'].forEach(function(id) {
