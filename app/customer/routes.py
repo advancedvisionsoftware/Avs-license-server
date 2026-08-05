@@ -48,6 +48,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.customer.dependencies import get_current_customer
@@ -469,6 +470,68 @@ def delete_account(
     return MessageResponse(message="Account has been deleted.")
 
 
+# ── Entitlement Provisioning ─────────────────────────────────
+
+
+@router.post(
+    "/products/{code}/provision",
+    summary="Provision (or fetch) customer entitlement for a product",
+)
+def provision_entitlement(
+    code: str,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Idempotently provision an entitlement for the authenticated customer.
+
+    If an ACTIVE entitlement already exists for this product, it is returned.
+    Otherwise, a new FREE entitlement is created automatically.
+
+    Returns 404 if the product is not found.
+    """
+    from app.models.product import Product
+    from app.models.customer_entitlement import (
+        CustomerEntitlement,
+        Edition,
+        EntitlementStatus,
+        EntitlementSource,
+        ActivationType,
+    )
+
+    product = db.execute(
+        select(Product).where(Product.internal_code == code)
+    ).scalar_one_or_none()
+    if not product:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+
+    existing = db.execute(
+        select(CustomerEntitlement).where(
+            CustomerEntitlement.customer_id == current.id,
+            CustomerEntitlement.product_id == product.id,
+            CustomerEntitlement.status == EntitlementStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+    if existing:
+        from app.customer.entitlement_service import _to_customer_response
+        return {"entitlement": _to_customer_response(existing, product), "created": False}
+
+    entitlement = CustomerEntitlement(
+        customer_id=current.id,
+        product_id=product.id,
+        edition=Edition.FREE.value,
+        status=EntitlementStatus.ACTIVE.value,
+        source=EntitlementSource.AUTO_FREE.value,
+        activation_type=ActivationType.LIFETIME.value,
+    )
+    db.add(entitlement)
+    db.commit()
+    db.refresh(entitlement)
+
+    from app.customer.entitlement_service import _to_customer_response
+    return {"entitlement": _to_customer_response(entitlement, product), "created": True}
+
+
 # ── License Issuance ─────────────────────────────────────────
 
 
@@ -713,23 +776,9 @@ def desktop_sync(
     )
 
 
-@router.get(
-    "/profile",
-    response_model=SyncCustomerInfo,
-    summary="Get current customer profile (sync)",
-)
-def get_sync_profile(
-    current: CustomerAccount = Depends(get_current_customer),
-) -> SyncCustomerInfo:
-    """Return the authenticated customer's profile for desktop sync."""
-    return SyncCustomerInfo(
-        id=current.id,
-        email=current.email,
-        first_name=current.first_name,
-        last_name=current.last_name,
-        display_name=current.display_name,
-        account_status=current.account_status,
-    )
+# NOTE: /profile route is already defined above (line ~357) with CustomerResponse.
+# The duplicate SyncCustomerInfo version was removed to avoid confusion.
+# The /api/customer/sync endpoint already returns SyncCustomerInfo.
 
 
 @router.get(
