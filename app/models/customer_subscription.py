@@ -1,4 +1,4 @@
-"""Customer Subscription model for the AVS Shield platform.
+"""Customer Subscription model for the AVS AI Shield platform.
 
 The subscription is the single source of truth for what a customer can access.
 Every customer has exactly one ACTIVE subscription at any time.

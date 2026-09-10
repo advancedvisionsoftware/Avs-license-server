@@ -1,4 +1,4 @@
-"""Order model for the AVS Shield platform.
+"""Order model for the AVS AI Shield platform.
 
 An Order represents a commercial transaction linked to a customer, product,
 subscription, and optionally a license. Orders are the financial audit trail

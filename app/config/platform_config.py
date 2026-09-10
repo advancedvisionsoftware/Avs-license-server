@@ -1,5 +1,5 @@
 """
-AVS Shield Platform Configuration — single source of truth for the License Server.
+AVS AI Shield Platform Configuration — single source of truth for the License Server.
 
 Mirrors the canonical configuration in avs-suite/packages/shared/src/platformConfig.
 
@@ -12,10 +12,10 @@ from __future__ import annotations
 
 COMPANY = {
     "legal_company_name": "Advanced Vision Software LLC",
-    "company_name": "AVS Shield",
-    "brand_name": "AVS Shield",
-    "vendor": "AVS Shield",
-    "publisher_name": "AVS Shield",
+    "company_name": "AVS AI Shield",
+    "brand_name": "AVS AI Shield",
+    "vendor": "AVS AI Shield",
+    "publisher_name": "AVS AI Shield",
     "copyright": "© 2024-2026 Advanced Vision Software LLC. All rights reserved.",
     "description": "Windows performance, cleanup, and privacy utility.",
     "address": {

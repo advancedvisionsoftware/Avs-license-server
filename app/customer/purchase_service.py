@@ -275,7 +275,7 @@ def process_purchase(
     )
 
     # ── Send emails ────────────────────────────────────────────
-    product_name = product.name if product else "AVS Shield Optimizer"
+    product_name = product.name if product else "AVS AI Shield Optimizer"
     order_date_str = order.purchase_date.strftime("%Y-%m-%d") if order.purchase_date else datetime.now(dt_timezone.utc).strftime("%Y-%m-%d")
     license_expires_str = license.expires_at.isoformat() if license.expires_at else None
 
@@ -440,7 +440,7 @@ def renew_subscription(
     log.info("Subscription renewed: customer=%s, new_expires=%s", customer_id, new_expires)
 
     # ── Send renewal email ─────────────────────────────────────
-    product_name = product.name if product else "AVS Shield Optimizer"
+    product_name = product.name if product else "AVS AI Shield Optimizer"
     send_subscription_renewal(
         customer.email, customer.first_name,
         "Professional (Annual)", amount, currency,

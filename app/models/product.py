@@ -1,6 +1,6 @@
 """Product model for the AVS License Server.
 
-The Product entity is the single source of truth for every AVS Shield product.
+The Product entity is the single source of truth for every AVS AI Shield product.
 Every future module (Licenses, Downloads, Orders, Subscriptions, Devices) must
 reference Products instead of hardcoded product names.
 """
@@ -17,7 +17,7 @@ from app.database.connection import Base
 
 
 class Product(Base):
-    """Represents a product (e.g. AVS Shield Optimizer) that owns plans, licenses, and downloads."""
+    """Represents a product (e.g. AVS AI Shield Optimizer) that owns plans, licenses, and downloads."""
 
     __tablename__ = "products"
 

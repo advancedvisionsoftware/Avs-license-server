@@ -1,4 +1,4 @@
-"""Customer Account model for the AVS Shield platform.
+"""Customer Account model for the AVS AI Shield platform.
 
 This is a completely separate entity from the existing ``User`` model.
 The ``User`` model represents license owners managed via the Admin Portal.

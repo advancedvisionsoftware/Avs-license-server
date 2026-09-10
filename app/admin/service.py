@@ -1809,7 +1809,7 @@ def upgrade_customer_to_professional(
 SETTING_DEFAULTS: dict[str, dict[str, tuple[str, str, str]]] = {
     "general": {
         "company_name": ("Advanced Vision Software LLC", "string", "Company legal name"),
-        "brand_name": ("AVS Shield", "string", "Brand name shown to users"),
+        "brand_name": ("AVS AI Shield", "string", "Brand name shown to users"),
         "website": ("https://www.avsshield.com", "string", "Company website URL"),
         "support_email": ("help@avsshield.com", "string", "Support email address"),
         "support_url": ("https://www.avsshield.com/contact", "string", "Support portal URL"),
@@ -1821,7 +1821,7 @@ SETTING_DEFAULTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "logo_url": ("", "string", "Logo image URL"),
         "favicon_url": ("", "string", "Favicon URL"),
         "admin_portal_name": ("AVS Admin", "string", "Admin portal display name"),
-        "footer_text": ("AVS Shield", "string", "Footer text"),
+        "footer_text": ("AVS AI Shield", "string", "Footer text"),
         "copyright": ("© 2024-2026 Advanced Vision Software LLC. All rights reserved.", "string", "Copyright notice"),
         "company_address": ("30 N Gould St, Ste 4000, Sheridan, WY 82801", "string", "Company physical address"),
     },
@@ -1852,7 +1852,7 @@ SETTING_DEFAULTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "smtp_port": ("587", "int", "SMTP server port"),
         "smtp_username": ("", "string", "SMTP username"),
         "smtp_password": ("", "string", "SMTP password (stored encrypted)"),
-        "smtp_sender_name": ("AVS Shield", "string", "Sender display name"),
+        "smtp_sender_name": ("AVS AI Shield", "string", "Sender display name"),
         "smtp_sender_address": ("noreply@avsshield.com", "string", "Sender email address"),
         "smtp_use_tls": ("true", "bool", "Use TLS encryption"),
         "smtp_use_ssl": ("false", "bool", "Use SSL encryption"),
@@ -1896,12 +1896,12 @@ SETTING_DEFAULTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "config_backup_interval": ("168", "int", "Config backup interval in hours"),
     },
     "feature_flags": {
-        "avs_pc_optimizer_enabled": ("true", "bool", "AVS Shield Optimizer"),
-        "avs_antivirus_enabled": ("false", "bool", "AVS Shield Antivirus"),
-        "avs_vpn_enabled": ("false", "bool", "AVS Shield VPN"),
-        "avs_driver_updater_enabled": ("false", "bool", "AVS Driver Updater"),
-        "avs_password_manager_enabled": ("false", "bool", "AVS Password Manager"),
-        "avs_mobile_security_enabled": ("false", "bool", "AVS Mobile Security"),
+        "avs_pc_optimizer_enabled": ("true", "bool", "AVS AI Shield Optimizer"),
+        "avs_antivirus_enabled": ("false", "bool", "AVS AI Shield Antivirus"),
+        "avs_vpn_enabled": ("false", "bool", "AVS AI Shield VPN"),
+        "avs_driver_updater_enabled": ("false", "bool", "AVS AI Shield Driver Updater"),
+        "avs_password_manager_enabled": ("false", "bool", "AVS AI Shield Password Manager"),
+        "avs_mobile_security_enabled": ("false", "bool", "AVS AI Shield Mobile Security"),
     },
 }
 

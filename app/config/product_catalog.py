@@ -1,5 +1,5 @@
 """
-AVS Shield Product Catalog for the License Server.
+AVS AI Shield Product Catalog for the License Server.
 
 Mirrors the canonical catalog in avs-suite/packages/shared/src/productCatalog.
 
@@ -23,21 +23,37 @@ EditionName = str  # 'FREE' | 'PROFESSIONAL'
 # ── Feature definitions per plan ─────────────────────────────────
 
 FREE_FEATURES = [
-    "Junk Cleaner",
-    "Registry Cleaner",
-    "Startup Manager",
+    "Dashboard (Health Score, CPU/RAM/Disk)",
+    "AI Protection Center (Real-time Monitoring)",
+    "Junk Cleaner (up to 500 MB per run)",
+    "Startup Manager (up to 3 entries per session)",
+    "Registry Cleaner (up to 20 issues per scan)",
+    "Duplicate Finder (up to 20 files per session)",
+    "Browser Cleaner (1 browser at a time)",
+    "Reports (last 30 days, PDF export)",
+    "System Information",
 ]
 
 PROFESSIONAL_FEATURES = [
-    "Junk Cleaner",
-    "Registry Cleaner",
-    "Startup Manager",
-    "Privacy Cleaner",
-    "Duplicate Finder",
-    "Disk Analyzer",
-    "Software Uninstaller",
+    "Everything in Free, plus:",
+    "AI Antivirus Security (Real-time Protection)",
+    "AI Smart Optimize (Evidence-Based Tuning)",
+    "Unlimited Junk Cleaning",
+    "Unlimited Registry Repairs + Scheduled Repair",
+    "Unlimited Startup Management + AI Recommendations",
+    "Uninstaller (Batch + Leftover Cleanup)",
     "Software Updater",
-    "Performance Optimization",
+    "Disk Analyzer",
+    "Browser Cleaner (All Browsers Simultaneously)",
+    "AI Auto-Care (Scheduled Maintenance)",
+    "Safe Folder (Encrypted File Protection)",
+    "File Recovery",
+    "File Shredder",
+    "Driver Updater",
+    "Network Optimizer",
+    "Analytics (Advanced Performance Insights)",
+    "Large Files Finder (Unlimited)",
+    "Unlimited Reports History + All Export Formats",
 ]
 
 # ── Product Catalog ──────────────────────────────────────────────
@@ -45,7 +61,7 @@ PROFESSIONAL_FEATURES = [
 PRODUCT_CATALOG: list[dict[str, Any]] = [
     {
         "product_code": PRODUCT_CODES["optimizer"],
-        "product_name": "AVS Shield Optimizer",
+        "product_name": "AVS AI Shield Optimizer",
         "tagline": "Professional Windows PC Optimization",
         "description": (
             "Clean junk files, fix registry errors, manage startup programs, "
@@ -66,8 +82,8 @@ PRODUCT_CATALOG: list[dict[str, Any]] = [
             {
                 "edition": EDITIONS["PROFESSIONAL"],
                 "label": "Professional",
-                "price": "$29.99",
-                "price_value": 29.99,
+                "price": "$39.99",
+                "price_value": 39.99,
                 "period": "/year",
                 "description": "Complete optimization suite with advanced tools.",
                 "features": PROFESSIONAL_FEATURES,
@@ -87,7 +103,7 @@ PRODUCT_CATALOG: list[dict[str, Any]] = [
     },
     {
         "product_code": PRODUCT_CODES["antivirus"],
-        "product_name": "AVS Shield Antivirus",
+        "product_name": "AVS AI Shield Antivirus",
         "tagline": "Real-Time Protection",
         "description": "Real-time protection against viruses, malware, and ransomware for Windows.",
         "availability": "coming_soon",
@@ -101,7 +117,7 @@ PRODUCT_CATALOG: list[dict[str, Any]] = [
     },
     {
         "product_code": PRODUCT_CODES["vpn"],
-        "product_name": "AVS Shield VPN",
+        "product_name": "AVS AI Shield VPN",
         "tagline": "Secure Browsing",
         "description": "Secure, anonymous browsing with military-grade encryption.",
         "availability": "coming_soon",

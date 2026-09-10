@@ -60,7 +60,7 @@ def _base_template(title: str, content: str) -> str:
 <body>
   <div class="container">
     <div class="header">
-      <h1>AVS Shield</h1>
+      <h1>AVS AI Shield</h1>
     </div>
     <div class="content">
       {content}
@@ -78,11 +78,11 @@ def _base_template(title: str, content: str) -> str:
 # ── Template builders ─────────────────────────────────────────
 
 def account_created_template(first_name: str) -> str:
-    return _base_template("Welcome to AVS Shield", f"""
-    <h2>Welcome to AVS Shield, {first_name}!</h2>
-    <p>Your account has been successfully created. You can now download AVS Shield Optimizer and start optimizing your PC.</p>
+    return _base_template("Welcome to AVS AI Shield", f"""
+    <h2>Welcome to AVS AI Shield, {first_name}!</h2>
+    <p>Your account has been successfully created. You can now download AVS AI Shield Optimizer and start optimizing your PC.</p>
     <p>Your account includes the Free plan with Junk Cleaner, Registry Cleaner, and Startup Manager.</p>
-    <a href="{_settings.WEBSITE_URL}/download" class="btn">Download AVS Shield Optimizer</a>
+    <a href="{_settings.WEBSITE_URL}/download" class="btn">Download AVS AI Shield Optimizer</a>
     <p>If you did not create this account, please contact us immediately at <a href="mailto:help@avsshield.com">help@avsshield.com</a>.</p>
     """)
 
@@ -91,7 +91,7 @@ def email_verification_template(first_name: str, token: str) -> str:
     verify_url = f"{_settings.WEBSITE_URL}/verify-email?token={token}"
     return _base_template("Verify Your Email", f"""
     <h2>Verify Your Email Address</h2>
-    <p>Hi {first_name}, please verify your email address to activate your AVS Shield account.</p>
+    <p>Hi {first_name}, please verify your email address to activate your AVS AI Shield account.</p>
     <a href="{verify_url}" class="btn">Verify Email</a>
     <p>If the button does not work, copy and paste this link into your browser:</p>
     <p style="word-break: break-all; font-size: 12px; color: #6366f1;">{verify_url}</p>
@@ -146,7 +146,7 @@ def invoice_template(
 ) -> str:
     next_billing = f"<p><strong>Next Billing Date:</strong> {next_billing_date}</p>" if next_billing_date else ""
     return _base_template("Your Invoice", f"""
-    <h2>Invoice from AVS Shield</h2>
+    <h2>Invoice from AVS AI Shield</h2>
     <p>Hi {first_name}, here is your invoice for your recent purchase.</p>
     <div class="info-box">
       <p><strong>Invoice Number:</strong> {order_id}</p>
@@ -170,7 +170,7 @@ def license_issued_template(
     expiry = expires_at if expires_at else "Never"
     return _base_template("License Issued", f"""
     <h2>Your License Has Been Issued</h2>
-    <p>Hi {first_name}, your AVS Shield license has been issued successfully.</p>
+    <p>Hi {first_name}, your AVS AI Shield license has been issued successfully.</p>
     <div class="info-box">
       <p><strong>License Key:</strong> <code>{license_key}</code></p>
       <p><strong>Edition:</strong> {edition}</p>
@@ -190,7 +190,7 @@ def subscription_renewal_template(
 ) -> str:
     return _base_template("Subscription Renewed", f"""
     <h2>Subscription Successfully Renewed</h2>
-    <p>Hi {first_name}, your AVS Shield subscription has been renewed.</p>
+    <p>Hi {first_name}, your AVS AI Shield subscription has been renewed.</p>
     <div class="info-box">
       <p><strong>Plan:</strong> {plan}</p>
       <p><strong>Amount:</strong> {currency} {amount:.2f}</p>
@@ -208,7 +208,7 @@ def subscription_expiration_template(
 ) -> str:
     return _base_template("Subscription Expiring Soon", f"""
     <h2>Your Subscription is Expiring Soon</h2>
-    <p>Hi {first_name}, this is a reminder that your AVS Shield subscription will expire soon.</p>
+    <p>Hi {first_name}, this is a reminder that your AVS AI Shield subscription will expire soon.</p>
     <div class="info-box">
       <p><strong>Plan:</strong> {plan}</p>
       <p><strong>Expiry Date:</strong> {expires_at}</p>
@@ -248,7 +248,7 @@ def support_ticket_template(
 ) -> str:
     return _base_template("Support Ticket Received", f"""
     <h2>We Have Received Your Support Request</h2>
-    <p>Hi {first_name}, thank you for contacting AVS Shield support.</p>
+    <p>Hi {first_name}, thank you for contacting AVS AI Shield support.</p>
     <div class="info-box">
       <p><strong>Ticket ID:</strong> {ticket_id}</p>
       <p><strong>Subject:</strong> {subject}</p>
@@ -294,15 +294,15 @@ def _send_email(to_email: str, subject: str, html_body: str) -> None:
 # ── Public API ────────────────────────────────────────────────
 
 def send_account_created(to_email: str, first_name: str) -> None:
-    _send_email(to_email, "Welcome to AVS Shield", account_created_template(first_name))
+    _send_email(to_email, "Welcome to AVS AI Shield", account_created_template(first_name))
 
 
 def send_email_verification(to_email: str, first_name: str, token: str) -> None:
-    _send_email(to_email, "Verify Your Email — AVS Shield", email_verification_template(first_name, token))
+    _send_email(to_email, "Verify Your Email — AVS AI Shield", email_verification_template(first_name, token))
 
 
 def send_password_reset(to_email: str, first_name: str, token: str) -> None:
-    _send_email(to_email, "Reset Your Password — AVS Shield", password_reset_template(first_name, token))
+    _send_email(to_email, "Reset Your Password — AVS AI Shield", password_reset_template(first_name, token))
 
 
 def send_purchase_confirmation(
@@ -334,7 +334,7 @@ def send_invoice(
 ) -> None:
     _send_email(
         to_email,
-        f"Invoice {order_id} — AVS Shield",
+        f"Invoice {order_id} — AVS AI Shield",
         invoice_template(first_name, product_name, amount, currency, order_id, order_date, billing_cycle, next_billing_date),
     )
 
@@ -348,7 +348,7 @@ def send_license_issued(
 ) -> None:
     _send_email(
         to_email,
-        "Your AVS Shield License",
+        "Your AVS AI Shield License",
         license_issued_template(first_name, license_key, edition, expires_at),
     )
 
@@ -363,7 +363,7 @@ def send_subscription_renewal(
 ) -> None:
     _send_email(
         to_email,
-        "Subscription Renewed — AVS Shield",
+        "Subscription Renewed — AVS AI Shield",
         subscription_renewal_template(first_name, plan, amount, currency, new_expires_at),
     )
 
@@ -376,7 +376,7 @@ def send_subscription_expiration(
 ) -> None:
     _send_email(
         to_email,
-        "Subscription Expiring Soon — AVS Shield",
+        "Subscription Expiring Soon — AVS AI Shield",
         subscription_expiration_template(first_name, plan, expires_at),
     )
 
@@ -391,7 +391,7 @@ def send_refund(
 ) -> None:
     _send_email(
         to_email,
-        "Refund Processed — AVS Shield",
+        "Refund Processed — AVS AI Shield",
         refund_template(first_name, amount, currency, order_id, reason),
     )
 
@@ -405,6 +405,6 @@ def send_support_ticket(
 ) -> None:
     _send_email(
         to_email,
-        f"Support Ticket #{ticket_id} — AVS Shield",
+        f"Support Ticket #{ticket_id} — AVS AI Shield",
         support_ticket_template(first_name, ticket_id, subject, message),
     )

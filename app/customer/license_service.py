@@ -641,6 +641,16 @@ class LicenseService:
             db.add(entitlement)
             db.flush()
 
+        # Upgrade subscription from FREE to PROFESSIONAL if the license is PRO
+        if license.edition == Edition.PROFESSIONAL.value:
+            from app.customer.subscription_service import upgrade_to_professional
+            upgrade_to_professional(
+                db,
+                customer_id,
+                reason="license_redeem",
+                expires_at=license.expires_at,
+            )
+
         # Reassign the license
         license.customer_id = customer_id
         license.entitlement_id = entitlement.id

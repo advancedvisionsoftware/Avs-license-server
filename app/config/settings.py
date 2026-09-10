@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str | None = None
     SMTP_USE_TLS: bool = True
     SMTP_FROM_EMAIL: str = "noreply@avsshield.com"
-    SMTP_FROM_NAME: str = "AVS Shield"
+    SMTP_FROM_NAME: str = "AVS AI Shield"
     # Base URL for links in emails (e.g., reset password, verify email)
     WEBSITE_URL: str = "https://www.avsshield.com"
 

@@ -1,4 +1,4 @@
-"""Feature Capability Registry for the AVS Shield platform.
+"""Feature Capability Registry for the AVS AI Shield platform.
 
 Defines all capabilities available in the system and which capabilities
 each subscription plan provides. This is the single source of truth for

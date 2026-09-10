@@ -1,4 +1,4 @@
-"""Capability Service for the AVS Shield platform.
+"""Capability Service for the AVS AI Shield platform.
 
 Answers capability questions based on the customer's subscription plan.
 This is the only service that should be consulted for feature access —
