@@ -4,7 +4,7 @@ Revision ID: 0026d8e9f0a1
 Revises: 0025c7d8e9f0
 Create Date: 2026-09-11 02:30:00
 
-Updates the product name from "AVS Shield Optimizer" to "AVS AI Shield Optimizer"
+Updates the product name from "AVS Shield Optimizer" to "AVS AI Shield : Security & PC Intelligence"
 and the support email from "support@avsshield.com" to "help@avsshield.com"
 in the products table to match the new branding.
 """
@@ -20,8 +20,8 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute(
-        "UPDATE products SET name = 'AVS AI Shield Optimizer', "
-        "display_name = 'AVS AI Shield Optimizer', "
+        "UPDATE products SET name = 'AVS AI Shield : Security & PC Intelligence', "
+        "display_name = 'AVS AI Shield : Security & PC Intelligence', "
         "support_email = 'help@avsshield.com' "
         "WHERE internal_code = 'optimizer'"
     )

@@ -1896,7 +1896,7 @@ SETTING_DEFAULTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "config_backup_interval": ("168", "int", "Config backup interval in hours"),
     },
     "feature_flags": {
-        "avs_pc_optimizer_enabled": ("true", "bool", "AVS AI Shield Optimizer"),
+        "avs_pc_optimizer_enabled": ("true", "bool", "AVS AI Shield : Security & PC Intelligence"),
         "avs_antivirus_enabled": ("false", "bool", "AVS AI Shield Antivirus"),
         "avs_vpn_enabled": ("false", "bool", "AVS AI Shield VPN"),
         "avs_driver_updater_enabled": ("false", "bool", "AVS AI Shield Driver Updater"),

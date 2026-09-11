@@ -33,11 +33,11 @@ def _utcnow(dt: datetime) -> datetime:
 def _normalize_product_name(product_code: str | None, name: str | None) -> str | None:
     """Normalize product names to the AVS AI Shield branding.
 
-    Ensures the optimizer product is always displayed as 'AVS AI Shield Optimizer'
+    Ensures the optimizer product is always displayed as 'AVS AI Shield : Security & PC Intelligence'
     regardless of what is stored in the database.
     """
     if product_code == "optimizer":
-        return "AVS AI Shield Optimizer"
+        return "AVS AI Shield : Security & PC Intelligence"
     return name
 
 

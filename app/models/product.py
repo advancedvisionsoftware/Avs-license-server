@@ -17,7 +17,7 @@ from app.database.connection import Base
 
 
 class Product(Base):
-    """Represents a product (e.g. AVS AI Shield Optimizer) that owns plans, licenses, and downloads."""
+    """Represents a product (e.g. AVS AI Shield : Security & PC Intelligence) that owns plans, licenses, and downloads."""
 
     __tablename__ = "products"
 

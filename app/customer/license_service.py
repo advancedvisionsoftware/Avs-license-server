@@ -65,7 +65,7 @@ def _iso(dt: datetime | None) -> str | None:
 def _normalize_product_name(product_code: str | None, name: str | None) -> str | None:
     """Normalize product names to AVS AI Shield branding."""
     if product_code == "optimizer":
-        return "AVS AI Shield Optimizer"
+        return "AVS AI Shield : Security & PC Intelligence"
     return name
 
 

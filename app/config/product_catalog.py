@@ -61,7 +61,7 @@ PROFESSIONAL_FEATURES = [
 PRODUCT_CATALOG: list[dict[str, Any]] = [
     {
         "product_code": PRODUCT_CODES["optimizer"],
-        "product_name": "AVS AI Shield Optimizer",
+        "product_name": "AVS AI Shield : Security & PC Intelligence",
         "tagline": "Professional Windows PC Optimization",
         "description": (
             "Clean junk files, fix registry errors, manage startup programs, "

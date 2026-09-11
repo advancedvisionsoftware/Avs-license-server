@@ -80,9 +80,9 @@ def _base_template(title: str, content: str) -> str:
 def account_created_template(first_name: str) -> str:
     return _base_template("Welcome to AVS AI Shield", f"""
     <h2>Welcome to AVS AI Shield, {first_name}!</h2>
-    <p>Your account has been successfully created. You can now download AVS AI Shield Optimizer and start optimizing your PC.</p>
+    <p>Your account has been successfully created. You can now download AVS AI Shield : Security & PC Intelligence and start optimizing your PC.</p>
     <p>Your account includes the Free plan with Junk Cleaner, Registry Cleaner, and Startup Manager.</p>
-    <a href="{_settings.WEBSITE_URL}/download" class="btn">Download AVS AI Shield Optimizer</a>
+    <a href="{_settings.WEBSITE_URL}/download" class="btn">Download AVS AI Shield : Security & PC Intelligence</a>
     <p>If you did not create this account, please contact us immediately at <a href="mailto:help@avsshield.com">help@avsshield.com</a>.</p>
     """)
 
