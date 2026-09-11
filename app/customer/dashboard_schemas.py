@@ -76,3 +76,4 @@ class DashboardResponse(BaseModel):
     downloads: list[DownloadSummary]
     account: AccountSummary
     my_license: dict[str, Any] | None = None
+    software_status: str | None = None

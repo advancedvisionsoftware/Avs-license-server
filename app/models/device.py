@@ -37,6 +37,9 @@ class Device(Base):
     device_fingerprint: Mapped[str] = mapped_column(
         String(255), unique=True, nullable=False, index=True
     )
+    mac_address: Mapped[str | None] = mapped_column(
+        String(17), nullable=True, index=True
+    )
     device_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     windows_version: Mapped[str | None] = mapped_column(String(100), nullable=True)
     app_version: Mapped[str | None] = mapped_column(String(50), nullable=True)

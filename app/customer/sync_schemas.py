@@ -53,6 +53,7 @@ class SyncDeviceInfo(BaseModel):
     """Device info returned by the sync endpoint."""
     id: str
     device_fingerprint: str
+    mac_address: str | None = None
     device_name: str | None = None
     status: str
     activated_at: str | None = None
@@ -78,6 +79,7 @@ class SyncResponse(BaseModel):
 class DeviceRegisterRequest(BaseModel):
     """Request body for POST /api/customer/device/register."""
     device_fingerprint: str = Field(..., description="Unique device fingerprint (e.g. HWID)")
+    mac_address: str | None = Field(None, description="Device MAC address")
     device_name: str | None = Field(None, description="Human-readable device name")
     windows_version: str | None = Field(None, description="Windows OS version")
     app_version: str | None = Field(None, description="Desktop app version")
@@ -97,6 +99,11 @@ class DeviceHeartbeatRequest(BaseModel):
     device_fingerprint: str = Field(..., description="Device fingerprint to update")
     app_version: str | None = Field(None, description="Current app version")
     windows_version: str | None = Field(None, description="Current Windows version")
+
+
+class DeviceUninstallRequest(BaseModel):
+    """Request body for POST /api/customer/device/uninstall."""
+    device_fingerprint: str = Field(..., description="Device fingerprint being uninstalled")
 
 
 class DeviceHeartbeatResponse(BaseModel):
@@ -133,3 +140,4 @@ class DeviceListResponse(BaseModel):
     devices: list[SyncDeviceInfo]
     max_devices: int
     active_count: int
+    software_status: str | None = None

@@ -91,6 +91,7 @@ from app.customer.sync_schemas import (
     DeviceListResponse,
     DeviceRegisterRequest,
     DeviceRegisterResponse,
+    DeviceUninstallRequest,
     FeaturesResponse,
     LicenseRefreshResponse,
     SyncCustomerInfo,
@@ -704,6 +705,7 @@ def desktop_auth(
 )
 def desktop_sync(
     device_fingerprint: str | None = None,
+    mac_address: str | None = None,
     device_name: str | None = None,
     app_version: str | None = None,
     windows_version: str | None = None,
@@ -737,6 +739,7 @@ def desktop_sync(
                 db,
                 current.id,
                 device_fingerprint=device_fingerprint,
+                mac_address=mac_address,
                 device_name=device_name,
                 windows_version=windows_version,
                 app_version=app_version,
@@ -879,10 +882,15 @@ def list_devices(
         max_devices = _get_device_limit(db, license)
 
     active_count = sum(1 for d in devices if d["status"] == "active")
+
+    from app.customer.device_service import get_software_status
+    software_status = get_software_status(db, current.id)
+
     return DeviceListResponse(
         devices=[SyncDeviceInfo(**d) for d in devices],
         max_devices=max_devices,
         active_count=active_count,
+        software_status=software_status,
     )
 
 
@@ -911,6 +919,7 @@ def register_device_endpoint(
             db,
             current.id,
             device_fingerprint=body.device_fingerprint,
+            mac_address=body.mac_address,
             device_name=body.device_name,
             windows_version=body.windows_version,
             app_version=body.app_version,
@@ -954,6 +963,34 @@ def device_heartbeat_endpoint(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     return DeviceHeartbeatResponse(**result)
+
+
+@router.post(
+    "/device/uninstall",
+    summary="Mark device as uninstalled (sync)",
+)
+def uninstall_device_endpoint(
+    body: DeviceUninstallRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Mark a device as uninstalled.
+
+    Called by the desktop app during the uninstall process.
+    Sets device status to 'uninstalled'. The record is retained for audit.
+    Returns 404 if the device is not found or doesn't belong to the customer.
+    """
+    from app.customer.device_service import uninstall_device
+    try:
+        result = uninstall_device(
+            db,
+            current.id,
+            device_fingerprint=body.device_fingerprint,
+        )
+        db.commit()
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    return result
 
 
 @router.delete(

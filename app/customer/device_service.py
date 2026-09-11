@@ -15,7 +15,7 @@ Business Rules:
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone as dt_timezone
+from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import Any
 
 from sqlalchemy import select, func
@@ -46,6 +46,7 @@ def _to_dict(device: Device) -> dict[str, Any]:
     return {
         "id": str(device.id),
         "device_fingerprint": device.device_fingerprint,
+        "mac_address": device.mac_address,
         "device_name": device.device_name,
         "status": device.status,
         "activated_at": _iso(device.activated_at),
@@ -111,6 +112,7 @@ def register_device(
     customer_id: str,
     *,
     device_fingerprint: str,
+    mac_address: str | None = None,
     device_name: str | None = None,
     windows_version: str | None = None,
     app_version: str | None = None,
@@ -154,6 +156,8 @@ def register_device(
             existing.license_id = license.id
         if device_name is not None:
             existing.device_name = device_name
+        if mac_address is not None:
+            existing.mac_address = mac_address
         if windows_version is not None:
             existing.windows_version = windows_version
         if app_version is not None:
@@ -189,6 +193,7 @@ def register_device(
         customer_id=customer_id,
         license_id=license.id if license else None,
         device_fingerprint=device_fingerprint,
+        mac_address=mac_address,
         device_name=device_name,
         windows_version=windows_version,
         app_version=app_version,
@@ -330,3 +335,106 @@ def rename_device(
     db.flush()
     log.info("Device renamed: device=%s, customer=%s, new_name=%s", device_id, customer_id, new_name)
     return _to_dict(device)
+
+
+# ── Uninstall ───────────────────────────────────────────────
+
+
+def uninstall_device(
+    db: Session,
+    customer_id: str,
+    *,
+    device_fingerprint: str,
+) -> dict[str, Any]:
+    """Mark a device as uninstalled.
+
+    Called by the desktop app during the uninstall process.
+    Sets status to 'uninstalled' — the record is retained for audit.
+
+    Raises:
+        ValueError: If device not found or doesn't belong to the customer.
+    """
+    device = db.execute(
+        select(Device).where(Device.device_fingerprint == device_fingerprint)
+    ).scalar_one_or_none()
+
+    if device is None:
+        raise ValueError("Device not found.")
+
+    # Verify ownership
+    if device.customer_id != customer_id:
+        if device.license_id is not None:
+            license = db.get(EntitlementLicense, device.license_id)
+            if license is None or license.customer_id != customer_id:
+                raise ValueError("Device does not belong to this customer.")
+        else:
+            raise ValueError("Device does not belong to this customer.")
+
+    device.status = "uninstalled"
+    db.flush()
+    log.info("Device uninstalled: fingerprint=%s, customer=%s", device_fingerprint, customer_id)
+    return {"device_id": str(device.id), "status": device.status}
+
+
+# ── Auto-Inactive Detection ─────────────────────────────────
+
+
+INACTIVE_THRESHOLD_DAYS = 7
+
+
+def auto_mark_inactive_devices(db: Session) -> int:
+    """Mark devices as 'inactive' if no heartbeat for INACTIVE_THRESHOLD_DAYS.
+
+    Only affects devices currently 'active' — 'uninstalled' and 'deactivated'
+    devices are left as-is.
+
+    Returns the number of devices marked inactive.
+    """
+    threshold = _utcnow() - timedelta(days=INACTIVE_THRESHOLD_DAYS)
+    stale_devices = db.execute(
+        select(Device).where(
+            Device.status == "active",
+            Device.last_seen < threshold,
+        )
+    ).scalars().all()
+
+    count = 0
+    for device in stale_devices:
+        device.status = "inactive"
+        count += 1
+
+    if count > 0:
+        db.flush()
+        log.info("Auto-marked %d devices as inactive (no heartbeat for %d+ days)", count, INACTIVE_THRESHOLD_DAYS)
+
+    return count
+
+
+def get_software_status(db: Session, customer_id: str) -> str:
+    """Determine the software installation status for a customer.
+
+    Returns one of:
+        'installed'   — at least one active device
+        'inactive'    — devices exist but none active (stale heartbeat)
+        'uninstalled' — all devices are uninstalled
+        'not_installed' — no devices registered
+    """
+    # Run auto-inactive check first
+    auto_mark_inactive_devices(db)
+
+    devices = db.execute(
+        select(Device).where(Device.customer_id == customer_id)
+    ).scalars().all()
+
+    if not devices:
+        return "not_installed"
+
+    active = [d for d in devices if d.status == "active"]
+    if active:
+        return "installed"
+
+    uninstalled = [d for d in devices if d.status == "uninstalled"]
+    if uninstalled and len(uninstalled) == len(devices):
+        return "uninstalled"
+
+    return "inactive"

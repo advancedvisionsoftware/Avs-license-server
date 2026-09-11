@@ -141,6 +141,10 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
     # ── Devices ──────────────────────────────────────────────
     devices = get_customer_devices(db, customer.id)
 
+    # ── Software Status ─────────────────────────────────────
+    from app.customer.device_service import get_software_status
+    software_status = get_software_status(db, customer.id)
+
     # ── My License Section ───────────────────────────────────
     from app.customer.device_service import _get_active_license, _get_device_limit, get_device_count
     active_license = _get_active_license(db, customer.id)
@@ -184,4 +188,5 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
         "downloads": downloads,
         "account": account,
         "my_license": my_license,
+        "software_status": software_status,
     }
