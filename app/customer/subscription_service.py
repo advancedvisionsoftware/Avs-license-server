@@ -17,6 +17,12 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.customer_entitlement import (
+    CustomerEntitlement,
+    Edition,
+    EntitlementStatus,
+)
+from app.models.entitlement_license import EntitlementLicense
 from app.models.customer_subscription import (
     CustomerSubscription,
     SubscriptionPlan,
@@ -39,18 +45,39 @@ def get_active_subscription(db: Session, customer_id: str) -> CustomerSubscripti
 def get_subscription_summary(db: Session, customer_id: str) -> dict[str, Any]:
     """Return a subscription summary dict for the customer."""
     sub = get_active_subscription(db, customer_id)
-    if sub is None:
-        return {
-            "plan": SubscriptionPlan.FREE.value,
-            "status": "ACTIVE",
-            "started_at": None,
-            "expires_at": None,
-        }
+    plan = sub.plan if sub is not None else SubscriptionPlan.FREE.value
+    expires_at = sub.expires_at if sub is not None else None
+    started_at = sub.started_at if sub is not None else None
+    status = sub.status if sub is not None else "ACTIVE"
+
+    # Fallback: active PROFESSIONAL entitlement or license should report PRO plan
+    if plan != SubscriptionPlan.PROFESSIONAL.value:
+        pro_ent = db.execute(
+            select(CustomerEntitlement).where(
+                CustomerEntitlement.customer_id == customer_id,
+                CustomerEntitlement.edition == Edition.PROFESSIONAL.value,
+                CustomerEntitlement.status == EntitlementStatus.ACTIVE.value,
+            )
+        ).scalar_one_or_none()
+        pro_lic = None
+        if pro_ent is None:
+            pro_lic = db.execute(
+                select(EntitlementLicense).where(
+                    EntitlementLicense.customer_id == customer_id,
+                    EntitlementLicense.edition == Edition.PROFESSIONAL.value,
+                    EntitlementLicense.status == "ACTIVE",
+                )
+            ).scalar_one_or_none()
+        if pro_ent is not None or pro_lic is not None:
+            plan = SubscriptionPlan.PROFESSIONAL.value
+            if status in (None, SubscriptionPlan.FREE.value):
+                status = "ACTIVE"
+
     return {
-        "plan": sub.plan,
-        "status": sub.status,
-        "started_at": _iso(sub.started_at) if sub.started_at else None,
-        "expires_at": _iso(sub.expires_at) if sub.expires_at else None,
+        "plan": plan,
+        "status": status,
+        "started_at": _iso(started_at),
+        "expires_at": _iso(expires_at),
     }
 
 
