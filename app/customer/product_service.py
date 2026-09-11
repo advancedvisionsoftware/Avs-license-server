@@ -24,13 +24,25 @@ def _download_to_dict(dl: ProductDownload) -> dict[str, Any]:
 
 
 def _product_to_dict(p: Product) -> dict[str, Any]:
+    code = p.internal_code
+    name = p.name
+    short_name = p.short_name
+    description = p.description
+    category = p.category
+
+    if code == "optimizer":
+        name = "AVS AI Shield : Security & PC Intelligence"
+        short_name = "AI Security & PC Intelligence"
+        description = "AI-powered security and PC intelligence suite — protect, analyze, and optimize your Windows PC."
+        category = "Security & PC Intelligence"
+
     return {
         "uuid": p.uuid,
-        "code": p.internal_code,
-        "name": p.name,
-        "short_name": p.short_name,
-        "description": p.description,
-        "category": p.category,
+        "code": code,
+        "name": name,
+        "short_name": short_name,
+        "description": description,
+        "category": category,
         "product_type": p.product_type,
         "edition": p.edition,
         "current_version": p.current_version,
