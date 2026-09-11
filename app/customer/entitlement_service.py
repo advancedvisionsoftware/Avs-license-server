@@ -36,9 +36,19 @@ def _utcnow(dt: datetime) -> datetime:
     return dt
 
 
+def _normalize_product_name(product_code: str | None, name: str | None) -> str | None:
+    """Normalize product names to AVS AI Shield branding."""
+    if product_code == "optimizer":
+        return "AVS AI Shield Optimizer"
+    return name
+
+
 def _entitlement_to_dict(e: CustomerEntitlement, product: Product | None = None) -> dict[str, Any]:
     """Convert entitlement to dict, optionally with product info pre-loaded."""
-    product_name = product.name if product else (e.product.name if e.product else None)
+    product_name = _normalize_product_name(
+        product.internal_code if product else (e.product.internal_code if e.product else None),
+        product.name if product else (e.product.name if e.product else None),
+    )
     product_code = product.internal_code if product else (e.product.internal_code if e.product else None)
     return {
         "id": e.id,
@@ -63,7 +73,10 @@ def _entitlement_to_dict(e: CustomerEntitlement, product: Product | None = None)
 
 def _to_customer_response(e: CustomerEntitlement, product: Product | None = None) -> dict[str, Any]:
     """Convert to customer-safe dict (no admin-only fields)."""
-    product_name = product.name if product else (e.product.name if e.product else None)
+    product_name = _normalize_product_name(
+        product.internal_code if product else (e.product.internal_code if e.product else None),
+        product.name if product else (e.product.name if e.product else None),
+    )
     product_code = product.internal_code if product else (e.product.internal_code if e.product else None)
     return {
         "uuid": e.uuid,

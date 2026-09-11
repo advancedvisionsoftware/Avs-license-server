@@ -62,6 +62,13 @@ def _iso(dt: datetime | None) -> str | None:
     return dt.isoformat()
 
 
+def _normalize_product_name(product_code: str | None, name: str | None) -> str | None:
+    """Normalize product names to AVS AI Shield branding."""
+    if product_code == "optimizer":
+        return "AVS AI Shield Optimizer"
+    return name
+
+
 def _generate_license_key(prefix: str = "AVS") -> str:
     """Generate a unique human-readable license key.
 
@@ -117,7 +124,7 @@ def _to_admin_dict(license: EntitlementLicense) -> dict[str, Any]:
         "entitlement_id": license.entitlement_id,
         "product_id": license.product_id,
         "product_code": product.internal_code if product else None,
-        "product_name": product.name if product else None,
+        "product_name": _normalize_product_name(product.internal_code if product else None, product.name if product else None),
         "edition": license.edition,
         "status": license.status,
         "activation_type": license.activation_type,
@@ -262,7 +269,7 @@ class LicenseService:
             signature="",  # Will be set after signing
             public_metadata={
                 "product_code": product.internal_code,
-                "product_name": product.name,
+                "product_name": _normalize_product_name(product.internal_code, product.name),
                 "edition": entitlement.edition,
             },
             private_metadata={
@@ -406,7 +413,7 @@ class LicenseService:
         product = license.product
         result["activation_type"] = license.activation_type
         result["product_code"] = product.internal_code if product else None
-        result["product_name"] = product.name if product else None
+        result["product_name"] = _normalize_product_name(product.internal_code if product else None, product.name if product else None)
         result["last_refreshed_at"] = _iso(license.last_refreshed_at)
         return {"license": result, "refreshed": True}
 
@@ -434,7 +441,7 @@ class LicenseService:
         result = _to_customer_dict(license)
         product = license.product
         result["product_code"] = product.internal_code if product else None
-        result["product_name"] = product.name if product else None
+        result["product_name"] = _normalize_product_name(product.internal_code if product else None, product.name if product else None)
         result["activation_type"] = license.activation_type
         result["last_refreshed_at"] = _iso(license.last_refreshed_at)
         return result
@@ -575,7 +582,7 @@ class LicenseService:
             result = _to_customer_dict(license)
             product = license.product
             result["product_code"] = product.internal_code if product else None
-            result["product_name"] = product.name if product else None
+            result["product_name"] = _normalize_product_name(product.internal_code if product else None, product.name if product else None)
 
             # Audit: customer viewed their own license via redeem
             audit = AuditLog(
@@ -686,5 +693,5 @@ class LicenseService:
 
         result = _to_customer_dict(license)
         result["product_code"] = product.internal_code
-        result["product_name"] = product.name
+        result["product_name"] = _normalize_product_name(product.internal_code, product.name)
         return {"license": result, "redeemed": True}

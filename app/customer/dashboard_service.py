@@ -30,6 +30,17 @@ def _utcnow(dt: datetime) -> datetime:
     return dt
 
 
+def _normalize_product_name(product_code: str | None, name: str | None) -> str | None:
+    """Normalize product names to the AVS AI Shield branding.
+
+    Ensures the optimizer product is always displayed as 'AVS AI Shield Optimizer'
+    regardless of what is stored in the database.
+    """
+    if product_code == "optimizer":
+        return "AVS AI Shield Optimizer"
+    return name
+
+
 def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
     """Build the full dashboard response for a customer.
 
@@ -76,7 +87,7 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
         owned = True  # All authenticated customers can use the product
         products.append({
             "code": p.internal_code,
-            "name": p.name,
+            "name": _normalize_product_name(p.internal_code, p.name),
             "category": p.category,
             "platform": p.platform,
             "current_version": p.current_version,
@@ -114,7 +125,10 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
 
     licenses: list[dict[str, Any]] = []
     for lic in licenses_result:
-        product_name = lic.product.name if lic.product else None
+        product_name = _normalize_product_name(
+            lic.product.internal_code if lic.product else None,
+            lic.product.name if lic.product else None,
+        )
         product_code = lic.product.internal_code if lic.product else None
         licenses.append({
             "uuid": lic.uuid,

@@ -48,12 +48,22 @@ def _iso(dt: datetime | None) -> str | None:
     return dt.isoformat()
 
 
+def _normalize_product_name(product_code: str | None, name: str | None) -> str | None:
+    """Normalize product names to AVS AI Shield branding."""
+    if product_code == "optimizer":
+        return "AVS AI Shield Optimizer"
+    return name
+
+
 def _to_dict(release: ProductRelease, product: Product | None = None) -> dict[str, Any]:
     """Convert a ProductRelease to a dict, optionally with product info."""
-    product_name = product.name if product else (release.product.name if release.product else None)
     product_code = (
         product.internal_code if product
         else (release.product.internal_code if release.product else None)
+    )
+    product_name = _normalize_product_name(
+        product_code,
+        product.name if product else (release.product.name if release.product else None),
     )
     return {
         "id": release.id,
@@ -81,7 +91,7 @@ def _to_manifest(release: ProductRelease, product: Product) -> dict[str, Any]:
     """Convert a ProductRelease to a customer-facing manifest dict."""
     return {
         "product_code": product.internal_code,
-        "product_name": product.name,
+        "product_name": _normalize_product_name(product.internal_code, product.name),
         "current_version": release.version,
         "minimum_supported_version": release.minimum_supported_version,
         "release_channel": release.release_channel,
