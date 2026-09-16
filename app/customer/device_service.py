@@ -43,6 +43,7 @@ def _iso(dt: datetime | None) -> str | None:
 
 def _to_dict(device: Device) -> dict[str, Any]:
     """Convert a Device model to a dict for API responses."""
+    license_key = device.license.license_key if device.license else None
     return {
         "id": str(device.id),
         "device_fingerprint": device.device_fingerprint,
@@ -53,11 +54,13 @@ def _to_dict(device: Device) -> dict[str, Any]:
         "last_seen": _iso(device.last_seen),
         "app_version": device.app_version,
         "windows_version": device.windows_version,
+        "license_id": device.license_id,
+        "license_key": license_key,
     }
 
 
 def _get_active_license(db: Session, customer_id: str) -> EntitlementLicense | None:
-    """Find the customer's active license."""
+    """Find the customer's first active license."""
     return db.execute(
         select(EntitlementLicense).where(
             EntitlementLicense.customer_id == customer_id,
@@ -66,19 +69,63 @@ def _get_active_license(db: Session, customer_id: str) -> EntitlementLicense | N
     ).scalar_one_or_none()
 
 
+def _get_active_licenses(db: Session, customer_id: str) -> list[EntitlementLicense]:
+    """All of the customer's active licenses (multi-seat purchases → N keys)."""
+    return list(db.execute(
+        select(EntitlementLicense).where(
+            EntitlementLicense.customer_id == customer_id,
+            EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+        ).order_by(EntitlementLicense.created_at.asc())
+    ).scalars().all())
+
+
+def _find_license_by_key(
+    db: Session, customer_id: str, license_key: str
+) -> EntitlementLicense | None:
+    """Find an active license by key belonging to the customer."""
+    return db.execute(
+        select(EntitlementLicense).where(
+            EntitlementLicense.customer_id == customer_id,
+            EntitlementLicense.license_key == license_key.strip().upper(),
+            EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+
+
+def _pick_available_license(
+    db: Session, customer_id: str
+) -> EntitlementLicense | None:
+    """Pick the first active license that still has a free device slot.
+
+    Each purchased key activates one device, so a multi-seat customer
+    gets N keys; this returns the first key not yet bound to a device.
+    Returns None for FREE customers (no license) and raises when every
+    key is already in use.
+    """
+    licenses = _get_active_licenses(db, customer_id)
+    if not licenses:
+        return None
+    for lic in licenses:
+        limit = _get_device_limit(db, lic)
+        if get_device_count(db, lic.id, active_only=True) < limit:
+            return lic
+    raise ValueError(
+        f"Device limit reached — all {len(licenses)} license key(s) are "
+        "already activated on a PC. Remove a device or use a different key."
+    )
+
+
 def _get_device_limit(db: Session, license: EntitlementLicense) -> int:
     """Get the device limit for the license.
 
-    Priority: the entitlement's purchased seat_count (multi-license
-    purchases) → the product's max_devices → the global
-    'default_activation_limit' setting (default 1).
+    Multi-license purchases issue one key per seat — each key activates
+    exactly ONE device (1 key = 1 PC). Licenses linked to an entitlement
+    are therefore hard-capped at 1 device. Other licenses fall back to
+    the product's max_devices → the global 'default_activation_limit'.
     """
-    # Per-purchase seats (set from Stripe checkout quantity)
+    # Purchased entitlement licenses: one key, one device.
     if license.entitlement_id is not None:
-        from app.models.customer_entitlement import CustomerEntitlement
-        entitlement = db.get(CustomerEntitlement, license.entitlement_id)
-        if entitlement is not None and entitlement.seat_count and entitlement.seat_count > 0:
-            return entitlement.seat_count
+        return 1
 
     product = db.get(Product, license.product_id)
     if product is not None and product.max_devices is not None and product.max_devices > 0:
@@ -121,6 +168,7 @@ def register_device(
     customer_id: str,
     *,
     device_fingerprint: str,
+    license_key: str | None = None,
     mac_address: str | None = None,
     device_name: str | None = None,
     windows_version: str | None = None,
@@ -129,16 +177,24 @@ def register_device(
     """Register a device for a customer.
 
     Works for both FREE and PROFESSIONAL customers:
-    - PROFESSIONAL: device is linked to the active license, device limit enforced.
+    - PROFESSIONAL: device is linked to a license key — the one supplied
+      via ``license_key``, or the first active license that still has a
+      free device slot. Each purchased key activates exactly one device.
     - FREE: device is linked to the customer_id only, limit is 1.
 
     Returns:
         Dict with 'device' and 'license_key' (license_key is None for FREE).
 
     Raises:
-        ValueError: If device limit is reached (PROFESSIONAL only).
+        ValueError: If the license key is invalid or the device limit is
+            reached (PROFESSIONAL only).
     """
-    license = _get_active_license(db, customer_id)
+    if license_key:
+        license = _find_license_by_key(db, customer_id, license_key)
+        if license is None:
+            raise ValueError("License key not found or not active for this account.")
+    else:
+        license = _pick_available_license(db, customer_id)
 
     # Check if device already exists (by fingerprint)
     existing = db.execute(
@@ -152,6 +208,16 @@ def register_device(
         if existing.customer_id != customer_id and existing.license_id is not None:
             if license is None or existing.license_id != license.id:
                 raise ValueError("Device fingerprint is already registered to a different customer.")
+        # A device bound to one key cannot be re-registered under another key
+        if (
+            existing.license_id is not None
+            and license is not None
+            and existing.license_id != license.id
+        ):
+            raise ValueError(
+                "This device is already activated with a different license key. "
+                "Remove the device first to switch keys."
+            )
 
         if existing.status != "active":
             existing.status = "active"
@@ -181,8 +247,8 @@ def register_device(
         active_count = get_device_count(db, license.id, active_only=True)
         if active_count >= limit:
             raise ValueError(
-                f"Device limit reached ({active_count}/{limit}). "
-                f"Please deactivate an existing device before registering a new one."
+                f"Device limit reached for this license key ({active_count}/{limit}). "
+                f"Each key activates one PC — use another key or remove a device first."
             )
     else:
         # FREE customer — limit to 1 device

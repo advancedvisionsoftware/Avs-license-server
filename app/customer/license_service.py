@@ -99,7 +99,17 @@ def _build_license_payload(license: EntitlementLicense) -> dict[str, Any]:
 
 
 def _to_customer_dict(license: EntitlementLicense) -> dict[str, Any]:
-    """Convert to customer-safe dict (no private metadata)."""
+    """Convert to customer-safe dict (no private metadata).
+
+    Includes ``device_name`` — the PC currently activated with this key
+    (each purchased key activates exactly one device).
+    """
+    device_name = None
+    devices = getattr(license, "devices", None)
+    if devices:
+        active = [d for d in devices if d.status == "active"]
+        if active:
+            device_name = active[0].device_name
     return {
         "uuid": license.uuid,
         "license_key": license.license_key,
@@ -110,6 +120,7 @@ def _to_customer_dict(license: EntitlementLicense) -> dict[str, Any]:
         "issued_at": _iso(license.issued_at),
         "expires_at": _iso(license.expires_at),
         "signature": license.signature,
+        "device_name": device_name,
     }
 
 
@@ -453,6 +464,38 @@ class LicenseService:
         result["activation_type"] = license.activation_type
         result["last_refreshed_at"] = _iso(license.last_refreshed_at)
         return result
+
+    # ── Get All Customer Licenses ─────────────────────────────
+
+    @staticmethod
+    def getCustomerLicenses(
+        db: Session,
+        customer_id: str,
+    ) -> list[dict[str, Any]]:
+        """All of the customer's active licenses as customer-safe dicts.
+
+        Multi-seat purchases produce one key per seat — this returns
+        every active key so the app/portal can list them all.
+        """
+        licenses = db.execute(
+            select(EntitlementLicense).where(
+                EntitlementLicense.customer_id == customer_id,
+                EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+            ).order_by(EntitlementLicense.created_at.asc())
+        ).scalars().all()
+
+        results: list[dict[str, Any]] = []
+        for license in licenses:
+            result = _to_customer_dict(license)
+            product = license.product
+            result["product_code"] = product.internal_code if product else None
+            result["product_name"] = _normalize_product_name(
+                product.internal_code if product else None,
+                product.name if product else None,
+            )
+            result["last_refreshed_at"] = _iso(license.last_refreshed_at)
+            results.append(result)
+        return results
 
     # ── Revoke ────────────────────────────────────────────────
 

@@ -60,6 +60,8 @@ class SyncDeviceInfo(BaseModel):
     last_seen: str | None = None
     app_version: str | None = None
     windows_version: str | None = None
+    license_id: int | None = None
+    license_key: str | None = None
 
 
 class SyncResponse(BaseModel):
@@ -67,10 +69,32 @@ class SyncResponse(BaseModel):
     customer: SyncCustomerInfo
     subscription: SyncSubscriptionInfo
     license: SyncLicenseInfo | None = None
+    licenses: list[SyncLicenseInfo] = []
     features: list[str]
     devices: list[SyncDeviceInfo]
     server_time: str
     server_version: str | None = None
+
+
+# ── Desktop Auth ────────────────────────────────────────────
+
+
+class DesktopAuthRequest(BaseModel):
+    """Request body for POST /api/customer/desktop/auth.
+
+    Same credentials as web login plus optional device identity. When
+    ``device_fingerprint`` is supplied the server verifies the device is
+    registered to the account — or registers it against a license key —
+    so the app cannot be used on unidentified systems.
+    """
+    identifier: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=1)
+    device_fingerprint: str | None = Field(None, description="Unique device fingerprint (e.g. HWID)")
+    license_key: str | None = Field(None, description="License key to activate on this device")
+    mac_address: str | None = None
+    device_name: str | None = None
+    windows_version: str | None = None
+    app_version: str | None = None
 
 
 # ── Device Registration ───────────────────────────────────────
@@ -79,6 +103,7 @@ class SyncResponse(BaseModel):
 class DeviceRegisterRequest(BaseModel):
     """Request body for POST /api/customer/device/register."""
     device_fingerprint: str = Field(..., description="Unique device fingerprint (e.g. HWID)")
+    license_key: str | None = Field(None, description="License key to activate on this device (1 key = 1 PC)")
     mac_address: str | None = Field(None, description="Device MAC address")
     device_name: str | None = Field(None, description="Human-readable device name")
     windows_version: str | None = Field(None, description="Windows OS version")

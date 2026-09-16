@@ -86,6 +86,7 @@ from app.customer.schemas import (
 )
 from app.customer.service import CustomerAuthService
 from app.customer.sync_schemas import (
+    DesktopAuthRequest,
     DeviceHeartbeatRequest,
     DeviceHeartbeatResponse,
     DeviceListResponse,
@@ -629,7 +630,7 @@ def get_customer_subscription(
     summary="Desktop application authentication",
 )
 def desktop_auth(
-    body: LoginRequest,
+    body: DesktopAuthRequest,
     db: Session = Depends(get_db),
 ) -> dict:
     """Authenticate from the desktop application.
@@ -638,7 +639,14 @@ def desktop_auth(
     - Customer information
     - Current plan
     - Enabled features
-    - License key (if PROFESSIONAL)
+    - All license keys (if PROFESSIONAL) with the device bound to each
+
+    When ``device_fingerprint`` is supplied the device must be registered
+    to the account — or it is registered on the spot against a license
+    key (``license_key`` picks the key; otherwise the first key with a
+    free slot is used). If every key is already activated on another PC
+    the login is rejected with 403 — the app cannot run on unidentified
+    systems.
 
     This endpoint does NOT return JWT tokens. The desktop app
     should use the customer's account credentials to authenticate
@@ -653,27 +661,52 @@ def desktop_auth(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
 
+    # ── Device identity check ─────────────────────────────────
+    # A fingerprinted device must be registered to this account (or
+    # register now against a license key with a free slot).
+    bound_license_key: str | None = None
+    if body.device_fingerprint:
+        try:
+            reg = register_device(
+                db,
+                customer.id,
+                device_fingerprint=body.device_fingerprint,
+                license_key=body.license_key,
+                mac_address=body.mac_address,
+                device_name=body.device_name,
+                windows_version=body.windows_version,
+                app_version=body.app_version,
+            )
+            db.commit()
+            bound_license_key = reg.get("license_key")
+        except ValueError as exc:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+
     plan_info = get_subscription_summary(db, customer.id)
     is_pro = plan_info["plan"] == "PROFESSIONAL"
 
-    # Get license if PRO
+    # Get all active license keys if PRO (multi-seat → N keys)
     license_info = None
+    licenses_info: list[dict] = []
     if is_pro:
         from app.models.entitlement_license import EntitlementLicense, LicenseStatus
         from sqlalchemy import select as sa_select
-        lic = db.execute(
+        lics = db.execute(
             sa_select(EntitlementLicense).where(
                 EntitlementLicense.customer_id == customer.id,
                 EntitlementLicense.status == LicenseStatus.ACTIVE.value,
-            )
-        ).scalar_one_or_none()
-        if lic:
-            license_info = {
+            ).order_by(EntitlementLicense.created_at.asc())
+        ).scalars().all()
+        for lic in lics:
+            licenses_info.append({
                 "license_key": lic.license_key,
                 "edition": lic.edition,
                 "status": lic.status,
                 "expires_at": lic.expires_at.isoformat() if lic.expires_at else None,
-            }
+            })
+        if licenses_info:
+            license_info = licenses_info[0]
 
     # Features determined by subscription plan via feature catalog
     from app.config.feature_catalog import get_features_for_plan
@@ -692,6 +725,8 @@ def desktop_auth(
         "plan_status": plan_info["status"],
         "features": features,
         "license": license_info,
+        "licenses": licenses_info,
+        "device_license_key": bound_license_key,
     }
 
 
@@ -705,6 +740,7 @@ def desktop_auth(
 )
 def desktop_sync(
     device_fingerprint: str | None = None,
+    license_key: str | None = None,
     mac_address: str | None = None,
     device_name: str | None = None,
     app_version: str | None = None,
@@ -739,6 +775,7 @@ def desktop_sync(
                 db,
                 current.id,
                 device_fingerprint=device_fingerprint,
+                license_key=license_key,
                 mac_address=mac_address,
                 device_name=device_name,
                 windows_version=windows_version,
@@ -753,6 +790,7 @@ def desktop_sync(
 
     sub_info = get_subscription_summary(db, current.id)
     license_info = LicenseService.getCustomerLicense(db, current.id)
+    licenses_info = LicenseService.getCustomerLicenses(db, current.id)
     features = get_features_for_plan(sub_info["plan"])
     devices = get_customer_devices(db, current.id)
 
@@ -772,6 +810,7 @@ def desktop_sync(
             expires_at=sub_info["expires_at"],
         ),
         license=SyncLicenseInfo(**license_info) if license_info else None,
+        licenses=[SyncLicenseInfo(**l) for l in licenses_info],
         features=features,
         devices=[SyncDeviceInfo(**d) for d in devices],
         server_time=datetime.now(dt_timezone.utc).isoformat(),
@@ -871,15 +910,15 @@ def list_devices(
     current: CustomerAccount = Depends(get_current_customer),
     db: Session = Depends(get_db),
 ) -> DeviceListResponse:
-    """List all devices registered to the customer's active license."""
+    """List all devices registered to the customer's licenses."""
     devices = get_customer_devices(db, current.id)
 
-    # Determine max devices from product or global setting
+    # Max devices = total seats across all active license keys
     max_devices = 1
-    from app.customer.device_service import _get_active_license, _get_device_limit
-    license = _get_active_license(db, current.id)
-    if license is not None:
-        max_devices = _get_device_limit(db, license)
+    from app.customer.device_service import _get_active_licenses, _get_device_limit
+    licenses = _get_active_licenses(db, current.id)
+    if licenses:
+        max_devices = sum(_get_device_limit(db, lic) for lic in licenses)
 
     active_count = sum(1 for d in devices if d["status"] == "active")
 
@@ -919,6 +958,7 @@ def register_device_endpoint(
             db,
             current.id,
             device_fingerprint=body.device_fingerprint,
+            license_key=body.license_key,
             mac_address=body.mac_address,
             device_name=body.device_name,
             windows_version=body.windows_version,
