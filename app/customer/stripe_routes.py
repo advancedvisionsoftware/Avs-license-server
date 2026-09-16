@@ -18,6 +18,7 @@ Endpoint:
 
 from __future__ import annotations
 
+import json
 import logging
 
 import stripe
@@ -306,8 +307,10 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
         raise HTTPException(status_code=400, detail="Invalid payload")
 
     event_type = event["type"]
-    obj = event["data"]["object"]
-    log.info("Stripe event received: %s (%s)", event_type, event.get("id"))
+    event_id = event["id"]
+    # StripeObject serializes to JSON via str() — parse back to a plain dict
+    obj = json.loads(str(event["data"]["object"]))
+    log.info("Stripe event received: %s (%s)", event_type, event_id)
 
     try:
         if event_type == "checkout.session.completed":
@@ -319,7 +322,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
         else:
             log.debug("Ignoring unhandled Stripe event %s", event_type)
     except Exception:
-        log.exception("Error processing Stripe event %s", event.get("id"))
+        log.exception("Error processing Stripe event %s", event_id)
         db.rollback()
         # Return 500 so Stripe retries the event
         raise HTTPException(status_code=500, detail="Event processing failed")
