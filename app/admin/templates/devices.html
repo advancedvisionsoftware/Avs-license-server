@@ -90,8 +90,9 @@ function loadDevices() {
             const actionBtn = d.status === 'active'
                 ? `<button class="btn btn-sm btn-outline-danger" data-device-id="${d.id}">Deactivate</button>`
                 : '';
+            const fullName = (d.raw_device_name || '').replace(/"/g, '&quot;');
             tbody.innerHTML += `<tr>
-                <td>${d.device_name || '—'}</td>
+                <td title="${fullName}">${d.device_name || '—'}</td>
                 <td><small>${d.device_fingerprint}</small></td>
                 <td>${d.windows_version || '—'}</td>
                 <td>${d.app_version || '—'}</td>

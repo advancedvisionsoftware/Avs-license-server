@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -41,6 +42,52 @@ def _ensure_aware(dt: datetime | None) -> datetime | None:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt
+
+
+def _parse_device_display(
+    device_name: str | None,
+    windows_version: str | None,
+    app_version: str | None,
+) -> tuple[str | None, str | None, str | None]:
+    """Extract a short display name and missing OS/app metadata from UA strings.
+
+    The desktop app sends a full user-agent as `device_name` and often does
+    not populate `windows_version` or `app_version`. This helper parses the
+    UA so the admin panel can show concise, useful rows.
+    """
+    name = device_name or ""
+    if not name:
+        return device_name, windows_version, app_version
+
+    # Only parse if it looks like a user-agent string
+    if "Mozilla/" in name and "Windows NT" in name:
+        nt_match = re.search(r"Windows NT (\d+\.\d+)", name)
+        if nt_match:
+            nt = nt_match.group(1)
+            win_map = {
+                "5.1": "Windows XP",
+                "5.2": "Windows XP",
+                "6.0": "Windows Vista",
+                "6.1": "Windows 7",
+                "6.2": "Windows 8",
+                "6.3": "Windows 8.1",
+                "10.0": "Windows 10/11",
+            }
+            win = win_map.get(nt, f"Windows NT {nt}")
+            if "Win64" in name or "x64" in name:
+                win += " (64-bit)"
+            elif "Win32" in name or "x86" in name:
+                win += " (32-bit)"
+            windows_version = windows_version or win
+
+        app_match = re.search(r"@avs/pc-optimizer/([\d.]+)", name)
+        if app_match:
+            app_version = app_version or app_match.group(1)
+
+        display = windows_version or "Windows PC"
+        return display, windows_version, app_version
+
+    return device_name, windows_version, app_version
 
 
 def _get_plan_distribution(session: Session) -> list[dict[str, Any]]:
@@ -533,6 +580,7 @@ def get_license_detail(session: Session, license_id: str) -> dict[str, Any] | No
     devices = session.execute(
         select(Device).where(Device.license_id == lic.id)
     ).scalars().all()
+    product = lic.product
     return {
         "id": lic.id,
         "uuid": lic.uuid,
@@ -540,8 +588,16 @@ def get_license_detail(session: Session, license_id: str) -> dict[str, Any] | No
         "edition": lic.edition,
         "status": lic.status,
         "activation_type": lic.activation_type,
+        "issuance_type": lic.issuance_type,
         "issued_at": _ensure_aware(lic.issued_at).isoformat() if lic.issued_at else None,
         "expires_at": _ensure_aware(lic.expires_at).isoformat() if lic.expires_at else None,
+        "last_refreshed_at": _ensure_aware(lic.last_refreshed_at).isoformat() if lic.last_refreshed_at else None,
+        "created_at": _ensure_aware(lic.created_at).isoformat() if lic.created_at else None,
+        "updated_at": _ensure_aware(lic.updated_at).isoformat() if lic.updated_at else None,
+        "product_name": product.name if product else None,
+        "product_code": product.internal_code if product else None,
+        "public_metadata": lic.public_metadata,
+        "private_metadata": lic.private_metadata,
         "customer": {
             "id": acct.id if acct else None,
             "email": acct.email if acct else None,
@@ -552,12 +608,17 @@ def get_license_detail(session: Session, license_id: str) -> dict[str, Any] | No
             {
                 "id": str(d.id),
                 "device_fingerprint": d.device_fingerprint,
-                "device_name": d.device_name,
+                "device_name": display,
+                "raw_device_name": d.device_name,
+                "mac_address": d.mac_address,
                 "status": d.status,
+                "windows_version": win,
+                "app_version": app,
                 "activated_at": _ensure_aware(d.activated_at).isoformat() if d.activated_at else None,
                 "last_seen": _ensure_aware(d.last_seen).isoformat() if d.last_seen else None,
             }
             for d in devices
+            for display, win, app in [_parse_device_display(d.device_name, d.windows_version, d.app_version)]
         ],
     }
 
@@ -864,10 +925,11 @@ def list_all_devices(
             {
                 "id": str(dev.id),
                 "device_fingerprint": dev.device_fingerprint,
-                "device_name": dev.device_name or "—",
+                "device_name": display or "—",
+                "raw_device_name": dev.device_name,
                 "status": dev.status,
-                "app_version": dev.app_version or "—",
-                "windows_version": dev.windows_version or "—",
+                "app_version": app or "—",
+                "windows_version": win or "—",
                 "license_key": lic.license_key if lic else None,
                 "license_id": str(lic.id) if lic else None,
                 "license_edition": lic.edition if lic else None,
@@ -880,6 +942,7 @@ def list_all_devices(
                 "last_seen": _ensure_aware(dev.last_seen).isoformat() if dev.last_seen else None,
             }
             for dev, lic, cust in results
+            for display, win, app in [_parse_device_display(dev.device_name, dev.windows_version, dev.app_version)]
         ],
         "total": total,
         "limit": limit,
@@ -1002,6 +1065,16 @@ def list_customers(
             )
         ).scalar_one_or_none()
         plan_name = sub_record.plan if sub_record else SubscriptionPlan.FREE.value
+
+        # Trust the active license edition as the source of truth when it
+        # does not match the subscription (e.g. manually issued Pro licenses).
+        active_pro_license = any(
+            l.status == LicenseStatus.ACTIVE.value
+            and l.edition == SubscriptionPlan.PROFESSIONAL.value
+            for l in ent_licenses
+        )
+        if active_pro_license:
+            plan_name = SubscriptionPlan.PROFESSIONAL.value
 
         if plan_filter and plan_filter.upper() != plan_name.upper():
             continue
