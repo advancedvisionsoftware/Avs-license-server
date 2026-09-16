@@ -41,7 +41,7 @@ class SyncLicenseInfo(BaseModel):
     status: str
     activation_type: str
     issuance_type: str | None = None
-    issued_at: str
+    issued_at: str | None = None
     expires_at: str | None = None
     last_refreshed_at: str | None = None
     signature: str
@@ -103,7 +103,7 @@ class DesktopAuthRequest(BaseModel):
 class DeviceRegisterRequest(BaseModel):
     """Request body for POST /api/customer/device/register."""
     device_fingerprint: str = Field(..., description="Unique device fingerprint (e.g. HWID)")
-    license_key: str | None = Field(None, description="License key to activate on this device (1 key = 1 PC)")
+    license_key: str | None = Field(None, description="License key to activate on this device (one key covers seat_count PCs)")
     mac_address: str | None = Field(None, description="Device MAC address")
     device_name: str | None = Field(None, description="Human-readable device name")
     windows_version: str | None = Field(None, description="Windows OS version")

@@ -11,7 +11,7 @@ No manual redemption. No copy/paste license key. No duplicate customer.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone as dt_timezone
+from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -87,7 +87,6 @@ def process_purchase(
     from app.customer.license_signer import LicenseSigner
     from app.config.settings import get_settings
     import uuid as _uuid
-    import secrets
 
     # ── 1. Validate customer ──────────────────────────────────
     customer = db.get(CustomerAccount, customer_id)
@@ -116,9 +115,8 @@ def process_purchase(
         raise ValueError(f"Product '{product_code}' not found")
 
     now = _utcnow()
-    expires_at = now.replace(year=now.year + 1) if duration_days >= 365 else now.fromtimestamp(
-        now.timestamp() + duration_days * 86400, tz=dt_timezone.utc
-    )
+    # timedelta avoids the Feb-29 crash from replace(year=+1)
+    expires_at = now + timedelta(days=duration_days)
 
     # ── 3. Create COMPLETED order ─────────────────────────────
     order = Order(
@@ -277,6 +275,7 @@ def process_purchase(
             "currency": currency,
             "payment_provider": payment_provider,
             "transaction_id": transaction_id,
+            "seats": seats,
         },
     )
     db.add(audit)
@@ -345,11 +344,17 @@ def renew_subscription(
     currency: str = "USD",
     payment_provider: str = PaymentProvider.STRIPE.value,
     transaction_id: str | None = None,
+    seats: int | None = None,
 ) -> dict[str, Any]:
     """Renew a PROFESSIONAL subscription.
 
     Extends the expiration date, updates the entitlement, updates the license,
     creates a renewal order, and writes an audit log.
+
+    ``seats`` is only set for a *new* purchase by an existing PRO customer
+    (repeat checkout) — the entitlement keeps the larger of the two seat
+    counts so a renewal never shrinks the device limit. Pure renewals
+    (invoice.payment_succeeded) leave seat_count untouched.
 
     Raises:
         ValueError: If customer not found or not on PROFESSIONAL plan.
@@ -397,6 +402,11 @@ def renew_subscription(
 
     if entitlement is not None:
         entitlement.valid_until = new_expires
+        if seats is not None:
+            # Repeat purchase — keep the larger seat count, capped at MAX_SEATS
+            entitlement.seat_count = min(
+                max(entitlement.seat_count or 1, seats), MAX_SEATS
+            )
         db.flush()
 
     # Update license expiry and re-sign
@@ -446,6 +456,7 @@ def renew_subscription(
             "order_id": str(order.id),
             "duration_days": duration_days,
             "new_expires_at": new_expires.isoformat(),
+            "seats": seats,
         },
     )
     db.add(audit)

@@ -121,6 +121,7 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
         select(EntitlementLicense)
         .where(EntitlementLicense.customer_id == customer.id)
         .order_by(EntitlementLicense.created_at.desc())
+        .options(selectinload(EntitlementLicense.devices))
     ).scalars().all()
 
     licenses: list[dict[str, Any]] = []

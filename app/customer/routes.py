@@ -704,6 +704,7 @@ def desktop_auth(
                 "edition": lic.edition,
                 "status": lic.status,
                 "expires_at": lic.expires_at.isoformat() if lic.expires_at else None,
+                "signature": lic.signature,
             })
         if licenses_info:
             license_info = licenses_info[0]

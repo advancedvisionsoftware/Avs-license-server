@@ -163,7 +163,7 @@ def _handle_checkout_completed(db: Session, session_obj: dict) -> None:
         )
     except ValueError as exc:
         if "already on PROFESSIONAL" in str(exc):
-            # Repeat purchase → treat as renewal (keeps existing seat count)
+            # Repeat purchase → renew + raise seat count to the new quantity
             result = renew_subscription(
                 db,
                 customer.id,
@@ -171,6 +171,7 @@ def _handle_checkout_completed(db: Session, session_obj: dict) -> None:
                 amount=amount,
                 currency=currency,
                 transaction_id=session_id,
+                seats=seats,
             )
         else:
             raise
@@ -224,6 +225,51 @@ def _handle_invoice_paid(db: Session, invoice: dict) -> None:
         log.info("Subscription renewed via invoice %s for customer %s", invoice.get("id"), customer.id)
     except ValueError as exc:
         log.warning("Renewal skipped for customer %s: %s", customer.id, exc)
+
+
+def _handle_subscription_updated(db: Session, subscription: dict) -> None:
+    """Sync seat_count when the Stripe subscription quantity changes.
+
+    Fires when a customer adjusts the seat quantity mid-cycle (e.g. via
+    the Stripe customer portal). The license key stays the same — only
+    the number of PCs it can activate changes.
+    """
+    items = (subscription.get("items") or {}).get("data") or []
+    if not items:
+        return
+    quantity = int(items[0].get("quantity") or 1)
+    if quantity < 1:
+        quantity = 1
+
+    customer = _find_customer_by_stripe_id(db, subscription.get("customer"))
+    if customer is None:
+        log.warning("No customer for updated Stripe subscription %s", subscription.get("id"))
+        return
+
+    ent = db.execute(
+        select(CustomerEntitlement).where(
+            CustomerEntitlement.customer_id == customer.id,
+            CustomerEntitlement.status == EntitlementStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+    if ent is None:
+        return
+
+    from app.customer.purchase_service import MAX_SEATS
+    new_seats = min(quantity, MAX_SEATS)
+    if ent.seat_count != new_seats:
+        old = ent.seat_count
+        ent.seat_count = new_seats
+        db.add(AuditLog(
+            action="customer.entitlement.seats_updated",
+            entity_type="customer",
+            entity_id=customer.id,
+            description=f"Seat count changed {old} → {new_seats} (Stripe subscription {subscription.get('id')})",
+            performed_by="stripe_webhook",
+            metadata_={"stripe_subscription_id": subscription.get("id"), "old_seats": old, "new_seats": new_seats},
+        ))
+        db.commit()
+        log.info("Customer %s seat_count updated %s → %s", customer.id, old, new_seats)
 
 
 def _handle_subscription_deleted(db: Session, subscription: dict) -> None:
@@ -325,6 +371,8 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
             _handle_checkout_completed(db, obj)
         elif event_type == "invoice.payment_succeeded":
             _handle_invoice_paid(db, obj)
+        elif event_type == "customer.subscription.updated":
+            _handle_subscription_updated(db, obj)
         elif event_type == "customer.subscription.deleted":
             _handle_subscription_deleted(db, obj)
         else:

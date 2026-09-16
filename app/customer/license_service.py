@@ -471,8 +471,8 @@ class LicenseService:
     ) -> list[dict[str, Any]]:
         """All of the customer's active licenses as customer-safe dicts.
 
-        Multi-seat purchases produce one key per seat — this returns
-        every active key so the app/portal can list them all.
+        Normally a single key (one per purchase, covering seat_count
+        devices) — the list shape keeps the API forward-compatible.
         """
         licenses = db.execute(
             select(EntitlementLicense).where(

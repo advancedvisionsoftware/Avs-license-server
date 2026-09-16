@@ -60,12 +60,12 @@ def _to_dict(device: Device) -> dict[str, Any]:
 
 
 def _get_active_license(db: Session, customer_id: str) -> EntitlementLicense | None:
-    """Find the customer's first active license."""
+    """Find the customer's first active license (oldest key wins)."""
     return db.execute(
         select(EntitlementLicense).where(
             EntitlementLicense.customer_id == customer_id,
             EntitlementLicense.status == LicenseStatus.ACTIVE.value,
-        )
+        ).order_by(EntitlementLicense.created_at.asc())
     ).scalar_one_or_none()
 
 
@@ -128,8 +128,12 @@ def _get_device_limit(db: Session, license: EntitlementLicense) -> int:
 
 def get_customer_devices(db: Session, customer_id: str) -> list[dict[str, Any]]:
     """List all devices for a customer (by customer_id, not just license)."""
+    from sqlalchemy.orm import selectinload
     devices = db.execute(
-        select(Device).where(Device.customer_id == customer_id).order_by(Device.created_at.desc())
+        select(Device)
+        .where(Device.customer_id == customer_id)
+        .order_by(Device.created_at.desc())
+        .options(selectinload(Device.license))
     ).scalars().all()
     return [_to_dict(d) for d in devices]
 
@@ -183,20 +187,58 @@ def register_device(
     now = _utcnow()
 
     if existing is not None:
-        # Device already registered — reactivate if needed
-        if existing.customer_id != customer_id and existing.license_id is not None:
-            if license is None or existing.license_id != license.id:
+        # Device already registered — verify ownership, reactivate if needed
+        if existing.customer_id is not None and existing.customer_id != customer_id:
+            # Belongs to another account unless the bound license is ours
+            if (
+                existing.license_id is None
+                or license is None
+                or existing.license_id != license.id
+            ):
                 raise ValueError("Device fingerprint is already registered to a different customer.")
+            # Migrated row: license is ours but customer_id was stale
+            existing.customer_id = customer_id
+
+        # Rebind to the active license when the stored binding is stale
+        # (e.g. previous key was revoked) — counts against the seat limit
+        if license is not None and existing.license_id != license.id:
+            if existing.status == "active":
+                limit = _get_device_limit(db, license)
+                if get_device_count(db, license.id, active_only=True) >= limit:
+                    raise ValueError(
+                        f"Device limit reached ({limit}/{limit}). "
+                        "Remove a device first or purchase another license."
+                    )
+            existing.license_id = license.id
+
         if existing.status != "active":
+            # Reactivating consumes a seat — enforce the limit
+            if license is not None:
+                limit = _get_device_limit(db, license)
+                if get_device_count(db, license.id, active_only=True) >= limit:
+                    raise ValueError(
+                        f"Device limit reached ({limit}/{limit}). "
+                        "Remove a device first or purchase another license."
+                    )
+            else:
+                free_count = db.execute(
+                    select(func.count()).select_from(Device).where(
+                        Device.customer_id == customer_id,
+                        Device.status == "active",
+                        Device.id != existing.id,
+                    )
+                ).scalar_one()
+                if free_count >= 1:
+                    raise ValueError(
+                        "Device limit reached (1/1). "
+                        "Please deactivate your existing device before registering a new one."
+                    )
             existing.status = "active"
         existing.last_seen = now
         existing.activated_at = existing.activated_at or now
         # Update customer_id if it was NULL (migrated from license-only)
         if existing.customer_id is None:
             existing.customer_id = customer_id
-        # Update license_id if customer now has a license
-        if license is not None and existing.license_id is None:
-            existing.license_id = license.id
         if device_name is not None:
             existing.device_name = device_name
         if mac_address is not None:
