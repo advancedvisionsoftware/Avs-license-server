@@ -79,6 +79,12 @@ class Settings(BaseSettings):
     LICENSE_PUBLIC_KEY: str | None = None
     LICENSE_KEY_PREFIX: str = "AVS"
 
+    # ── Stripe Payments ──────────────────────────────────────
+    STRIPE_SECRET_KEY: str | None = None
+    STRIPE_WEBHOOK_SECRET: str | None = None
+    STRIPE_PRICE_YEARLY: str | None = None   # price_... for $39.99/year
+    STRIPE_PRICE_MONTHLY: str | None = None  # price_... for $4.99/month
+
     # ── File Storage ─────────────────────────────────────────
     STORAGE_BACKEND: str = "local"
     STORAGE_LOCAL_PATH: str = "./storage/releases"
