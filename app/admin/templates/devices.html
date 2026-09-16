@@ -81,8 +81,12 @@ function loadDevices() {
         }
         devices.forEach(d => {
             const badge = `badge-${d.status}`;
-            const licLink = d.license_key ? `<a href="/admin/licenses/${d.license_id}" class="text-info">${d.license_key}</a>` : '—';
-            const custEmail = d.user_email || '—';
+            const licLink = d.license_key
+                ? `<a href="/admin/licenses/${d.license_id}" class="text-info">${d.license_key}</a><br><span class="badge bg-primary">${d.license_edition || d.customer_plan || 'PRO'}</span>`
+                : `<span class="badge bg-secondary">${d.customer_plan || 'FREE'}</span>`;
+            const custEmail = d.customer_name && d.customer_email
+                ? `${d.customer_name}<br><small class="text-secondary">${d.customer_email}</small><br><span class="badge bg-${d.customer_plan === 'PROFESSIONAL' ? 'primary' : 'secondary'}">${d.customer_plan === 'PROFESSIONAL' ? 'PRO' : 'FREE'}</span>`
+                : (d.user_email || '—');
             const actionBtn = d.status === 'active'
                 ? `<button class="btn btn-sm btn-outline-danger" data-device-id="${d.id}">Deactivate</button>`
                 : '';

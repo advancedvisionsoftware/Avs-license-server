@@ -350,7 +350,7 @@ class LicenseService:
             customer_id=old_license.customer_id,
             entitlement_id=old_license.entitlement_id,
             product_id=old_license.product_id,
-            edition=old_license.edition,
+            edition=entitlement.edition,
             status=LicenseStatus.ACTIVE.value,
             activation_type=old_license.activation_type,
             issued_at=now,
@@ -401,6 +401,14 @@ class LicenseService:
 
         now = _utcnow()
         license.last_refreshed_at = now
+
+        # Sync the license edition to the current entitlement edition so
+        # Free-to-Pro upgrades are reflected without waiting for reissue.
+        entitlement = db.execute(
+            select(CustomerEntitlement).where(CustomerEntitlement.id == license.entitlement_id)
+        ).scalar_one_or_none()
+        if entitlement is not None:
+            license.edition = entitlement.edition
 
         # Re-sign the license with updated timestamp
         signer = LicenseSigner()

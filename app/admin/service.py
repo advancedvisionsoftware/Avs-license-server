@@ -847,6 +847,18 @@ def list_all_devices(
         query.order_by(Device.created_at.desc()).limit(limit).offset(offset)
     ).all()
 
+    customer_ids = [cust.id for _, _, cust in results if cust]
+    customer_plans: dict[str, str] = {}
+    if customer_ids:
+        sub_rows = session.execute(
+            select(CustomerSubscription.customer_id, CustomerSubscription.plan)
+            .where(
+                CustomerSubscription.customer_id.in_(customer_ids),
+                CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
+            )
+        ).all()
+        customer_plans = {row[0]: row[1] for row in sub_rows}
+
     return {
         "items": [
             {
@@ -857,6 +869,12 @@ def list_all_devices(
                 "app_version": dev.app_version or "—",
                 "windows_version": dev.windows_version or "—",
                 "license_key": lic.license_key if lic else None,
+                "license_id": str(lic.id) if lic else None,
+                "license_edition": lic.edition if lic else None,
+                "customer_id": cust.id if cust else None,
+                "customer_name": (f"{cust.first_name or ''} {cust.last_name or ''}".strip() if cust else None),
+                "customer_email": cust.email if cust else None,
+                "customer_plan": customer_plans.get(cust.id, SubscriptionPlan.FREE.value) if cust else SubscriptionPlan.FREE.value,
                 "user_email": cust.email if cust else None,
                 "activated_at": _ensure_aware(dev.activated_at).isoformat() if dev.activated_at else None,
                 "last_seen": _ensure_aware(dev.last_seen).isoformat() if dev.last_seen else None,
@@ -872,7 +890,11 @@ def list_all_devices(
 # ── Customer Management ─────────────────────────────────────
 
 
-def _customer_account_to_dict(acct: CustomerAccount, plan: str = "FREE") -> dict[str, Any]:
+def _customer_account_to_dict(
+    acct: CustomerAccount,
+    plan: str = "FREE",
+    status: str | None = None,
+) -> dict[str, Any]:
     return {
         "id": acct.id,
         "email": acct.email,
@@ -880,7 +902,7 @@ def _customer_account_to_dict(acct: CustomerAccount, plan: str = "FREE") -> dict
         "last_name": acct.last_name,
         "phone": acct.phone_number,
         "country": acct.country,
-        "status": acct.account_status.lower() if acct.account_status else "active",
+        "status": status or (acct.account_status.lower() if acct.account_status else "active"),
         "plan": plan,
         "marketing_email_consent": acct.marketing_email_consent,
         "marketing_sms_consent": acct.marketing_sms_consent,
@@ -895,10 +917,6 @@ def get_customer_dashboard_stats(session: Session) -> dict[str, Any]:
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     total = session.execute(
         select(sa_func.count()).select_from(CustomerAccount)
-    ).scalar_one()
-    active = session.execute(
-        select(sa_func.count()).select_from(CustomerAccount)
-        .where(CustomerAccount.account_status == "ACTIVE")
     ).scalar_one()
     suspended = session.execute(
         select(sa_func.count()).select_from(CustomerAccount)
@@ -916,13 +934,26 @@ def get_customer_dashboard_stats(session: Session) -> dict[str, Any]:
         select(sa_func.count()).select_from(CustomerSubscription)
         .where(CustomerSubscription.plan == SubscriptionPlan.PROFESSIONAL.value, CustomerSubscription.status == SubscriptionStatus.ACTIVE.value)
     ).scalar_one()
+    active_customers = session.execute(
+        select(sa_func.count()).select_from(CustomerAccount)
+        .where(CustomerAccount.id.in_(
+            select(Device.customer_id).where(Device.status == "active").distinct()
+        ))
+    ).scalar_one()
+    customers_with_active_licenses = session.execute(
+        select(sa_func.count()).select_from(CustomerAccount)
+        .where(CustomerAccount.id.in_(
+            select(EntitlementLicense.customer_id).where(EntitlementLicense.status == LicenseStatus.ACTIVE.value).distinct()
+        ))
+    ).scalar_one()
     return {
         "total_customers": total,
-        "active_customers": active,
+        "active_customers": active_customers,
         "suspended_customers": suspended,
         "new_this_month": new_this_month,
         "free_subscriptions": free_count,
         "professional_subscriptions": pro_count,
+        "customers_with_active_licenses": customers_with_active_licenses,
     }
 
 
@@ -950,9 +981,6 @@ def list_customers(
                 CustomerAccount.phone_number.ilike(search_term),
             )
         )
-
-    if status_filter:
-        base_q = base_q.where(CustomerAccount.account_status == status_filter.upper())
 
     if country:
         base_q = base_q.where(CustomerAccount.country.ilike(f"%{country}%"))
@@ -984,16 +1012,30 @@ def list_customers(
         active_count = sum(1 for l in ent_licenses if l.status == LicenseStatus.ACTIVE.value)
         total_count = len(ent_licenses)
 
-        device_count = session.execute(
+        total_devices = session.execute(
             select(sa_func.count()).select_from(Device)
-            .join(EntitlementLicense, Device.license_id == EntitlementLicense.id)
-            .where(EntitlementLicense.customer_id == acct.id, Device.status == "active")
+            .where(Device.customer_id == acct.id)
+        ).scalar_one()
+        active_devices = session.execute(
+            select(sa_func.count()).select_from(Device)
+            .where(Device.customer_id == acct.id, Device.status == "active")
         ).scalar_one()
 
-        d = _customer_account_to_dict(acct, plan=plan_name)
+        if acct.account_status and acct.account_status.upper() == "SUSPENDED":
+            app_status = "suspended"
+        elif active_devices > 0:
+            app_status = "active"
+        else:
+            app_status = "inactive"
+
+        if status_filter and app_status != status_filter.lower():
+            continue
+
+        d = _customer_account_to_dict(acct, plan=plan_name, status=app_status)
         d["license_count"] = total_count
         d["active_licenses"] = active_count
-        d["active_devices"] = device_count
+        d["active_devices"] = active_devices
+        d["total_devices"] = total_devices
         d["last_activity"] = _ensure_aware(acct.last_login).isoformat() if acct.last_login else None
         d["source"] = "self-registered"
         customers.append(d)
@@ -1787,6 +1829,7 @@ def upgrade_customer_to_professional(
         session.flush()
 
     license_result = LicenseService.issueLicense(session, customer_id, product_code)
+    LicenseService.refreshLicense(session, customer_id)
 
     _create_admin_audit_log(
         session, action="admin.customer.upgrade",
