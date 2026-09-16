@@ -48,6 +48,7 @@ def _parse_device_display(
     device_name: str | None,
     windows_version: str | None,
     app_version: str | None,
+    customer_name: str | None = None,
 ) -> tuple[str | None, str | None, str | None]:
     """Extract a short display name and missing OS/app metadata from UA strings.
 
@@ -57,7 +58,7 @@ def _parse_device_display(
     """
     name = device_name or ""
     if not name:
-        return device_name, windows_version, app_version
+        return customer_name or device_name, windows_version, app_version
 
     # Only parse if it looks like a user-agent string
     if "Mozilla/" in name and "Windows NT" in name:
@@ -86,6 +87,27 @@ def _parse_device_display(
 
         display = windows_version or "Windows PC"
         return display, windows_version, app_version
+
+    # If the app only sent a generic platform token, derive a friendly OS name
+    # and fall back to the customer name as the display name.
+    platform = name.strip().lower()
+    platform_windows = {
+        "win32": "Windows (32-bit)",
+        "win64": "Windows (64-bit)",
+        "windows": "Windows",
+    }
+    if platform in platform_windows:
+        windows_version = windows_version or platform_windows[platform]
+        return customer_name, windows_version, app_version
+    if platform in ("macintel", "macppc", "mac68k", "macintosh"):
+        windows_version = windows_version or "macOS"
+        return customer_name, windows_version, app_version
+    if platform == "linux" or platform.startswith("linux"):
+        windows_version = windows_version or "Linux"
+        return customer_name, windows_version, app_version
+    if platform in ("x11", "iphone", "ipad", "android"):
+        windows_version = windows_version or name.strip()
+        return customer_name, windows_version, app_version
 
     return device_name, windows_version, app_version
 
@@ -581,6 +603,7 @@ def get_license_detail(session: Session, license_id: str) -> dict[str, Any] | No
         select(Device).where(Device.license_id == lic.id)
     ).scalars().all()
     product = lic.product
+    cust_name = (f"{acct.first_name or ''} {acct.last_name or ''}".strip() if acct else None)
     return {
         "id": lic.id,
         "uuid": lic.uuid,
@@ -618,7 +641,7 @@ def get_license_detail(session: Session, license_id: str) -> dict[str, Any] | No
                 "last_seen": _ensure_aware(d.last_seen).isoformat() if d.last_seen else None,
             }
             for d in devices
-            for display, win, app in [_parse_device_display(d.device_name, d.windows_version, d.app_version)]
+            for display, win, app in [_parse_device_display(d.device_name, d.windows_version, d.app_version, cust_name)]
         ],
     }
 
@@ -925,6 +948,7 @@ def list_all_devices(
             {
                 "id": str(dev.id),
                 "device_fingerprint": dev.device_fingerprint,
+                "mac_address": dev.mac_address,
                 "device_name": display or "—",
                 "raw_device_name": dev.device_name,
                 "status": dev.status,
@@ -934,7 +958,7 @@ def list_all_devices(
                 "license_id": str(lic.id) if lic else None,
                 "license_edition": lic.edition if lic else None,
                 "customer_id": cust.id if cust else None,
-                "customer_name": (f"{cust.first_name or ''} {cust.last_name or ''}".strip() if cust else None),
+                "customer_name": cust_name,
                 "customer_email": cust.email if cust else None,
                 "customer_plan": customer_plans.get(cust.id, SubscriptionPlan.FREE.value) if cust else SubscriptionPlan.FREE.value,
                 "user_email": cust.email if cust else None,
@@ -942,7 +966,8 @@ def list_all_devices(
                 "last_seen": _ensure_aware(dev.last_seen).isoformat() if dev.last_seen else None,
             }
             for dev, lic, cust in results
-            for display, win, app in [_parse_device_display(dev.device_name, dev.windows_version, dev.app_version)]
+            for cust_name in [(f"{cust.first_name or ''} {cust.last_name or ''}".strip() if cust else None)]
+            for display, win, app in [_parse_device_display(dev.device_name, dev.windows_version, dev.app_version, cust_name)]
         ],
         "total": total,
         "limit": limit,
@@ -1058,6 +1083,12 @@ def list_customers(
 
     customers = []
     for acct in accounts:
+        ent_licenses = session.execute(
+            select(EntitlementLicense).where(EntitlementLicense.customer_id == acct.id)
+        ).scalars().all()
+        active_count = sum(1 for l in ent_licenses if l.status == LicenseStatus.ACTIVE.value)
+        total_count = len(ent_licenses)
+
         sub_record = session.execute(
             select(CustomerSubscription).where(
                 CustomerSubscription.customer_id == acct.id,
@@ -1078,12 +1109,6 @@ def list_customers(
 
         if plan_filter and plan_filter.upper() != plan_name.upper():
             continue
-
-        ent_licenses = session.execute(
-            select(EntitlementLicense).where(EntitlementLicense.customer_id == acct.id)
-        ).scalars().all()
-        active_count = sum(1 for l in ent_licenses if l.status == LicenseStatus.ACTIVE.value)
-        total_count = len(ent_licenses)
 
         total_devices = session.execute(
             select(sa_func.count()).select_from(Device)

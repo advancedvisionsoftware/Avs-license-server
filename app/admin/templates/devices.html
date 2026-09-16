@@ -22,12 +22,13 @@
     </div>
 </div>
 
-<div class="avs-table-wrap">
-    <table class="avs-table">
+<div class="avs-table-wrap" style="overflow-x:auto; overflow-y:auto; max-height:70vh;">
+    <table class="avs-table table-responsive">
         <thead>
             <tr>
                 <th>Device Name</th>
                 <th>Fingerprint</th>
+                <th>MAC Address</th>
                 <th>Windows</th>
                 <th>App Version</th>
                 <th>Status</th>
@@ -94,6 +95,7 @@ function loadDevices() {
             tbody.innerHTML += `<tr>
                 <td title="${fullName}">${d.device_name || '—'}</td>
                 <td><small>${d.device_fingerprint}</small></td>
+                <td><small>${d.mac_address || '—'}</small></td>
                 <td>${d.windows_version || '—'}</td>
                 <td>${d.app_version || '—'}</td>
                 <td><span class="badge ${badge}">${d.status}</span></td>
