@@ -101,15 +101,11 @@ def _build_license_payload(license: EntitlementLicense) -> dict[str, Any]:
 def _to_customer_dict(license: EntitlementLicense) -> dict[str, Any]:
     """Convert to customer-safe dict (no private metadata).
 
-    Includes ``device_name`` — the PC currently activated with this key
-    (each purchased key activates exactly one device).
+    Includes ``device_names`` — the PCs activated with this key — plus
+    ``device_count``/``device_limit`` (one key covers seat_count PCs).
     """
-    device_name = None
-    devices = getattr(license, "devices", None)
-    if devices:
-        active = [d for d in devices if d.status == "active"]
-        if active:
-            device_name = active[0].device_name
+    devices = getattr(license, "devices", None) or []
+    active_names = [d.device_name for d in devices if d.status == "active" and d.device_name]
     return {
         "uuid": license.uuid,
         "license_key": license.license_key,
@@ -120,7 +116,8 @@ def _to_customer_dict(license: EntitlementLicense) -> dict[str, Any]:
         "issued_at": _iso(license.issued_at),
         "expires_at": _iso(license.expires_at),
         "signature": license.signature,
-        "device_name": device_name,
+        "device_names": active_names,
+        "device_count": len(active_names),
     }
 
 

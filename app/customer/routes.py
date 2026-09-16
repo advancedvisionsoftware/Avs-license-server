@@ -642,11 +642,11 @@ def desktop_auth(
     - All license keys (if PROFESSIONAL) with the device bound to each
 
     When ``device_fingerprint`` is supplied the device must be registered
-    to the account — or it is registered on the spot against a license
-    key (``license_key`` picks the key; otherwise the first key with a
-    free slot is used). If every key is already activated on another PC
-    the login is rejected with 403 — the app cannot run on unidentified
-    systems.
+    to the account — or it is registered on the spot against the
+    customer's license key (``license_key`` may be sent for validation).
+    The same key covers up to seat_count PCs; once every purchased seat
+    is in use the login is rejected with 403 — the app cannot run on
+    unidentified systems.
 
     This endpoint does NOT return JWT tokens. The desktop app
     should use the customer's account credentials to authenticate

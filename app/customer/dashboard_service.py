@@ -21,7 +21,7 @@ from app.models.entitlement_license import EntitlementLicense
 from app.models.device import Device
 from app.customer.entitlement_service import get_customer_edition_map
 from app.customer.subscription_service import get_subscription_summary
-from app.customer.device_service import get_customer_devices
+from app.customer.device_service import get_customer_devices, _get_device_limit
 
 
 def _utcnow(dt: datetime) -> datetime:
@@ -130,11 +130,11 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
             lic.product.name if lic.product else None,
         )
         product_code = lic.product.internal_code if lic.product else None
-        # PC currently activated with this key (1 key = 1 device)
-        bound_device = next(
-            (d.device_name for d in (lic.devices or []) if d.status == "active"),
-            None,
-        )
+        # PCs activated with this key (one key covers seat_count devices)
+        bound_devices = [
+            d.device_name for d in (lic.devices or [])
+            if d.status == "active" and d.device_name
+        ]
         licenses.append({
             "uuid": lic.uuid,
             "license_key": lic.license_key,
@@ -147,7 +147,9 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
             "issued_at": _utcnow(lic.issued_at).isoformat() if lic.issued_at else None,
             "expires_at": _utcnow(lic.expires_at).isoformat() if lic.expires_at else None,
             "signature": lic.signature,
-            "device_name": bound_device,
+            "device_names": bound_devices,
+            "device_count": len(bound_devices),
+            "device_limit": _get_device_limit(db, lic),
         })
 
     # ── Account Summary ──────────────────────────────────────
@@ -166,16 +168,14 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
     software_status = get_software_status(db, customer.id)
 
     # ── My License Section ───────────────────────────────────
-    from app.customer.device_service import _get_active_licenses, _get_device_limit, get_device_count
-    active_licenses = _get_active_licenses(db, customer.id)
+    from app.customer.device_service import _get_active_license, get_device_count
+    active_license = _get_active_license(db, customer.id)
     max_devices = 1
     active_device_count = 0
-    if active_licenses:
-        # Total seats = sum of per-key device limits (1 PC per key)
-        max_devices = sum(_get_device_limit(db, lic) for lic in active_licenses)
-        active_device_count = sum(
-            get_device_count(db, lic.id, active_only=True) for lic in active_licenses
-        )
+    if active_license is not None:
+        # Device limit = purchased seats on the single license key
+        max_devices = _get_device_limit(db, active_license)
+        active_device_count = get_device_count(db, active_license.id, active_only=True)
 
     my_license: dict[str, Any] = {
         "subscription_plan": sub_info["plan"],

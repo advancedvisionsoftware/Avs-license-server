@@ -72,8 +72,8 @@ def process_purchase(
       1. Creates a COMPLETED order
       2. Upgrades subscription FREE → PROFESSIONAL
       3. Creates/updates a PROFESSIONAL entitlement (seat_count = seats)
-      4. Issues one PROFESSIONAL license key per seat — 1 key = 1 PC
-         (issuance_type=AUTOMATIC_PURCHASE)
+      4. Issues ONE PROFESSIONAL license key that activates up to
+         ``seats`` devices (issuance_type=AUTOMATIC_PURCHASE)
       5. Writes an audit log
 
     Returns:
@@ -180,8 +180,8 @@ def process_purchase(
         db.add(entitlement)
         db.flush()
 
-    # ── 6. Issue licenses (AUTOMATIC_PURCHASE) ────────────────
-    # One license key per purchased seat — each key activates 1 PC.
+    # ── 6. Issue license (AUTOMATIC_PURCHASE) ─────────────────
+    # ONE key per purchase — it activates up to `seats` devices.
     existing_licenses = list(db.execute(
         select(EntitlementLicense).where(
             EntitlementLicense.customer_id == customer_id,
@@ -190,45 +190,45 @@ def process_purchase(
         ).order_by(EntitlementLicense.created_at.asc())
     ).scalars().all())
 
-    settings = get_settings()
     signer = LicenseSigner()
 
-    def _new_license_key() -> str:
-        for _ in range(10):
-            key = _generate_license_key(settings.LICENSE_KEY_PREFIX)
-            dup = db.execute(
-                select(EntitlementLicense).where(
-                    EntitlementLicense.license_key == key
-                )
-            ).scalar_one_or_none()
-            if dup is None:
-                return key
-        raise RuntimeError("Failed to generate unique license key after 10 attempts")
-
-    licenses: list[EntitlementLicense] = []
-    new_keys: list[str] = []
-
-    # Refresh existing active licenses — keeps keys stable on renewal
-    for lic in existing_licenses:
-        lic.edition = Edition.PROFESSIONAL.value
-        lic.entitlement_id = entitlement.id
-        lic.expires_at = expires_at
-        lic.activation_type = ActivationType.SUBSCRIPTION.value
-        lic.private_metadata = {
-            **(lic.private_metadata or {}),
+    if existing_licenses:
+        # Keep the first key, refresh it; revoke any extra keys so the
+        # single-key model stays consistent (1 key = N seats).
+        license = existing_licenses[0]
+        license.edition = Edition.PROFESSIONAL.value
+        license.entitlement_id = entitlement.id
+        license.expires_at = expires_at
+        license.activation_type = ActivationType.SUBSCRIPTION.value
+        license.private_metadata = {
+            **(license.private_metadata or {}),
             "issuance_type": LicenseIssuanceType.AUTOMATIC_PURCHASE.value,
             "order_id": str(order.id),
         }
-        lic.signature = signer.sign(_build_license_payload(lic))
-        lic.last_refreshed_at = now
-        licenses.append(lic)
-    db.flush()
+        license.signature = signer.sign(_build_license_payload(license))
+        license.last_refreshed_at = now
+        for extra in existing_licenses[1:]:
+            extra.status = LicenseStatus.REVOKED.value
+        db.flush()
+        issued = False
+    else:
+        # Generate unique license key
+        settings = get_settings()
+        for _ in range(10):
+            license_key = _generate_license_key(settings.LICENSE_KEY_PREFIX)
+            dup = db.execute(
+                select(EntitlementLicense).where(
+                    EntitlementLicense.license_key == license_key
+                )
+            ).scalar_one_or_none()
+            if dup is None:
+                break
+        else:
+            raise RuntimeError("Failed to generate unique license key after 10 attempts")
 
-    # Issue additional keys until the purchased seat count is covered
-    while len(licenses) < seats:
-        lic = EntitlementLicense(
+        license = EntitlementLicense(
             uuid=str(_uuid.uuid4()),
-            license_key=_new_license_key(),
+            license_key=license_key,
             customer_id=customer_id,
             entitlement_id=entitlement.id,
             product_id=product.id,
@@ -251,14 +251,10 @@ def process_purchase(
                 "entitlement_uuid": entitlement.uuid,
             },
         )
-        lic.signature = signer.sign(_build_license_payload(lic))
-        db.add(lic)
+        license.signature = signer.sign(_build_license_payload(license))
+        db.add(license)
         db.flush()
-        licenses.append(lic)
-        new_keys.append(lic.license_key)
-
-    license = licenses[0]
-    issued = len(new_keys) > 0
+        issued = True
 
     # Link order to subscription and license
     order.subscription_id = new_sub.id
@@ -288,8 +284,8 @@ def process_purchase(
     db.commit()
 
     log.info(
-        "Purchase completed: customer=%s, order=%s, seats=%s, keys=%s, new_keys=%s",
-        customer_id, order.id, seats, len(licenses), len(new_keys),
+        "Purchase completed: customer=%s, order=%s, seats=%s, license=%s, issued=%s",
+        customer_id, order.id, seats, license.license_key, issued,
     )
 
     # ── Send emails ────────────────────────────────────────────
@@ -307,10 +303,10 @@ def process_purchase(
         order_date_str, "Annual subscription",
         next_billing_date=license_expires_str,
     )
-    for key in new_keys:
+    if issued:
         send_license_issued(
             customer.email, customer.first_name,
-            key, license.edition, license_expires_str,
+            license.license_key, license.edition, license_expires_str,
         )
 
     return {
@@ -335,16 +331,6 @@ def process_purchase(
             "issuance_type": license.issuance_type,
             "expires_at": license.expires_at.isoformat() if license.expires_at else None,
         },
-        "licenses": [
-            {
-                "uuid": lic.uuid,
-                "license_key": lic.license_key,
-                "edition": lic.edition,
-                "status": lic.status,
-                "expires_at": lic.expires_at.isoformat() if lic.expires_at else None,
-            }
-            for lic in licenses
-        ],
         "seats": seats,
         "issued": issued,
     }
@@ -413,23 +399,20 @@ def renew_subscription(
         entitlement.valid_until = new_expires
         db.flush()
 
-    # Update expiry and re-sign ALL active license keys (multi-seat)
-    active_licenses = list(db.execute(
+    # Update license expiry and re-sign
+    license = db.execute(
         select(EntitlementLicense).where(
             EntitlementLicense.customer_id == customer_id,
             EntitlementLicense.status == LicenseStatus.ACTIVE.value,
         )
-    ).scalars().all())
+    ).scalar_one_or_none()
 
-    license = None
-    if active_licenses:
+    if license is not None:
+        license.expires_at = new_expires
         signer = LicenseSigner()
-        for lic in active_licenses:
-            lic.expires_at = new_expires
-            lic.signature = signer.sign(_build_license_payload(lic))
-            lic.last_refreshed_at = now
+        license.signature = signer.sign(_build_license_payload(license))
+        license.last_refreshed_at = now
         db.flush()
-        license = active_licenses[0]
 
     # Create renewal order
     product = db.get(Product, license.product_id) if license else None
