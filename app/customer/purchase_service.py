@@ -149,6 +149,7 @@ def process_purchase(
         existing_ent.source = EntitlementSource.PURCHASE.value
         existing_ent.activation_type = ActivationType.SUBSCRIPTION.value
         existing_ent.valid_until = expires_at
+        existing_ent.seat_count = seats
         existing_ent.order_id = str(order.id)
         existing_ent.subscription_id = str(new_sub.id)
         db.flush()
@@ -163,6 +164,7 @@ def process_purchase(
             activation_type=ActivationType.SUBSCRIPTION.value,
             valid_from=now,
             valid_until=expires_at,
+            seat_count=seats,
             order_id=str(order.id),
             subscription_id=str(new_sub.id),
         )

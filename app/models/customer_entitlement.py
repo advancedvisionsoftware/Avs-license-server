@@ -100,6 +100,11 @@ class CustomerEntitlement(Base):
     auto_renew: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    # Number of devices (seats) this entitlement covers — set from the
+    # Stripe checkout quantity for multi-license purchases (1/2/3/5 PCs).
+    seat_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
     subscription_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     order_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

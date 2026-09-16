@@ -64,6 +64,7 @@ def _entitlement_to_dict(e: CustomerEntitlement, product: Product | None = None)
         "valid_from": _utcnow(e.valid_from).isoformat() if e.valid_from else None,
         "valid_until": _utcnow(e.valid_until).isoformat() if e.valid_until else None,
         "auto_renew": e.auto_renew,
+        "seat_count": e.seat_count,
         "subscription_id": e.subscription_id,
         "order_id": e.order_id,
         "created_at": _utcnow(e.created_at).isoformat() if e.created_at else None,
@@ -88,6 +89,7 @@ def _to_customer_response(e: CustomerEntitlement, product: Product | None = None
         "valid_from": _utcnow(e.valid_from).isoformat() if e.valid_from else None,
         "valid_until": _utcnow(e.valid_until).isoformat() if e.valid_until else None,
         "auto_renew": e.auto_renew,
+        "seat_count": e.seat_count,
     }
 
 

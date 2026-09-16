@@ -85,6 +85,7 @@ class CustomerEntitlementResponse(BaseModel):
     valid_from: datetime
     valid_until: datetime | None
     auto_renew: bool
+    seat_count: int = 1
 
 
 class CustomerEntitlementListResponse(BaseModel):

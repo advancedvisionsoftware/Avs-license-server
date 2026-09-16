@@ -93,30 +93,37 @@ def _find_customer_by_stripe_id(db: Session, stripe_customer_id: str | None) -> 
     ).scalar_one_or_none()
 
 
-def _interval_from_session(session_obj: dict) -> tuple[int, str]:
-    """Return (duration_days, plan_label) for a checkout session.
+def _interval_from_session(session_obj: dict) -> tuple[int, str, int]:
+    """Return (duration_days, plan_label, seats) for a checkout session.
 
     Uses the purchased price ID when configured; falls back to amount.
+    ``seats`` is the line-item quantity — 1 unless the customer bought
+    multiple licenses via Stripe adjustable quantity.
     """
     settings = get_settings()
     price_id = None
+    seats = 1
     try:
         line_items = stripe.checkout.Session.list_line_items(session_obj["id"], limit=1)
         if line_items.data:
             price_id = line_items.data[0].price.id
+            seats = int(line_items.data[0].quantity or 1)
     except Exception as exc:  # noqa: BLE001
         log.warning("Could not list line items for session %s: %s", session_obj.get("id"), exc)
 
+    if seats < 1:
+        seats = 1
+
     if price_id and settings.STRIPE_PRICE_MONTHLY and price_id == settings.STRIPE_PRICE_MONTHLY:
-        return 31, "Professional (Monthly)"
+        return 31, "Professional (Monthly)", seats
     if price_id and settings.STRIPE_PRICE_YEARLY and price_id == settings.STRIPE_PRICE_YEARLY:
-        return 365, "Professional (Annual)"
+        return 365, "Professional (Annual)", seats
 
     # Fallback: infer from charged amount (cents)
     amount_cents = session_obj.get("amount_total") or 0
     if amount_cents < 1000:  # under $10 → monthly
-        return 31, "Professional (Monthly)"
-    return 365, "Professional (Annual)"
+        return 31, "Professional (Monthly)", seats
+    return 365, "Professional (Annual)", seats
 
 
 def _handle_checkout_completed(db: Session, session_obj: dict) -> None:
@@ -138,7 +145,7 @@ def _handle_checkout_completed(db: Session, session_obj: dict) -> None:
         log.error("No customer found for Stripe session %s", session_id)
         return
 
-    duration_days, plan_label = _interval_from_session(session_obj)
+    duration_days, plan_label, seats = _interval_from_session(session_obj)
     amount = (session_obj.get("amount_total") or 0) / 100.0
     currency = (session_obj.get("currency") or "usd").upper()
 
@@ -152,10 +159,11 @@ def _handle_checkout_completed(db: Session, session_obj: dict) -> None:
             payment_provider="STRIPE",
             transaction_id=session_id,
             duration_days=duration_days,
+            seats=seats,
         )
     except ValueError as exc:
         if "already on PROFESSIONAL" in str(exc):
-            # Repeat purchase → treat as renewal
+            # Repeat purchase → treat as renewal (keeps existing seat count)
             result = renew_subscription(
                 db,
                 customer.id,
@@ -175,13 +183,13 @@ def _handle_checkout_completed(db: Session, session_obj: dict) -> None:
         order.notes = (
             f"stripe_customer={session_obj.get('customer')};"
             f"stripe_subscription={session_obj.get('subscription')};"
-            f"plan={plan_label}"
+            f"plan={plan_label};seats={seats}"
         )
         db.commit()
 
     log.info(
-        "Stripe purchase provisioned: customer=%s, session=%s, plan=%s",
-        customer.id, session_id, plan_label,
+        "Stripe purchase provisioned: customer=%s, session=%s, plan=%s, seats=%s",
+        customer.id, session_id, plan_label, seats,
     )
     return result
 

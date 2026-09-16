@@ -67,10 +67,19 @@ def _get_active_license(db: Session, customer_id: str) -> EntitlementLicense | N
 
 
 def _get_device_limit(db: Session, license: EntitlementLicense) -> int:
-    """Get the device limit for the license's product.
+    """Get the device limit for the license.
 
-    Falls back to the global setting 'default_activation_limit' (default 1).
+    Priority: the entitlement's purchased seat_count (multi-license
+    purchases) → the product's max_devices → the global
+    'default_activation_limit' setting (default 1).
     """
+    # Per-purchase seats (set from Stripe checkout quantity)
+    if license.entitlement_id is not None:
+        from app.models.customer_entitlement import CustomerEntitlement
+        entitlement = db.get(CustomerEntitlement, license.entitlement_id)
+        if entitlement is not None and entitlement.seat_count and entitlement.seat_count > 0:
+            return entitlement.seat_count
+
     product = db.get(Product, license.product_id)
     if product is not None and product.max_devices is not None and product.max_devices > 0:
         return product.max_devices
