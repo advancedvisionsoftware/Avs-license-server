@@ -100,7 +100,7 @@ def email_verification_template(first_name: str, token: str) -> str:
 
 
 def password_reset_template(first_name: str, token: str) -> str:
-    reset_url = f"{_settings.WEBSITE_URL}/forgot-password?token={token}"
+    reset_url = f"{_settings.WEBSITE_URL}/reset-password?token={token}"
     return _base_template("Reset Your Password", f"""
     <h2>Password Reset Request</h2>
     <p>Hi {first_name}, we received a request to reset your password.</p>
@@ -206,16 +206,16 @@ def subscription_expiration_template(
     plan: str,
     expires_at: str,
 ) -> str:
-    return _base_template("Subscription Expiring Soon", f"""
-    <h2>Your Subscription is Expiring Soon</h2>
-    <p>Hi {first_name}, this is a reminder that your AVS AI Shield subscription will expire soon.</p>
+    return _base_template("Subscription Ended", f"""
+    <h2>Your Subscription Has Ended</h2>
+    <p>Hi {first_name}, your AVS AI Shield subscription has ended.</p>
     <div class="info-box">
       <p><strong>Plan:</strong> {plan}</p>
-      <p><strong>Expiry Date:</strong> {expires_at}</p>
+      <p><strong>Ended On:</strong> {expires_at}</p>
     </div>
-    <p>To continue enjoying Professional features, please renew your subscription before the expiry date.</p>
+    <p>Your account has reverted to the Free plan — you still have access to Junk Cleaner, Registry Cleaner, and Startup Manager.</p>
+    <p>To restore Professional features, renew your subscription any time.</p>
     <a href="{_settings.WEBSITE_URL}/pricing" class="btn">Renew Now</a>
-    <p>If you do not renew, your account will revert to the Free plan. You will retain access to Junk Cleaner, Registry Cleaner, and Startup Manager.</p>
     """)
 
 

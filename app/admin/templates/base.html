@@ -459,9 +459,14 @@
             <div class="avs-sidebar-section">Insights</div>
             <a class="avs-nav-item" href="/admin/audit"><i class="bi bi-shield-check"></i> Audit Logs</a>
             <a class="avs-nav-item" href="/admin/search"><i class="bi bi-search"></i> Search</a>
+            {% if request.session.get('admin_role', 'admin') == 'admin' %}
+            <div class="avs-sidebar-section">Access</div>
+            <a class="avs-nav-item" href="/admin/users"><i class="bi bi-person-gear"></i> Admin Users</a>
+            {% endif %}
         </nav>
         <div class="avs-sidebar-footer">
             <a class="avs-nav-item" href="/admin/settings"><i class="bi bi-gear-fill"></i> Settings</a>
+            <a class="avs-nav-item" href="/admin/change-password"><i class="bi bi-key"></i> Change Password</a>
             <a class="avs-nav-item" href="#" onclick="document.getElementById('logoutForm').submit(); return false;" style="color: var(--avs-danger);"><i class="bi bi-box-arrow-right"></i> Logout</a>
         </div>
     </aside>
@@ -486,10 +491,10 @@
                 <button class="avs-icon-btn" onclick="toggleTheme()" title="Toggle theme" id="themeToggle"><i class="bi bi-moon-stars-fill"></i></button>
                 <a class="avs-icon-btn" href="/admin/settings" title="Settings"><i class="bi bi-gear"></i></a>
                 <div class="avs-topbar-profile">
-                    <div class="avs-avatar">AD</div>
+                    <div class="avs-avatar">{{ (request.session.get('admin_username', 'A')[:2] | upper) }}</div>
                     <div class="info d-none d-md-block">
-                        <div class="name">Admin</div>
-                        <div class="role">Administrator</div>
+                        <div class="name">{{ request.session.get('admin_username', 'Admin') }}</div>
+                        <div class="role">{{ request.session.get('admin_role', 'admin') | capitalize }}</div>
                     </div>
                 </div>
             </div>

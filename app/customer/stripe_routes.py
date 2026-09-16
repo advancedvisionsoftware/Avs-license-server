@@ -327,6 +327,14 @@ def _handle_subscription_deleted(db: Session, subscription: dict) -> None:
     db.commit()
     log.info("Customer %s downgraded to FREE (subscription %s deleted)", customer.id, subscription.get("id"))
 
+    # Notify the customer their paid subscription has ended
+    from app.customer.email_service import send_subscription_expiration
+    send_subscription_expiration(
+        customer.email, customer.first_name,
+        plan=SubscriptionPlan.PROFESSIONAL.value,
+        expires_at=now.strftime("%B %d, %Y"),
+    )
+
 
 @router.post(
     "/stripe",

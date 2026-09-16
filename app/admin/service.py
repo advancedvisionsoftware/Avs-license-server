@@ -2924,6 +2924,14 @@ def expire_subscription(session: Session, customer_id: str) -> dict[str, Any]:
         metadata={"customer_id": customer_id, "old_status": old_status},
     )
     session.commit()
+
+    # Notify the customer their subscription has ended
+    from app.customer.email_service import send_subscription_expiration
+    send_subscription_expiration(
+        acct.email, acct.first_name,
+        plan=sub.plan,
+        expires_at=datetime.now(timezone.utc).strftime("%B %d, %Y"),
+    )
     return {"success": True, "customer_id": customer_id, "subscription_id": sub.id, "status": "EXPIRED"}
 
 

@@ -15,12 +15,23 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.admin import service as admin_service
-from app.admin.auth import is_authenticated
+from app.admin.auth import (
+    admin_write_guard,
+    authenticate,
+    current_role,
+    is_authenticated,
+    require_role,
+    start_session,
+)
 from app.database.dependencies import get_db
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
-router = APIRouter(prefix="/admin", tags=["Admin Portal"])
+router = APIRouter(
+    prefix="/admin",
+    tags=["Admin Portal"],
+    dependencies=[Depends(admin_write_guard)],
+)
 
 # ── Auth pages ──────────────────────────────────────────────
 
@@ -38,9 +49,9 @@ async def admin_login_submit(
     username: str = Form(...),
     password: str = Form(...),
 ):
-    from app.admin.auth import verify_credentials
-    if verify_credentials(username, password):
-        request.session["admin_authed"] = True
+    user = authenticate(username.strip(), password)
+    if user is not None:
+        start_session(request, user)
         return RedirectResponse(url="/admin/", status_code=302)
     return templates.TemplateResponse(
         request=request,
@@ -85,6 +96,196 @@ async def admin_audit_page(request: Request):
     if not is_authenticated(request):
         return RedirectResponse(url="/admin/login", status_code=302)
     return templates.TemplateResponse(request=request, name="audit.html")
+
+
+@router.get("/users", response_class=HTMLResponse)
+async def admin_users_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    if current_role(request) != "admin":
+        return RedirectResponse(url="/admin/", status_code=302)
+    return templates.TemplateResponse(request=request, name="users.html")
+
+
+@router.get("/change-password", response_class=HTMLResponse)
+async def admin_change_password_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="change_password.html")
+
+
+# ── API: Admin Users & Password ─────────────────────────────
+
+
+@router.get("/api/users")
+async def api_list_admin_users(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    require_role(request, "admin")
+    from app.models.admin_user import AdminUser
+    from sqlalchemy import select
+    users = db.execute(
+        select(AdminUser).order_by(AdminUser.created_at.asc())
+    ).scalars().all()
+    return JSONResponse({
+        "users": [
+            {
+                "id": u.id,
+                "username": u.username,
+                "email": u.email,
+                "display_name": u.display_name,
+                "role": u.role,
+                "is_active": u.is_active,
+                "last_login": u.last_login.isoformat() if u.last_login else None,
+                "created_at": u.created_at.isoformat() if u.created_at else None,
+            }
+            for u in users
+        ]
+    })
+
+
+@router.post("/api/users")
+async def api_create_admin_user(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    require_role(request, "admin")
+    from app.customer.security import hash_password
+    from app.models.admin_user import AdminRole, AdminUser
+    from sqlalchemy import select
+
+    form = await request.form()
+    username = (form.get("username") or "").strip()
+    password = form.get("password") or ""
+    role = (form.get("role") or "viewer").strip()
+    email = (form.get("email") or "").strip() or None
+    display_name = (form.get("display_name") or "").strip() or None
+
+    if not username or len(username) < 3:
+        raise HTTPException(status_code=400, detail="Username must be at least 3 characters.")
+    if len(password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters.")
+    if role not in {r.value for r in AdminRole}:
+        raise HTTPException(status_code=400, detail="Invalid role.")
+
+    existing = db.execute(
+        select(AdminUser).where(AdminUser.username == username)
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Username already exists.")
+
+    user = AdminUser(
+        username=username,
+        email=email,
+        display_name=display_name,
+        password_hash=hash_password(password),
+        role=role,
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
+    return JSONResponse({"success": True, "id": user.id}, status_code=201)
+
+
+@router.put("/api/users/{user_id}/role")
+async def api_update_admin_role(
+    request: Request,
+    user_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    require_role(request, "admin")
+    from app.models.admin_user import AdminRole, AdminUser
+
+    form = await request.form()
+    role = (form.get("role") or "").strip()
+    if role not in {r.value for r in AdminRole}:
+        raise HTTPException(status_code=400, detail="Invalid role.")
+    if user_id == request.session.get("admin_user_id"):
+        raise HTTPException(status_code=400, detail="You cannot change your own role.")
+
+    user = db.get(AdminUser, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    user.role = role
+    db.commit()
+    return JSONResponse({"success": True, "role": role})
+
+
+@router.post("/api/users/{user_id}/reset-password")
+async def api_admin_reset_password(
+    request: Request,
+    user_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    require_role(request, "admin")
+    from app.customer.security import hash_password
+    from app.models.admin_user import AdminUser
+
+    form = await request.form()
+    new_password = form.get("new_password") or ""
+    if len(new_password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters.")
+
+    user = db.get(AdminUser, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    user.password_hash = hash_password(new_password)
+    db.commit()
+    return JSONResponse({"success": True})
+
+
+@router.post("/api/users/{user_id}/toggle-active")
+async def api_toggle_admin_user(
+    request: Request,
+    user_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    require_role(request, "admin")
+    from app.models.admin_user import AdminUser
+
+    if user_id == request.session.get("admin_user_id"):
+        raise HTTPException(status_code=400, detail="You cannot deactivate your own account.")
+    user = db.get(AdminUser, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    user.is_active = not user.is_active
+    db.commit()
+    return JSONResponse({"success": True, "is_active": user.is_active})
+
+
+@router.post("/api/change-password")
+async def api_admin_change_password(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from app.customer.security import hash_password, verify_password
+    from app.models.admin_user import AdminUser
+    from sqlalchemy import select
+
+    form = await request.form()
+    current = form.get("current_password") or ""
+    new = form.get("new_password") or ""
+    if len(new) < 8:
+        raise HTTPException(status_code=400, detail="New password must be at least 8 characters.")
+
+    user_id = request.session.get("admin_user_id")
+    user = db.get(AdminUser, user_id) if user_id else None
+    if user is None:
+        # Legacy session without a user id — look up by username
+        username = request.session.get("admin_username")
+        user = db.execute(
+            select(AdminUser).where(AdminUser.username == username)
+        ).scalar_one_or_none() if username else None
+    if user is None:
+        raise HTTPException(status_code=404, detail="Admin user not found.")
+    if not verify_password(current, user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+    user.password_hash = hash_password(new)
+    db.commit()
+    return JSONResponse({"success": True})
 
 
 # ── API: Dashboard ──────────────────────────────────────────

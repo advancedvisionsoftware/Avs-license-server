@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% block title %}Admin Users — AVS Admin{% endblock %}
+
+{% block content %}
+<div id="alertContainer"></div>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h4 class="mb-0">Admin Users</h4>
+        <small class="text-muted">Manage who can access this portal and what they can change.</small>
+    </div>
+    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addUserModal">
+        <i class="bi bi-person-plus"></i> Add User
+    </button>
+</div>
+
+<div class="avs-card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Username</th>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th>Last Login</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody id="usersBody">
+                <tr><td colspan="7" class="text-center text-muted py-4">Loading…</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="avs-card mt-3">
+    <h6 class="mb-2"><i class="bi bi-shield-lock"></i> Role permissions</h6>
+    <div class="row small text-muted">
+        <div class="col-md-4"><strong class="text-danger">admin</strong> — full access: all pages, all changes, user management.</div>
+        <div class="col-md-4"><strong class="text-warning">support</strong> — view everything; can add customer notes, reset customer passwords, rename/disable devices, reset license devices.</div>
+        <div class="col-md-4"><strong class="text-info">viewer</strong> — read-only access to all pages and data.</div>
+    </div>
+</div>
+
+<!-- Add User Modal -->
+<div class="modal fade" id="addUserModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Add Admin User</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Username *</label>
+                    <input type="text" class="form-control" id="newUsername" autocomplete="off">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Display Name</label>
+                    <input type="text" class="form-control" id="newDisplayName" autocomplete="off">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Email</label>
+                    <input type="email" class="form-control" id="newEmail" autocomplete="off">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Password * (min 8 chars)</label>
+                    <input type="password" class="form-control" id="newPassword" autocomplete="new-password">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Role</label>
+                    <select class="form-select" id="newRole">
+                        <option value="viewer">viewer — read only</option>
+                        <option value="support">support — limited changes</option>
+                        <option value="admin">admin — full access</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="createUser()">Create User</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Reset Password Modal -->
+<div class="modal fade" id="resetModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Reset Password</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted small">Set a new password for <strong id="resetUsername"></strong>.</p>
+                <input type="password" class="form-control" id="resetPassword" placeholder="New password (min 8 chars)" autocomplete="new-password">
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="submitReset()">Reset Password</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let resetTarget = null;
+
+function showAlert(msg, type) {
+    document.getElementById('alertContainer').innerHTML =
+        `<div class="alert alert-${type} alert-dismissible fade show">${msg}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>`;
+}
+
+function roleBadge(role) {
+    const cls = role === 'admin' ? 'danger' : role === 'support' ? 'warning' : 'info';
+    return `<span class="badge bg-${cls}">${role}</span>`;
+}
+
+async function loadUsers() {
+    const res = await fetch('/admin/api/users');
+    if (!res.ok) { showAlert('Failed to load users.', 'danger'); return; }
+    const data = await res.json();
+    const body = document.getElementById('usersBody');
+    if (!data.users.length) {
+        body.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">No admin users.</td></tr>';
+        return;
+    }
+    body.innerHTML = data.users.map(u => `
+        <tr>
+            <td><strong>${u.username}</strong></td>
+            <td>${u.display_name || '—'}</td>
+            <td>${u.email || '—'}</td>
+            <td>
+                <select class="form-select form-select-sm" style="width:auto" onchange="changeRole('${u.id}', this.value)">
+                    ${['admin','support','viewer'].map(r => `<option value="${r}" ${r===u.role?'selected':''}>${r}</option>`).join('')}
+                </select>
+            </td>
+            <td>${u.is_active ? '<span class="badge bg-success">active</span>' : '<span class="badge bg-secondary">disabled</span>'}</td>
+            <td><small class="text-muted">${u.last_login ? new Date(u.last_login).toLocaleString() : 'never'}</small></td>
+            <td class="text-end">
+                <button class="btn btn-sm btn-outline-secondary" onclick="openReset('${u.id}','${u.username}')" title="Reset password"><i class="bi bi-key"></i></button>
+                <button class="btn btn-sm btn-outline-${u.is_active ? 'danger' : 'success'}" onclick="toggleActive('${u.id}')" title="${u.is_active ? 'Deactivate' : 'Activate'}">
+                    <i class="bi bi-${u.is_active ? 'person-x' : 'person-check'}"></i>
+                </button>
+            </td>
+        </tr>`).join('');
+}
+
+async function createUser() {
+    const fd = new FormData();
+    fd.append('username', document.getElementById('newUsername').value);
+    fd.append('display_name', document.getElementById('newDisplayName').value);
+    fd.append('email', document.getElementById('newEmail').value);
+    fd.append('password', document.getElementById('newPassword').value);
+    fd.append('role', document.getElementById('newRole').value);
+    const res = await fetch('/admin/api/users', { method: 'POST', body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+        bootstrap.Modal.getInstance(document.getElementById('addUserModal')).hide();
+        showAlert('User created.', 'success');
+        loadUsers();
+    } else {
+        showAlert(data.detail || 'Failed to create user.', 'danger');
+    }
+}
+
+async function changeRole(id, role) {
+    const fd = new FormData();
+    fd.append('role', role);
+    const res = await fetch(`/admin/api/users/${id}/role`, { method: 'PUT', body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) showAlert('Role updated.', 'success');
+    else { showAlert(data.detail || 'Failed to update role.', 'danger'); loadUsers(); }
+}
+
+function openReset(id, username) {
+    resetTarget = id;
+    document.getElementById('resetUsername').textContent = username;
+    document.getElementById('resetPassword').value = '';
+    new bootstrap.Modal(document.getElementById('resetModal')).show();
+}
+
+async function submitReset() {
+    const fd = new FormData();
+    fd.append('new_password', document.getElementById('resetPassword').value);
+    const res = await fetch(`/admin/api/users/${resetTarget}/reset-password`, { method: 'POST', body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+        bootstrap.Modal.getInstance(document.getElementById('resetModal')).hide();
+        showAlert('Password reset.', 'success');
+    } else {
+        showAlert(data.detail || 'Failed to reset password.', 'danger');
+    }
+}
+
+async function toggleActive(id) {
+    const res = await fetch(`/admin/api/users/${id}/toggle-active`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) { showAlert(data.is_active ? 'User activated.' : 'User deactivated.', 'success'); loadUsers(); }
+    else showAlert(data.detail || 'Failed to update user.', 'danger');
+}
+
+loadUsers();
+</script>
+{% endblock %}
