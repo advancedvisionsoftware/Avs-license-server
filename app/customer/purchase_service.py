@@ -366,6 +366,51 @@ def renew_subscription(
     if customer is None:
         raise ValueError(f"Customer {customer_id} not found")
 
+    # Idempotency — Stripe delivers webhooks at-least-once, so the same
+    # invoice.payment_succeeded (or repeat-checkout) event may arrive more
+    # than once. Without this guard, a duplicate delivery would extend
+    # expires_at by another full billing period and re-send the renewal
+    # email each time it retries.
+    if transaction_id is not None:
+        existing_order = db.execute(
+            select(Order).where(Order.transaction_id == transaction_id)
+        ).scalar_one_or_none()
+        if existing_order is not None:
+            log.info(
+                "Duplicate renewal event %s for customer %s — already processed, skipping",
+                transaction_id, customer_id,
+            )
+            sub = db.execute(
+                select(CustomerSubscription).where(
+                    CustomerSubscription.customer_id == customer_id,
+                    CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
+                )
+            ).scalar_one_or_none()
+            license = db.execute(
+                select(EntitlementLicense).where(
+                    EntitlementLicense.customer_id == customer_id,
+                    EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+                )
+            ).scalar_one_or_none()
+            return {
+                "subscription": {
+                    "plan": sub.plan if sub else None,
+                    "status": sub.status if sub else None,
+                    "expires_at": sub.expires_at.isoformat() if sub and sub.expires_at else None,
+                },
+                "license": {
+                    "license_key": license.license_key if license else None,
+                    "expires_at": license.expires_at.isoformat() if license and license.expires_at else None,
+                    "status": license.status if license else None,
+                } if license else None,
+                "order": {
+                    "id": existing_order.id,
+                    "uuid": existing_order.uuid,
+                    "status": existing_order.status,
+                },
+                "duplicate": True,
+            }
+
     sub = db.execute(
         select(CustomerSubscription).where(
             CustomerSubscription.customer_id == customer_id,
@@ -390,6 +435,8 @@ def renew_subscription(
 
     new_expires = base + timedelta(days=duration_days)
     sub.expires_at = new_expires
+    # Payment succeeded — clear any PAST_DUE flag left by a failed attempt
+    sub.payment_status = None
     db.flush()
 
     # Update entitlement

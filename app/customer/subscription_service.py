@@ -76,6 +76,7 @@ def get_subscription_summary(db: Session, customer_id: str) -> dict[str, Any]:
     return {
         "plan": plan,
         "status": status,
+        "payment_status": sub.payment_status if sub is not None else None,
         "started_at": _iso(started_at),
         "expires_at": _iso(expires_at),
     }

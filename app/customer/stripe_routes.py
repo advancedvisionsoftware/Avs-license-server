@@ -10,6 +10,7 @@ Flow:
 
 Also handles:
     invoice.payment_succeeded (subscription_cycle) → renew subscription
+    invoice.payment_failed                       → flag PAST_DUE + notify
     customer.subscription.deleted                  → downgrade to FREE
 
 Endpoint:
@@ -227,6 +228,82 @@ def _handle_invoice_paid(db: Session, invoice: dict) -> None:
         log.warning("Renewal skipped for customer %s: %s", customer.id, exc)
 
 
+def _handle_invoice_failed(db: Session, invoice: dict) -> None:
+    """Flag the subscription PAST_DUE and notify the customer.
+
+    Stripe fires this each time a renewal charge fails and retries on its
+    own schedule. We keep the subscription ACTIVE (access continues during
+    the retry window) but mark ``payment_status='PAST_DUE'`` so the portal
+    can warn the user. If Stripe exhausts retries it sends
+    ``customer.subscription.deleted``, which performs the actual downgrade.
+
+    The dunning email is sent once per invoice — Stripe may deliver the
+    same failure event multiple times.
+    """
+    if not invoice.get("subscription"):
+        return  # one-off invoice failure — nothing to flag
+
+    customer = _find_customer_by_stripe_id(db, invoice.get("customer"))
+    if customer is None:
+        log.error("No customer for failed Stripe invoice %s", invoice.get("id"))
+        return
+
+    sub = db.execute(
+        select(CustomerSubscription).where(
+            CustomerSubscription.customer_id == customer.id,
+            CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+    if sub is None or sub.plan != SubscriptionPlan.PROFESSIONAL.value:
+        return
+
+    invoice_id = invoice.get("id")
+    already_notified = db.execute(
+        select(AuditLog).where(
+            AuditLog.action == "customer.subscription.payment_failed",
+            AuditLog.entity_id == customer.id,
+            AuditLog.metadata_["stripe_invoice_id"].as_string() == invoice_id,
+        )
+    ).first() is not None
+
+    sub.payment_status = "PAST_DUE"
+    db.add(AuditLog(
+        action="customer.subscription.payment_failed",
+        entity_type="customer",
+        entity_id=customer.id,
+        description=(
+            f"Renewal payment failed for customer {customer.email} "
+            f"(Stripe invoice {invoice_id}) — subscription marked PAST_DUE"
+        ),
+        performed_by="stripe_webhook",
+        metadata_={
+            "stripe_invoice_id": invoice_id,
+            "stripe_subscription_id": invoice.get("subscription"),
+            "attempt_count": invoice.get("attempt_count"),
+            "next_payment_attempt": invoice.get("next_payment_attempt"),
+        },
+    ))
+    db.commit()
+    log.warning(
+        "Payment failed for customer %s (invoice %s, attempt %s) — marked PAST_DUE",
+        customer.id, invoice_id, invoice.get("attempt_count"),
+    )
+
+    if already_notified:
+        log.info("Dunning email already sent for invoice %s — skipping", invoice_id)
+        return
+
+    from app.customer.email_service import send_payment_failed
+    amount = (invoice.get("amount_due") or 0) / 100.0
+    currency = (invoice.get("currency") or "usd").upper()
+    send_payment_failed(
+        customer.email, customer.first_name,
+        plan=SubscriptionPlan.PROFESSIONAL.value,
+        amount=amount,
+        currency=currency,
+    )
+
+
 def _handle_subscription_updated(db: Session, subscription: dict) -> None:
     """Sync seat_count when the Stripe subscription quantity changes.
 
@@ -379,6 +456,8 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
             _handle_checkout_completed(db, obj)
         elif event_type == "invoice.payment_succeeded":
             _handle_invoice_paid(db, obj)
+        elif event_type == "invoice.payment_failed":
+            _handle_invoice_failed(db, obj)
         elif event_type == "customer.subscription.updated":
             _handle_subscription_updated(db, obj)
         elif event_type == "customer.subscription.deleted":

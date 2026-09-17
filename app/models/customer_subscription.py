@@ -71,6 +71,13 @@ class CustomerSubscription(Base):
     ended_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True,
     )
+    # Dunning state — set to "PAST_DUE" by the invoice.payment_failed
+    # webhook while Stripe retries the charge. Kept separate from
+    # ``status`` so the customer keeps Professional access during the
+    # retry window; cleared on the next successful payment.
+    payment_status: Mapped[str | None] = mapped_column(
+        String(20), nullable=True,
+    )
     upgrade_reason: Mapped[str | None] = mapped_column(
         String(255), nullable=True,
     )

@@ -25,6 +25,7 @@ class CustomerSummary(BaseModel):
     last_login: datetime | None
     plan: str = "FREE"
     plan_status: str = "ACTIVE"
+    payment_status: str | None = None
     plan_started_at: datetime | None = None
     plan_expires_at: datetime | None = None
 

@@ -221,6 +221,26 @@ def subscription_expiration_template(
     """)
 
 
+def payment_failed_template(
+    first_name: str,
+    plan: str,
+    amount: float,
+    currency: str,
+) -> str:
+    return _base_template("Payment Failed", f"""
+    <h2>We Couldn't Process Your Payment</h2>
+    <p>Hi {first_name}, the renewal payment for your AVS AI Shield subscription didn't go through.</p>
+    <div class="info-box">
+      <p><strong>Plan:</strong> {plan}</p>
+      <p><strong>Amount Due:</strong> {currency} {amount:.2f}</p>
+    </div>
+    <p>Don't worry — your Professional features are still active. We'll automatically retry the payment over the next few days.</p>
+    <p>To avoid interruption, please update your payment method from the customer portal.</p>
+    <a href="{_settings.WEBSITE_URL}/settings" class="btn">Update Payment Method</a>
+    <p>If you have any questions, contact <a href="mailto:billing@avsshield.com">billing@avsshield.com</a>.</p>
+    """)
+
+
 def refund_template(
     first_name: str,
     amount: float,
@@ -438,6 +458,20 @@ def send_subscription_expiration(
         to_email,
         "Subscription Expiring Soon — AVS AI Shield",
         subscription_expiration_template(first_name, plan, expires_at),
+    )
+
+
+def send_payment_failed(
+    to_email: str,
+    first_name: str,
+    plan: str,
+    amount: float,
+    currency: str,
+) -> None:
+    _send_email(
+        to_email,
+        "Payment Failed — Action Needed — AVS AI Shield",
+        payment_failed_template(first_name, plan, amount, currency),
     )
 
 

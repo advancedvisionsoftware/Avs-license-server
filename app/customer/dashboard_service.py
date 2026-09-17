@@ -63,6 +63,7 @@ def get_dashboard(db: Session, customer: CustomerAccount) -> dict[str, Any]:
         "last_login": _utcnow(customer.last_login).isoformat() if customer.last_login else None,
         "plan": sub_info["plan"],
         "plan_status": sub_info["status"],
+        "payment_status": sub_info["payment_status"],
         "plan_started_at": sub_info["started_at"],
         "plan_expires_at": sub_info["expires_at"],
     }
