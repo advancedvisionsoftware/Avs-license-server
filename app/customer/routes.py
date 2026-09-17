@@ -108,9 +108,11 @@ from app.customer.sync_schemas import (
     DeviceUninstallRequest,
     FeaturesResponse,
     LicenseRefreshResponse,
+    NotificationAckRequest,
     SyncCustomerInfo,
     SyncDeviceInfo,
     SyncLicenseInfo,
+    SyncNotification,
     SyncResponse,
     SyncSubscriptionInfo,
 )
@@ -125,6 +127,7 @@ from app.customer.device_service import (
 )
 from app.database.dependencies import get_db
 from app.models.customer_account import CustomerAccount
+from app.models.device import Device
 
 router = APIRouter(prefix="/api/customer", tags=["Customer Auth"])
 
@@ -902,6 +905,7 @@ def desktop_sync(
 
     # Auto-register or heartbeat the device if fingerprint is provided
     blocked_fingerprint: str | None = None
+    sync_device: Device | None = None
     if device_fingerprint:
         try:
             register_device(
@@ -916,6 +920,9 @@ def desktop_sync(
                 ip=request.client.host if request.client else None,
             )
             db.commit()
+            sync_device = db.execute(
+                select(Device).where(Device.device_fingerprint == device_fingerprint)
+            ).scalar_one_or_none()
         except ValueError:
             # Device limit reached or device blocked — continue with sync
             db.rollback()
@@ -925,6 +932,26 @@ def desktop_sync(
             db.rollback()
 
     sub_info = get_subscription_summary(db, current.id)
+
+    # Pending admin notifications for this device (tray popups).
+    # Recording the delivery here is what enforces one-shot /
+    # weekly-recurrence cadence — failures must never break sync.
+    pending_notifications: list[dict] = []
+    if sync_device is not None and sync_device.status == "active":
+        try:
+            from app.customer.notification_service import (
+                get_pending_notifications,
+                notification_to_dict,
+                record_deliveries,
+            )
+            notifs = get_pending_notifications(db, sync_device, sub_info["plan"])
+            if notifs:
+                record_deliveries(db, sync_device, notifs)
+                db.commit()
+                pending_notifications = [notification_to_dict(n) for n in notifs]
+        except Exception:
+            log.exception("Notification fetch failed for device %s", sync_device.id)
+            db.rollback()
     license_info = LicenseService.getCustomerLicense(db, current.id)
     licenses_info = LicenseService.getCustomerLicenses(db, current.id)
     features = get_features_for_plan(sub_info["plan"])
@@ -959,6 +986,7 @@ def desktop_sync(
         licenses=[SyncLicenseInfo(**l) for l in licenses_info],
         features=features,
         devices=[SyncDeviceInfo(**d) for d in devices],
+        notifications=[SyncNotification(**n) for n in pending_notifications],
         server_time=datetime.now(dt_timezone.utc).isoformat(),
         server_version=_get_server_version(),
     )
@@ -1153,6 +1181,39 @@ def device_heartbeat_endpoint(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     return DeviceHeartbeatResponse(**result)
+
+
+@router.post(
+    "/device/notifications/ack",
+    summary="Acknowledge a delivered notification (sync)",
+)
+def notification_ack_endpoint(
+    body: NotificationAckRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Record that the app showed/clicked/dismissed a notification.
+
+    Delivery is already recorded when the notification is included in a
+    sync response — this endpoint only fills in the user-interaction
+    fields (``acked_at``, ``action``) for analytics.
+    """
+    from app.customer.notification_service import ack_notification
+
+    device = db.execute(
+        select(Device).where(Device.device_fingerprint == body.device_fingerprint)
+    ).scalar_one_or_none()
+    if device is None or device.customer_id != current.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
+
+    if body.action not in ("shown", "clicked", "dismissed"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid action.")
+
+    found = ack_notification(db, device, body.notification_id, body.action)
+    db.commit()
+    if not found:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Delivery not found.")
+    return {"acked": True}
 
 
 @router.post(

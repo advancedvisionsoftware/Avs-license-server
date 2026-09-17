@@ -14,6 +14,7 @@ from app.models.device import Device
 from app.models.device_tombstone import DeviceTombstone
 from app.models.entitlement_license import EntitlementLicense, LicenseStatus
 from app.models.maintenance_schedule import MaintenanceSchedule
+from app.models.notification import DeviceNotificationDelivery, Notification, NotificationTarget
 from app.models.order import Order, OrderStatus, PaymentProvider
 from app.models.product import Product, ProductDownload
 from app.models.product_release import Platform, ProductRelease, ReleaseChannel

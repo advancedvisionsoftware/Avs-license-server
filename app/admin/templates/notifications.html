@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}Notifications — AVS Admin{% endblock %}
+{% block content %}
+
+<div class="avs-card mb-3" style="padding:16px;">
+    <h5 class="mb-3"><i class="bi bi-megaphone-fill"></i> Push Notification to Devices</h5>
+    <div class="row g-2">
+        <div class="col-md-4">
+            <label class="form-label">Title</label>
+            <input type="text" id="notifTitle" class="form-control" maxlength="200" placeholder="e.g. Upgrade to Professional">
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">Audience</label>
+            <select id="notifTarget" class="form-select">
+                <option value="ALL">All devices</option>
+                <option value="FREE">Free users only</option>
+                <option value="PROFESSIONAL">Professional users only</option>
+            </select>
+            <small class="text-secondary" id="audienceInfo"></small>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Repeat</label>
+            <select id="notifRecurrence" class="form-select">
+                <option value="">One-time</option>
+                <option value="7">Every week</option>
+                <option value="14">Every 2 weeks</option>
+                <option value="30">Every month</option>
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">Action URL (optional)</label>
+            <input type="text" id="notifUrl" class="form-control" placeholder="https://www.avsshield.com/pricing">
+        </div>
+        <div class="col-12">
+            <label class="form-label">Message</label>
+            <textarea id="notifBody" class="form-control" rows="2" placeholder="Notification text shown in the system tray popup..."></textarea>
+        </div>
+        <div class="col-12">
+            <button class="btn btn-primary" onclick="createNotification()"><i class="bi bi-send-fill"></i> Send Notification</button>
+            <small class="text-secondary ms-2">Devices receive it on their next sync (within ~15 min).</small>
+        </div>
+    </div>
+</div>
+
+<div class="avs-table-wrap" style="overflow-x:auto; overflow-y:auto; max-height:60vh;">
+    <table class="avs-table table-responsive">
+        <thead>
+            <tr>
+                <th>Title</th>
+                <th>Message</th>
+                <th>Audience</th>
+                <th>Repeat</th>
+                <th>Status</th>
+                <th>Delivered</th>
+                <th>Seen</th>
+                <th>Created</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="notifTableBody"></tbody>
+    </table>
+</div>
+
+<div id="toastContainer" style="position:fixed;top:20px;right:20px;z-index:9999;"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function showToast(msg, type) {
+    const bg = type === 'success' ? 'text-bg-success' : type === 'danger' ? 'text-bg-danger' : 'text-bg-primary';
+    const html = `<div class="toast ${bg} border-0 show" role="alert"><div class="d-flex"><div class="toast-body">${msg}</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div></div>`;
+    const container = document.getElementById('toastContainer');
+    container.innerHTML += html;
+    setTimeout(() => { container.innerHTML = ''; }, 4000);
+}
+
+function loadAudience() {
+    fetch('/admin/api/notifications/audience').then(r => r.json()).then(data => {
+        document.getElementById('audienceInfo').textContent =
+            `${data.FREE} free · ${data.PROFESSIONAL} pro · ${data.ALL} total active devices`;
+    }).catch(() => {});
+}
+
+function loadNotifications() {
+    fetch('/admin/api/notifications').then(r => r.json()).then(data => {
+        const tbody = document.getElementById('notifTableBody');
+        tbody.innerHTML = '';
+        const items = data.notifications || [];
+        if (items.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="9" class="text-secondary">No notifications yet</td></tr>';
+        }
+        items.forEach(n => {
+            const targetBadge = n.target_plan === 'PROFESSIONAL' ? 'bg-primary'
+                : n.target_plan === 'FREE' ? 'bg-secondary' : 'bg-info';
+            const recur = n.recurrence_days ? `every ${n.recurrence_days}d` : 'one-time';
+            const statusBadge = n.active
+                ? '<span class="badge bg-success">active</span>'
+                : '<span class="badge bg-secondary">inactive</span>';
+            const toggleBtn = `<button class="btn btn-sm btn-outline-warning" data-toggle-id="${n.id}">${n.active ? 'Disable' : 'Enable'}</button>`;
+            const delBtn = `<button class="btn btn-sm btn-outline-danger" data-delete-id="${n.id}">Delete</button>`;
+            const escBody = (n.body || '').replace(/</g, '&lt;');
+            tbody.innerHTML += `<tr>
+                <td>${n.title}</td>
+                <td><small>${escBody.length > 80 ? escBody.substring(0, 80) + '…' : escBody}</small></td>
+                <td><span class="badge ${targetBadge}">${n.target_plan}</span></td>
+                <td><small>${recur}</small></td>
+                <td>${statusBadge}</td>
+                <td>${n.delivered}</td>
+                <td>${n.acked}</td>
+                <td><small>${n.created_at ? n.created_at.substring(0, 10) : '—'}</small></td>
+                <td>${toggleBtn} ${delBtn}</td>
+            </tr>`;
+        });
+
+        tbody.querySelectorAll('button[data-toggle-id]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                fetch(`/admin/api/notifications/${btn.dataset.toggleId}/toggle`, { method: 'POST' })
+                    .then(() => { showToast('Toggled', 'success'); loadNotifications(); });
+            });
+        });
+        tbody.querySelectorAll('button[data-delete-id]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (!confirm('Delete this notification?')) return;
+                fetch(`/admin/api/notifications/${btn.dataset.deleteId}`, { method: 'DELETE' })
+                    .then(() => { showToast('Deleted', 'danger'); loadNotifications(); });
+            });
+        });
+    });
+}
+
+function createNotification() {
+    const title = document.getElementById('notifTitle').value.trim();
+    const body = document.getElementById('notifBody').value.trim();
+    if (!title || !body) { showToast('Title and message are required', 'danger'); return; }
+
+    const form = new FormData();
+    form.set('title', title);
+    form.set('body', body);
+    form.set('target_plan', document.getElementById('notifTarget').value);
+    form.set('recurrence_days', document.getElementById('notifRecurrence').value);
+    form.set('action_url', document.getElementById('notifUrl').value.trim());
+    form.set('kind', document.getElementById('notifRecurrence').value === '7' ? 'upgrade_reminder' : 'broadcast');
+
+    fetch('/admin/api/notifications', { method: 'POST', body: form }).then(async r => {
+        if (!r.ok) {
+            const err = await r.json().catch(() => ({}));
+            showToast(err.detail || 'Failed to create', 'danger');
+            return;
+        }
+        showToast('Notification queued — devices will see it on next sync', 'success');
+        document.getElementById('notifTitle').value = '';
+        document.getElementById('notifBody').value = '';
+        document.getElementById('notifUrl').value = '';
+        loadNotifications();
+    });
+}
+
+loadAudience();
+loadNotifications();
+</script>
+{% endblock %}

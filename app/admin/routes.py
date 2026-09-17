@@ -2412,3 +2412,193 @@ async def api_bulk_remove_devices(
     form = await request.form()
     ids = form.getlist("device_ids")
     return JSONResponse(admin_service.bulk_remove_devices(db, ids))
+
+
+# ── Device Notifications (centralized push) ─────────────────
+
+
+@router.get("/notifications", response_class=HTMLResponse)
+async def admin_notifications_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="notifications.html")
+
+
+@router.get("/api/notifications")
+async def api_list_notifications(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """List all notification campaigns with delivery stats."""
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from sqlalchemy import func, select
+
+    from app.models.notification import DeviceNotificationDelivery, Notification
+
+    notifs = db.execute(
+        select(Notification).order_by(Notification.created_at.desc())
+    ).scalars().all()
+
+    # Delivery counts per notification in one query
+    counts = dict(
+        db.execute(
+            select(
+                DeviceNotificationDelivery.notification_id,
+                func.count(),
+            ).group_by(DeviceNotificationDelivery.notification_id)
+        ).all()
+    )
+    acked = dict(
+        db.execute(
+            select(
+                DeviceNotificationDelivery.notification_id,
+                func.count(),
+            )
+            .where(DeviceNotificationDelivery.acked_at.is_not(None))
+            .group_by(DeviceNotificationDelivery.notification_id)
+        ).all()
+    )
+
+    return JSONResponse({
+        "notifications": [
+            {
+                "id": n.id,
+                "title": n.title,
+                "body": n.body,
+                "kind": n.kind,
+                "target_plan": n.target_plan,
+                "recurrence_days": n.recurrence_days,
+                "action_url": n.action_url,
+                "active": n.active,
+                "expires_at": n.expires_at.isoformat() if n.expires_at else None,
+                "created_by": n.created_by,
+                "created_at": n.created_at.isoformat() if n.created_at else None,
+                "delivered": counts.get(n.id, 0),
+                "acked": acked.get(n.id, 0),
+            }
+            for n in notifs
+        ]
+    })
+
+
+@router.get("/api/notifications/audience")
+async def api_notification_audience(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Active device counts per segment — shown next to the target picker."""
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from sqlalchemy import func, select
+
+    from app.models.customer_subscription import (
+        CustomerSubscription,
+        SubscriptionStatus,
+    )
+    from app.models.device import Device
+
+    # Active devices joined to their customer's active subscription plan
+    rows = db.execute(
+        select(
+            CustomerSubscription.plan,
+            func.count(func.distinct(Device.id)),
+        )
+        .join(
+            CustomerSubscription,
+            CustomerSubscription.customer_id == Device.customer_id,
+        )
+        .where(
+            Device.status == "active",
+            CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
+        )
+        .group_by(CustomerSubscription.plan)
+    ).all()
+
+    by_plan = {plan: count for plan, count in rows}
+    free = by_plan.get("FREE", 0)
+    pro = by_plan.get("PROFESSIONAL", 0)
+    return JSONResponse({"FREE": free, "PROFESSIONAL": pro, "ALL": free + pro})
+
+
+@router.post("/api/notifications")
+async def api_create_notification(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Create a notification campaign — devices pick it up on next sync."""
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from app.models.notification import Notification
+
+    form = await request.form()
+    title = (form.get("title") or "").strip()
+    body = (form.get("body") or "").strip()
+    target_plan = (form.get("target_plan") or "ALL").upper()
+    kind = (form.get("kind") or "broadcast").strip() or "broadcast"
+    action_url = (form.get("action_url") or "").strip() or None
+    recurrence_raw = (form.get("recurrence_days") or "").strip()
+
+    if not title or not body:
+        raise HTTPException(status_code=400, detail="Title and body are required")
+    if target_plan not in ("FREE", "PROFESSIONAL", "ALL"):
+        raise HTTPException(status_code=400, detail="Invalid target_plan")
+
+    recurrence_days: int | None = None
+    if recurrence_raw:
+        try:
+            recurrence_days = int(recurrence_raw)
+            if recurrence_days < 1:
+                raise ValueError
+        except ValueError:
+            raise HTTPException(status_code=400, detail="recurrence_days must be a positive integer")
+
+    n = Notification(
+        title=title,
+        body=body,
+        kind=kind,
+        target_plan=target_plan,
+        recurrence_days=recurrence_days,
+        action_url=action_url,
+        active=True,
+        created_by=str(request.session.get("admin_user", "admin")),
+    )
+    db.add(n)
+    db.commit()
+    return JSONResponse({"id": n.id, "created": True})
+
+
+@router.post("/api/notifications/{notification_id}/toggle")
+async def api_toggle_notification(
+    request: Request,
+    notification_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from app.models.notification import Notification
+
+    n = db.get(Notification, notification_id)
+    if n is None:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    n.active = not n.active
+    db.commit()
+    return JSONResponse({"id": n.id, "active": n.active})
+
+
+@router.delete("/api/notifications/{notification_id}")
+async def api_delete_notification(
+    request: Request,
+    notification_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from app.models.notification import Notification
+
+    n = db.get(Notification, notification_id)
+    if n is None:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    db.delete(n)
+    db.commit()
+    return JSONResponse({"deleted": True})

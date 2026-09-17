@@ -64,6 +64,15 @@ class SyncDeviceInfo(BaseModel):
     license_key: str | None = None
 
 
+class SyncNotification(BaseModel):
+    """An admin notification pushed to the desktop via sync."""
+    id: int
+    title: str
+    body: str
+    kind: str = "broadcast"
+    action_url: str | None = None
+
+
 class SyncResponse(BaseModel):
     """Full sync response returned by GET /api/customer/sync."""
     customer: SyncCustomerInfo
@@ -72,8 +81,16 @@ class SyncResponse(BaseModel):
     licenses: list[SyncLicenseInfo] = []
     features: list[str]
     devices: list[SyncDeviceInfo]
+    notifications: list[SyncNotification] = []
     server_time: str
     server_version: str | None = None
+
+
+class NotificationAckRequest(BaseModel):
+    """Request body for POST /api/customer/device/notifications/ack."""
+    device_fingerprint: str
+    notification_id: int
+    action: str = "shown"  # shown | clicked | dismissed
 
 
 # ── Desktop Auth ────────────────────────────────────────────
