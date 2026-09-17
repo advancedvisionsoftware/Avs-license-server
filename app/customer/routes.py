@@ -736,6 +736,7 @@ def get_customer_subscription(
 )
 def desktop_auth(
     body: DesktopAuthRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> dict:
     """Authenticate from the desktop application.
@@ -756,15 +757,36 @@ def desktop_auth(
     This endpoint does NOT return JWT tokens. The desktop app
     should use the customer's account credentials to authenticate
     and determine which features to unlock.
+
+    When the account has TOTP 2FA enabled the response carries
+    ``requires_2fa: true`` — the app should prompt for the code and
+    retry with ``totp_code`` set.
     """
+    _auth_limit.check(client_key(request))
+    client_ip = request.client.host if request.client else None
     try:
-        customer, _ = CustomerAuthService.login(
+        customer, _tokens, pre_2fa = CustomerAuthService.login(
             db,
             body.identifier,
             body.password,
+            ip=client_ip,
+            user_agent=request.headers.get("user-agent"),
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
+
+    # ── 2FA challenge ─────────────────────────────────────────
+    if pre_2fa is not None:
+        if not body.totp_code:
+            return {"requires_2fa": True}
+        try:
+            customer, _tokens = CustomerAuthService.complete_2fa_login(
+                db, pre_2fa, body.totp_code,
+                ip=client_ip,
+                user_agent=request.headers.get("user-agent"),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
 
     # ── Device identity check ─────────────────────────────────
     # A fingerprinted device must be registered to this account (or
@@ -781,6 +803,7 @@ def desktop_auth(
                 device_name=body.device_name,
                 windows_version=body.windows_version,
                 app_version=body.app_version,
+                ip=client_ip,
             )
             db.commit()
             bound_license_key = reg.get("license_key")
@@ -845,6 +868,7 @@ def desktop_auth(
     summary="Full desktop sync — customer, subscription, license, features, devices",
 )
 def desktop_sync(
+    request: Request,
     device_fingerprint: str | None = None,
     license_key: str | None = None,
     mac_address: str | None = None,
@@ -886,6 +910,7 @@ def desktop_sync(
                 device_name=device_name,
                 windows_version=windows_version,
                 app_version=app_version,
+                ip=request.client.host if request.client else None,
             )
             db.commit()
         except ValueError:
@@ -1047,6 +1072,7 @@ def list_devices(
 )
 def register_device_endpoint(
     body: DeviceRegisterRequest,
+    request: Request,
     current: CustomerAccount = Depends(get_current_customer),
     db: Session = Depends(get_db),
 ) -> DeviceRegisterResponse:
@@ -1069,6 +1095,7 @@ def register_device_endpoint(
             device_name=body.device_name,
             windows_version=body.windows_version,
             app_version=body.app_version,
+            ip=request.client.host if request.client else None,
         )
         db.commit()
     except ValueError as exc:
@@ -1089,6 +1116,7 @@ def register_device_endpoint(
 )
 def device_heartbeat_endpoint(
     body: DeviceHeartbeatRequest,
+    request: Request,
     current: CustomerAccount = Depends(get_current_customer),
     db: Session = Depends(get_db),
 ) -> DeviceHeartbeatResponse:
@@ -1104,6 +1132,7 @@ def device_heartbeat_endpoint(
             device_fingerprint=body.device_fingerprint,
             app_version=body.app_version,
             windows_version=body.windows_version,
+            ip=request.client.host if request.client else None,
         )
         db.commit()
     except ValueError as exc:

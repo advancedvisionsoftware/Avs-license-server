@@ -49,6 +49,9 @@ class Device(Base):
     last_seen: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # ── Anti-piracy signals ──────────────────────────────────
+    activation_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    last_seen_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
     status: Mapped[str] = mapped_column(
         String(50), nullable=False, default="active", server_default=text("'active'"), index=True
     )

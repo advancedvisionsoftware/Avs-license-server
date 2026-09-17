@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
+from app.admin import piracy_service
 from app.admin import service as admin_service
 from app.admin.auth import (
     _db_session,
@@ -136,6 +137,13 @@ async def admin_audit_page(request: Request):
     return templates.TemplateResponse(request=request, name="audit.html")
 
 
+@router.get("/piracy", response_class=HTMLResponse)
+async def admin_piracy_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="piracy.html")
+
+
 @router.get("/security", response_class=HTMLResponse)
 async def admin_security_page(request: Request):
     """Per-user security settings — TOTP 2FA enrolment."""
@@ -152,6 +160,14 @@ async def admin_security_page(request: Request):
         name="security.html",
         context={"totp_enabled": totp_enabled},
     )
+
+
+@router.get("/api/piracy/flags")
+async def api_piracy_flags(request: Request, db: Session = Depends(get_db)):
+    """Licenses showing anti-piracy abuse signals (computed on demand)."""
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return piracy_service.detect_flags(db)
 
 
 @router.post("/api/2fa/setup")

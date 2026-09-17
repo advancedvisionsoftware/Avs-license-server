@@ -89,6 +89,7 @@ class DesktopAuthRequest(BaseModel):
     """
     identifier: str = Field(..., min_length=3, max_length=255)
     password: str = Field(..., min_length=1)
+    totp_code: str | None = Field(None, description="6-digit authenticator code when the account has 2FA enabled")
     device_fingerprint: str | None = Field(None, description="Unique device fingerprint (e.g. HWID)")
     license_key: str | None = Field(None, description="License key to activate on this device")
     mac_address: str | None = None

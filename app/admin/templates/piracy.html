@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Piracy Flags — AVS Admin{% endblock %}
+{% block content %}
+
+<div class="avs-card mb-4" style="padding:16px;">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+        <div>
+            <h6 class="mb-1"><i class="bi bi-flag-fill text-danger"></i> Anti-Piracy Detection</h6>
+            <p class="text-secondary small mb-0">
+                Licenses are scanned for seat overage, device churn, IP diversity,
+                cross-account use, and activation bursts. Flags are advisory — review before acting.
+            </p>
+        </div>
+        <button class="btn btn-primary" onclick="loadFlags()"><i class="bi bi-arrow-clockwise"></i> Rescan</button>
+    </div>
+</div>
+
+<div class="avs-table-wrap">
+    <table class="avs-table">
+        <thead>
+            <tr>
+                <th>Severity</th><th>License Key</th><th>Customer</th><th>Product</th>
+                <th>Seats</th><th>Devices</th><th>Flags</th><th></th>
+            </tr>
+        </thead>
+        <tbody id="flagTable">
+            <tr><td colspan="8" style="text-align:center;color:var(--avs-text-muted);padding:32px;">Scanning…</td></tr>
+        </tbody>
+    </table>
+    <div style="padding:12px 16px;"><p class="text-secondary mb-0" id="flagCount"></p></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const FLAG_LABELS = {
+    seat_overage: 'Seat overage',
+    device_churn: 'Device churn',
+    ip_diversity: 'IP diversity',
+    cross_account: 'Cross-account',
+    rapid_activation: 'Rapid activation',
+};
+
+function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function severityBadge(sev) {
+    return sev === 'critical'
+        ? '<span class="badge bg-danger"><i class="bi bi-exclamation-octagon-fill"></i> Critical</span>'
+        : '<span class="badge bg-warning text-dark"><i class="bi bi-exclamation-triangle-fill"></i> Warning</span>';
+}
+
+function flagChips(flags) {
+    return flags.map(f =>
+        `<span class="badge ${f.severity === 'critical' ? 'bg-danger' : 'bg-warning text-dark'} me-1"
+              title="${esc(f.detail)}">${esc(FLAG_LABELS[f.code] || f.code)}</span>`
+    ).join('');
+}
+
+function loadFlags() {
+    const t = document.getElementById('flagTable');
+    t.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--avs-text-muted);padding:32px;">Scanning…</td></tr>';
+    fetch('/admin/api/piracy/flags').then(r => r.json()).then(data => {
+        t.innerHTML = '';
+        const items = data.items || [];
+        if (items.length === 0) {
+            t.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--avs-text-muted);padding:32px;"><i class="bi bi-check-circle"></i> No abuse signals detected</td></tr>';
+        }
+        items.forEach(item => {
+            const customer = item.customer_email
+                ? `${esc(item.customer_name || '')}<br><small class="text-secondary">${esc(item.customer_email)}</small>`
+                : esc(item.customer_id || '—');
+            const flagDetails = item.flags.map(f => `• ${esc(f.detail)}`).join('\n');
+            t.innerHTML += `<tr>
+                <td>${severityBadge(item.severity)}</td>
+                <td><code>${esc(item.license_key)}</code><br><small class="text-secondary">${esc(item.status)} · ${esc(item.edition)}</small></td>
+                <td>${customer}</td>
+                <td>${esc(item.product_code || '—')}</td>
+                <td>${item.seat_limit}</td>
+                <td>${item.active_devices} active / ${item.device_count} total</td>
+                <td title="${esc(flagDetails)}">${flagChips(item.flags)}</td>
+                <td><a class="btn btn-sm btn-outline-primary" href="/admin/licenses/${item.license_id}"><i class="bi bi-eye"></i></a></td>
+            </tr>`;
+        });
+        document.getElementById('flagCount').textContent =
+            `${data.total} flagged of ${data.scanned} licenses scanned`;
+    }).catch(() => {
+        t.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--avs-danger);padding:32px;">Failed to load flags</td></tr>';
+    });
+}
+
+loadFlags();
+</script>
+{% endblock %}

@@ -156,6 +156,7 @@ def register_device(
     device_name: str | None = None,
     windows_version: str | None = None,
     app_version: str | None = None,
+    ip: str | None = None,
 ) -> dict[str, Any]:
     """Register a device for a customer.
 
@@ -236,6 +237,9 @@ def register_device(
             existing.status = "active"
         existing.last_seen = now
         existing.activated_at = existing.activated_at or now
+        if ip:
+            existing.last_seen_ip = ip
+            existing.activation_ip = existing.activation_ip or ip
         # Update customer_id if it was NULL (migrated from license-only)
         if existing.customer_id is None:
             existing.customer_id = customer_id
@@ -284,6 +288,8 @@ def register_device(
         app_version=app_version,
         activated_at=now,
         last_seen=now,
+        activation_ip=ip,
+        last_seen_ip=ip,
         status="active",
     )
     db.add(device)
@@ -299,6 +305,7 @@ def heartbeat(
     device_fingerprint: str,
     app_version: str | None = None,
     windows_version: str | None = None,
+    ip: str | None = None,
 ) -> dict[str, Any]:
     """Update device last_seen and metadata.
 
@@ -324,6 +331,8 @@ def heartbeat(
 
     now = _utcnow()
     device.last_seen = now
+    if ip:
+        device.last_seen_ip = ip
     if app_version is not None:
         device.app_version = app_version
     if windows_version is not None:
