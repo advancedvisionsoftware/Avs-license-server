@@ -208,9 +208,12 @@ class CustomerAuthService:
 
         def _send_registration_emails() -> None:
             try:
-                send_account_created(_email, _first_name)
                 if _verify_token:
+                    # Verification required — hold off on the welcome/download
+                    # email until the address is actually confirmed.
                     send_email_verification(_email, _first_name, _verify_token)
+                else:
+                    send_account_created(_email, _first_name)
             except Exception:
                 logger.exception("Failed to send registration emails to %s", _email)
 
@@ -591,6 +594,17 @@ class CustomerAuthService:
             account.account_status = AccountStatus.ACTIVE.value
         db.commit()
         logger.info("Customer email verified: %s", account.email)
+
+        _email = account.email
+        _first_name = account.first_name
+
+        def _send_welcome_email() -> None:
+            try:
+                send_account_created(_email, _first_name)
+            except Exception:
+                logger.exception("Failed to send welcome email to %s", _email)
+
+        threading.Thread(target=_send_welcome_email, daemon=True).start()
 
     @staticmethod
     def resend_verification(db: Session, customer_id: str) -> str | None:
