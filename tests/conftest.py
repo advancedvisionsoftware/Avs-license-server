@@ -16,6 +16,12 @@ TEST_DB_PATH = Path(__file__).resolve().parent / "test.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH}"
 os.environ["APP_DEBUG"] = "false"
 os.environ["LOG_LEVEL"] = "WARNING"
+# Tests must not depend on external services or throttle behaviour:
+# - no email verification gate (accounts start ACTIVE)
+# - no SMTP (email sender no-ops without credentials)
+os.environ["EMAIL_VERIFICATION_REQUIRED"] = "false"
+os.environ["SMTP_USERNAME"] = ""
+os.environ["SMTP_PASSWORD"] = ""
 
 # Make project root importable
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -31,6 +37,14 @@ from app.database.connection import Base, SessionLocal, engine  # noqa: E402
 import app.models  # noqa: E402, F401  – register all models on Base.metadata
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
+
+# Disable the in-memory HTTP rate limiter — every test shares the
+# TestClient IP, so registration/login limits trip across the suite.
+# (Account lockout via failed_login_attempts is a separate mechanism
+# and remains fully tested.)
+from app.utils.rate_limit import RateLimiter  # noqa: E402
+
+RateLimiter.check = lambda self, key: None  # noqa: E731
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

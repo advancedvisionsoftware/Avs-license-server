@@ -2234,6 +2234,26 @@ async def api_force_logout_device(
     return JSONResponse(result)
 
 
+@router.post("/api/devices/{device_id}/remove")
+async def api_remove_device(
+    request: Request,
+    device_id: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Permanently remove a device and tombstone its fingerprint.
+
+    Unlike DELETE /api/devices/{id} (soft deactivate), this hard-deletes
+    the row and blocks the fingerprint from re-registering.
+    """
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.remove_device(db, device_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return JSONResponse(result)
+
+
 @router.get("/api/devices/tombstones")
 async def api_list_device_tombstones(
     request: Request,

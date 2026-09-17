@@ -418,7 +418,7 @@ class TestCustomerManifest:
         assert resp.status_code == 200
         data = resp.json()
         assert data["product_code"] == "optimizer"
-        assert data["product_name"] == "AVS Shield Optimizer"
+        assert data["product_name"] == "AVS AI Shield : Security & PC Intelligence"
         assert data["current_version"] == "1.0.0"
         assert data["release_channel"] == "STABLE"
         assert data["platform"] == "WINDOWS_X64"

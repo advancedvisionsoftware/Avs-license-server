@@ -394,15 +394,36 @@ class TestDeviceRegistration:
         r2 = api_client.delete(f"/api/customer/device/{dev_id}", headers=_auth_header(token))
         assert r2.status_code == 200
 
-        # Re-register same fingerprint — should reactivate, not create new
+        # Passive re-register is blocked — a user-removed device only
+        # comes back on a fresh credential check (desktop auth), not a
+        # silent re-registration.
         r3 = api_client.post(
             "/api/customer/device/register",
             json={"device_fingerprint": "FP-SAME", "device_name": "PC-1-Updated"},
             headers=_auth_header(token),
         )
-        assert r3.status_code == 201
-        assert r3.json()["device"]["status"] == "active"
-        assert r3.json()["device"]["device_name"] == "PC-1-Updated"
+        assert r3.status_code == 400
+        assert "removed" in r3.json()["detail"].lower()
+
+        # Fresh desktop auth reactivates the same device row
+        r4 = api_client.post(
+            "/api/customer/desktop/auth",
+            json={
+                "identifier": "dev_react@example.com",
+                "password": VALID_PASSWORD,
+                "device_fingerprint": "FP-SAME",
+                "device_name": "PC-1-Updated",
+            },
+        )
+        assert r4.status_code == 200
+        assert r4.json()["device_license_key"] is not None
+
+        # Same device row reactivated — not a duplicate
+        dev = db_session.execute(
+            select(Device).where(Device.device_fingerprint == "FP-SAME")
+        ).scalar_one()
+        assert str(dev.id) == dev_id
+        assert dev.status == "active"
 
 
 class TestDeviceHeartbeat:
@@ -555,6 +576,14 @@ class TestDeviceList:
         cid = reg["customer"]["id"]
 
         _upgrade_customer(api_client, cid)
+
+        # Admin upgrade defaults seat_count=1 — grant the product's 3 seats
+        from app.models.customer_entitlement import CustomerEntitlement
+        ent = db_session.execute(
+            select(CustomerEntitlement).where(CustomerEntitlement.customer_id == cid)
+        ).scalar_one()
+        ent.seat_count = 3
+        db_session.commit()
 
         # Register 2 devices
         api_client.post(

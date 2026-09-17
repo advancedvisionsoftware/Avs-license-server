@@ -219,7 +219,7 @@ class TestDashboardProducts:
         assert len(data["products"]) == 1
         product = data["products"][0]
         assert product["code"] == "optimizer"
-        assert product["name"] == "AVS Shield Optimizer"
+        assert product["name"] == "AVS AI Shield : Security & PC Intelligence"
         assert product["category"] == "Utility"
         assert product["platform"] == "Windows"
         assert product["current_version"] == "1.0.0"

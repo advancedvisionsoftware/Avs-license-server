@@ -138,7 +138,7 @@ async function deviceAction(deviceId, action) {
     const labels = { 'force-logout': 'force sign out', 'disable': 'disable', 'enable': 're-enable' };
     if (action === 'remove') {
         if (!confirm('Permanently remove this device?\n\nThe fingerprint will be tombstoned and CANNOT re-register until an admin unblocks it.')) return;
-        const resp = await fetch(`/admin/api/devices/${deviceId}`, { method: 'DELETE' });
+        const resp = await fetch(`/admin/api/devices/${deviceId}/remove`, { method: 'POST' });
         if (resp.ok) { loadFlags(); loadTombstones(); }
         else { const j = await resp.json().catch(() => ({})); alert(j.detail || 'Remove failed'); }
         return;

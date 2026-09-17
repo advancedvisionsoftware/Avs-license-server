@@ -24,6 +24,7 @@ from app.models.customer_entitlement import CustomerEntitlement
 from app.models.customer_note import CustomerNote
 from app.models.customer_subscription import CustomerSubscription, SubscriptionStatus, SubscriptionPlan
 from app.models.device import Device
+from app.models.device_tombstone import DeviceTombstone
 from app.models.entitlement_license import EntitlementLicense, LicenseStatus
 from app.models.product import Product, ProductDownload
 from app.models.setting import Setting

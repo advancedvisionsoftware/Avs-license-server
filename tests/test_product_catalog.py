@@ -30,6 +30,15 @@ def _login(client: TestClient) -> None:
 
 
 def _seed_active_product(session: Session, **kwargs) -> Product:
+    from sqlalchemy import select as sa_select
+
+    code = kwargs.get("internal_code", "optimizer")
+    existing = session.execute(
+        sa_select(Product).where(Product.internal_code == code)
+    ).scalar_one_or_none()
+    if existing is not None:
+        return existing
+
     defaults = dict(
         name="AVS Shield Optimizer",
         internal_code="optimizer",
@@ -148,10 +157,10 @@ class TestPublicProductByCode:
         assert r.status_code == 200
         data = r.json()
         assert data["code"] == "optimizer"
-        assert data["name"] == "AVS Shield Optimizer"
+        assert data["name"] == "AVS AI Shield : Security & PC Intelligence"
         assert data["is_free"] is True
         assert data["supports_subscription"] is True
-        assert data["category"] == "Utility"
+        assert data["category"] == "Security & PC Intelligence"
         assert data["platform"] == "Windows"
         assert data["current_version"] == "1.0.0"
 
@@ -314,7 +323,7 @@ class TestSeedValidation:
             select(Product).where(Product.internal_code == "optimizer")
         ).scalar_one_or_none()
         assert p is not None
-        assert p.name == "AVS Shield Optimizer"
+        assert p.name == "AVS AI Shield : Security & PC Intelligence"
         assert p.category == "Utility"
         assert p.platform == "Windows"
         assert p.status == "active"

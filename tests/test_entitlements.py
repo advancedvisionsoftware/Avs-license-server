@@ -562,7 +562,7 @@ class TestCustomerEntitlements:
         assert data["total"] == 1
         item = data["items"][0]
         assert item["product_code"] == "optimizer"
-        assert item["product_name"] == "AVS Shield Optimizer"
+        assert item["product_name"] == "AVS AI Shield : Security & PC Intelligence"
         assert item["edition"] == "PROFESSIONAL"
         assert item["status"] == "ACTIVE"
         # Customer view should NOT have admin-only fields

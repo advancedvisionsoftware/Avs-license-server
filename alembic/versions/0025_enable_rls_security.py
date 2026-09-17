@@ -64,6 +64,10 @@ TABLES: list[str] = [
 
 
 def upgrade() -> None:
+    # RLS is PostgreSQL-only — skip on SQLite (test database).
+    if op.get_bind().dialect.name != "postgresql":
+        return
+
     # ── 1. Enable RLS on every table ──────────────────────────
     # Once RLS is enabled, the default behaviour is to DENY all rows
     # to any role that is subject to RLS (anon, authenticated).
@@ -130,6 +134,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if op.get_bind().dialect.name != "postgresql":
+        return
+
     # Remove the deny policies
     for table in TABLES:
         op.execute(f'DROP POLICY IF EXISTS "deny_all_anon_{table}" ON "{table}"')

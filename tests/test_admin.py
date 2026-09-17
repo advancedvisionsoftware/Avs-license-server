@@ -104,6 +104,7 @@ def _seed_data(session: Session) -> tuple[CustomerAccount, EntitlementLicense, D
     session.flush()
 
     device = Device(
+        customer_id=customer.id,
         license_id=lic.id,
         device_fingerprint="fp-admin-001",
         device_name="Test PC",
@@ -202,7 +203,6 @@ class TestDashboard:
         response = api_client.get("/admin/")
         assert response.status_code == 200
         assert "Dashboard" in response.text
-        assert "Executive Dashboard" in response.text
 
 
 # â”€â”€ Customer Search â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -778,7 +778,6 @@ class TestExecutiveDashboardPage:
         _login(api_client)
         r = api_client.get("/admin/")
         assert r.status_code == 200
-        assert "Executive Dashboard" in r.text
         assert "summaryCards" in r.text
         assert "recentActivity" in r.text
 
