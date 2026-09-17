@@ -168,6 +168,19 @@ def detect_flags(db: Session) -> dict[str, Any]:
             "seat_limit": seat_limit,
             "device_count": len(devices),
             "active_devices": len([d for d in devices if d.status == "active"]),
+            "devices": [
+                {
+                    "id": str(d.id),
+                    "device_name": d.device_name,
+                    "status": d.status,
+                    "fingerprint": (d.device_fingerprint or "")[:16],
+                    "activation_ip": d.activation_ip,
+                    "last_seen_ip": d.last_seen_ip,
+                    "activated_at": _iso(d.activated_at),
+                    "last_seen": _iso(d.last_seen),
+                }
+                for d in devices
+            ],
             "flags": flags,
             "issued_at": _iso(lic.issued_at),
         })

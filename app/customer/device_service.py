@@ -157,6 +157,7 @@ def register_device(
     windows_version: str | None = None,
     app_version: str | None = None,
     ip: str | None = None,
+    allow_reactivate: bool = False,
 ) -> dict[str, Any]:
     """Register a device for a customer.
 
@@ -166,12 +167,21 @@ def register_device(
       license. The same key activates up to seat_count devices.
     - FREE: device is linked to the customer_id only, limit is 1.
 
+    Reactivation rules for existing devices:
+    - ``disabled`` / ``force_logged_out`` (admin actions) never
+      auto-reactivate — an admin must re-enable the device.
+    - ``deactivated`` / ``uninstalled`` (user removed it) only
+      reactivate when ``allow_reactivate=True`` — i.e. a fresh
+      credential check via desktop auth, not a passive sync.
+    - ``inactive`` (stale heartbeat) always reactivates.
+
     Returns:
         Dict with 'device' and 'license_key' (license_key is None for FREE).
 
     Raises:
-        ValueError: If the license key is invalid or the device limit is
-            reached (PROFESSIONAL only).
+        ValueError: If the license key is invalid, the device limit is
+            reached (PROFESSIONAL only), or the device is blocked from
+            reactivating.
     """
     if license_key:
         license = _find_license_by_key(db, customer_id, license_key)
@@ -213,6 +223,20 @@ def register_device(
             existing.license_id = license.id
 
         if existing.status != "active":
+            # Admin-disabled devices never come back on their own —
+            # this is what makes remote sign-out stick.
+            if existing.status in ("disabled", "force_logged_out"):
+                raise ValueError(
+                    "This device was disabled by an administrator. "
+                    "Contact support if you believe this is a mistake."
+                )
+            # User-removed devices only return on a fresh login, not a
+            # passive sync — otherwise portal removal is meaningless.
+            if existing.status in ("deactivated", "uninstalled") and not allow_reactivate:
+                raise ValueError(
+                    "This device was removed from your account. "
+                    "Sign in again to re-register it."
+                )
             # Reactivating consumes a seat — enforce the limit
             if license is not None:
                 limit = _get_device_limit(db, license)

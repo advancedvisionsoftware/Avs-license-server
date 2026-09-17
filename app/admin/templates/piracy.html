@@ -72,6 +72,7 @@ function loadFlags() {
                 ? `${esc(item.customer_name || '')}<br><small class="text-secondary">${esc(item.customer_email)}</small>`
                 : esc(item.customer_id || '—');
             const flagDetails = item.flags.map(f => `• ${esc(f.detail)}`).join('\n');
+            const rowId = `dev-${item.license_id}`;
             t.innerHTML += `<tr>
                 <td>${severityBadge(item.severity)}</td>
                 <td><code>${esc(item.license_key)}</code><br><small class="text-secondary">${esc(item.status)} · ${esc(item.edition)}</small></td>
@@ -80,14 +81,62 @@ function loadFlags() {
                 <td>${item.seat_limit}</td>
                 <td>${item.active_devices} active / ${item.device_count} total</td>
                 <td title="${esc(flagDetails)}">${flagChips(item.flags)}</td>
-                <td><a class="btn btn-sm btn-outline-primary" href="/admin/licenses/${item.license_id}"><i class="bi bi-eye"></i></a></td>
-            </tr>`;
+                <td style="white-space:nowrap;">
+                    <button class="btn btn-sm btn-outline-secondary" onclick="toggleDevices('${rowId}')" title="Show devices"><i class="bi bi-hdd"></i></button>
+                    <a class="btn btn-sm btn-outline-primary" href="/admin/licenses/${item.license_id}" title="License detail"><i class="bi bi-eye"></i></a>
+                    <button class="btn btn-sm btn-outline-warning" onclick="suspendLicense(${item.license_id}, '${esc(item.license_key)}')" title="Suspend license"><i class="bi bi-pause-circle"></i></button>
+                </td>
+            </tr>
+            <tr id="${rowId}" class="d-none"><td colspan="8" style="background:var(--avs-surface-2);">${deviceTable(item.devices)}</td></tr>`;
         });
         document.getElementById('flagCount').textContent =
             `${data.total} flagged of ${data.scanned} licenses scanned`;
     }).catch(() => {
         t.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--avs-danger);padding:32px;">Failed to load flags</td></tr>';
     });
+}
+
+function toggleDevices(rowId) {
+    document.getElementById(rowId).classList.toggle('d-none');
+}
+
+function deviceTable(devices) {
+    if (!devices || devices.length === 0) return '<p class="text-secondary small mb-0">No devices bound.</p>';
+    let rows = '';
+    devices.forEach(d => {
+        const canAct = d.status === 'active' || d.status === 'inactive';
+        rows += `<tr>
+            <td>${esc(d.device_name || 'Unnamed')}<br><small class="text-secondary">${esc(d.fingerprint)}…</small></td>
+            <td><span class="badge ${d.status === 'active' ? 'bg-success' : 'bg-secondary'}">${esc(d.status)}</span></td>
+            <td><small>${esc(d.activation_ip || '—')} → ${esc(d.last_seen_ip || '—')}</small></td>
+            <td><small class="text-secondary">${esc((d.last_seen || '').slice(0, 19).replace('T', ' '))}</small></td>
+            <td style="white-space:nowrap;">
+                ${canAct ? `<button class="btn btn-sm btn-outline-warning me-1" onclick="deviceAction('${d.id}', 'force-logout')" title="Force sign-out"><i class="bi bi-box-arrow-right"></i></button>
+                <button class="btn btn-sm btn-outline-danger" onclick="deviceAction('${d.id}', 'disable')" title="Disable device"><i class="bi bi-slash-circle"></i></button>` : ''}
+                ${d.status === 'disabled' ? `<button class="btn btn-sm btn-outline-success" onclick="deviceAction('${d.id}', 'enable')" title="Re-enable"><i class="bi bi-check-circle"></i></button>` : ''}
+            </td>
+        </tr>`;
+    });
+    return `<table class="avs-table mb-0"><thead><tr><th>Device</th><th>Status</th><th>IPs (activation → last seen)</th><th>Last Seen</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+async function deviceAction(deviceId, action) {
+    const labels = { 'force-logout': 'force sign out', 'disable': 'disable', 'enable': 're-enable' };
+    if (!confirm(`Are you sure you want to ${labels[action]} this device?`)) return;
+    const resp = await fetch(`/admin/api/devices/${deviceId}/${action}`, { method: 'POST' });
+    if (resp.ok) { loadFlags(); }
+    else { const j = await resp.json().catch(() => ({})); alert(j.detail || 'Action failed'); }
+}
+
+async function suspendLicense(licenseId, key) {
+    const reason = prompt(`Suspend license ${key}?\nReason (optional):`);
+    if (reason === null) return;
+    const resp = await fetch(`/admin/api/licenses/${licenseId}/suspend`, {
+        method: 'POST',
+        body: new URLSearchParams({ reason }),
+    });
+    if (resp.ok) { loadFlags(); }
+    else { const j = await resp.json().catch(() => ({})); alert(j.detail || 'Suspend failed'); }
 }
 
 loadFlags();

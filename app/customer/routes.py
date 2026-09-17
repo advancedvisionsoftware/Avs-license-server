@@ -804,6 +804,7 @@ def desktop_auth(
                 windows_version=body.windows_version,
                 app_version=body.app_version,
                 ip=client_ip,
+                allow_reactivate=True,
             )
             db.commit()
             bound_license_key = reg.get("license_key")
