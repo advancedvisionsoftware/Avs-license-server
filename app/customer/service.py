@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 from typing import Any
@@ -198,10 +199,22 @@ class CustomerAuthService:
         db.refresh(account)
         logger.info("Customer registered: %s", account.email)
 
-        # ── Send emails ────────────────────────────────────────
-        send_account_created(account.email, account.first_name)
-        if _settings.EMAIL_VERIFICATION_REQUIRED and account.email_verify_token:
-            send_email_verification(account.email, account.first_name, account.email_verify_token)
+        # ── Send emails (off the request path — SMTP can hang) ──
+        # Capture plain values now: the ORM object's session may be
+        # closed by the time the thread runs.
+        _email = account.email
+        _first_name = account.first_name
+        _verify_token = account.email_verify_token if _settings.EMAIL_VERIFICATION_REQUIRED else None
+
+        def _send_registration_emails() -> None:
+            try:
+                send_account_created(_email, _first_name)
+                if _verify_token:
+                    send_email_verification(_email, _first_name, _verify_token)
+            except Exception:
+                logger.exception("Failed to send registration emails to %s", _email)
+
+        threading.Thread(target=_send_registration_emails, daemon=True).start()
 
         return _to_response(account), _issue_tokens(account)
 
