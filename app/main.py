@@ -30,11 +30,38 @@ from app.database.schema_check import validate_schema
 log = logging.getLogger("avs_license_server")
 
 
+def _run_migrations() -> None:
+    """Apply pending Alembic migrations (idempotent).
+
+    Runs on every app boot so deployments self-migrate — required on
+    platforms without shell access (e.g. Render free tier). Safe to
+    run repeatedly: ``upgrade head`` is a no-op when already current.
+    """
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+
+    ini_path = Path(__file__).resolve().parents[1] / "alembic.ini"
+    cfg = Config(str(ini_path))
+    cfg.set_main_option(
+        "script_location",
+        str(Path(__file__).resolve().parents[1] / "alembic"),
+    )
+    command.upgrade(cfg, "head")
+    log.info("Alembic migrations applied (head)")
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
-    # Validate database schema matches ORM models before serving requests.
-    # This catches missing columns/tables early instead of causing HTTP 500s.
-    # Runs at app startup (after test fixtures have run migrations).
+    # Apply pending migrations, then validate the database schema
+    # matches ORM models before serving requests. This catches missing
+    # columns/tables early instead of causing HTTP 500s.
+    try:
+        _run_migrations()
+    except Exception:
+        log.exception("Alembic migration failed on startup")
+        raise
     validate_schema(engine)
     yield
 
