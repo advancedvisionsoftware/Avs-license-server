@@ -52,6 +52,41 @@ def _run_migrations() -> None:
     log.info("Alembic migrations applied (head)")
 
 
+def _check_email_config(settings) -> None:
+    """Warn loudly at boot if email verification is on but SMTP is unusable.
+
+    A missing or placeholder SMTP_PASSWORD makes ``_send_email`` fail (or
+    silently skip), so accounts get created but verification emails never
+    arrive — leaving new users stuck on the verify screen. Surfacing it at
+    startup makes the misconfiguration obvious in the deploy logs.
+    """
+    if not settings.EMAIL_VERIFICATION_REQUIRED:
+        return
+    user = settings.SMTP_USERNAME
+    pw = settings.SMTP_PASSWORD or ""
+    placeholder = (
+        not pw.strip()
+        or "..." in pw
+        or "your" in pw.lower()
+        or "changeme" in pw.lower()
+        or "example" in pw.lower()
+    )
+    if not user or placeholder:
+        log.warning(
+            "EMAIL_VERIFICATION_REQUIRED=true but SMTP is not configured "
+            "(SMTP_USERNAME=%r, SMTP_PASSWORD=%s). Verification emails will "
+            "NOT be sent and new users will be stuck on the verify screen. "
+            "Set real SMTP credentials in the environment.",
+            user,
+            "<unset>" if not pw.strip() else "<placeholder>",
+        )
+    else:
+        log.info(
+            "Email verification enabled — SMTP %s:%s as %s (from %s)",
+            settings.SMTP_HOST, settings.SMTP_PORT, user, settings.SMTP_FROM_EMAIL,
+        )
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     # Apply pending migrations, then validate the database schema
@@ -70,6 +105,7 @@ def create_app() -> FastAPI:
     """Create and configure the FastAPI application instance."""
     settings = get_settings()
     setup_logging()
+    _check_email_config(settings)
 
     app = FastAPI(
         title=settings.APP_NAME,
