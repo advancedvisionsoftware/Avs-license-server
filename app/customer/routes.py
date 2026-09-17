@@ -80,6 +80,9 @@ from app.customer.schemas import (
     MessageResponse,
     RegisterRequest,
     ResetPasswordRequest,
+    TicketCreateRequest,
+    TicketReplyRequest,
+    TicketResponse,
     TokenResponse,
     UpdateProfileRequest,
     VerifyEmailRequest,
@@ -1157,6 +1160,160 @@ def renew_subscription(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
     log.info("Renewal completed: customer=%s", current.id)
     return RenewResponse(**result)
+
+
+# ── Support Tickets ─────────────────────────────────────────
+
+
+def _ticket_to_response(ticket) -> dict:
+    """Serialize a SupportTicket (with messages) to a response dict."""
+    return {
+        "id": ticket.id,
+        "ticket_number": ticket.ticket_number,
+        "subject": ticket.subject,
+        "category": ticket.category,
+        "status": ticket.status,
+        "priority": ticket.priority,
+        "created_at": ticket.created_at,
+        "updated_at": ticket.updated_at,
+        "messages": [
+            {
+                "id": m.id,
+                "sender_type": m.sender_type,
+                "sender_name": m.sender_name,
+                "body": m.body,
+                "created_at": m.created_at,
+            }
+            for m in ticket.messages
+        ],
+    }
+
+
+@router.post(
+    "/tickets",
+    response_model=TicketResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a support ticket",
+)
+def create_ticket(
+    body: TicketCreateRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> TicketResponse:
+    """Open a new support ticket and email a confirmation to the customer."""
+    from app.models.support_ticket import SupportTicket, TicketMessage
+
+    ticket = SupportTicket(
+        ticket_number="PENDING",  # replaced after flush with the real id
+        customer_id=current.id,
+        subject=body.subject.strip(),
+        category=(body.category or "general").strip().lower(),
+    )
+    db.add(ticket)
+    db.flush()
+    ticket.ticket_number = f"AVS-{ticket.id:05d}"
+    db.add(TicketMessage(
+        ticket_id=ticket.id,
+        sender_type="customer",
+        sender_name=current.display_name or current.first_name or current.email,
+        body=body.message.strip(),
+    ))
+    db.commit()
+    db.refresh(ticket)
+
+    from app.customer.email_service import send_support_ticket
+    send_support_ticket(
+        current.email,
+        current.first_name or "there",
+        ticket.ticket_number,
+        ticket.subject,
+        body.message.strip(),
+    )
+    log.info("Ticket %s created by customer %s", ticket.ticket_number, current.id)
+    return TicketResponse(**_ticket_to_response(ticket))
+
+
+@router.get(
+    "/tickets",
+    response_model=list[TicketResponse],
+    summary="List my support tickets",
+)
+def list_tickets(
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> list[TicketResponse]:
+    """Return the customer's tickets, newest first (without messages)."""
+    from app.models.support_ticket import SupportTicket
+
+    tickets = db.execute(
+        select(SupportTicket)
+        .where(SupportTicket.customer_id == current.id)
+        .order_by(SupportTicket.created_at.desc())
+    ).scalars().all()
+    return [
+        TicketResponse(
+            id=t.id,
+            ticket_number=t.ticket_number,
+            subject=t.subject,
+            category=t.category,
+            status=t.status,
+            priority=t.priority,
+            created_at=t.created_at,
+            updated_at=t.updated_at,
+            messages=[],
+        )
+        for t in tickets
+    ]
+
+
+@router.get(
+    "/tickets/{ticket_id}",
+    response_model=TicketResponse,
+    summary="Get a support ticket thread",
+)
+def get_ticket(
+    ticket_id: int,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> TicketResponse:
+    """Return a ticket with its full message thread (owner only)."""
+    from app.models.support_ticket import SupportTicket
+
+    ticket = db.get(SupportTicket, ticket_id)
+    if ticket is None or ticket.customer_id != current.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+    return TicketResponse(**_ticket_to_response(ticket))
+
+
+@router.post(
+    "/tickets/{ticket_id}/reply",
+    response_model=TicketResponse,
+    summary="Reply to a support ticket",
+)
+def reply_ticket(
+    ticket_id: int,
+    body: TicketReplyRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> TicketResponse:
+    """Add a customer reply; reopens the ticket if it was resolved/closed."""
+    from app.models.support_ticket import SupportTicket, TicketMessage, TicketStatus
+
+    ticket = db.get(SupportTicket, ticket_id)
+    if ticket is None or ticket.customer_id != current.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+
+    db.add(TicketMessage(
+        ticket_id=ticket.id,
+        sender_type="customer",
+        sender_name=current.display_name or current.first_name or current.email,
+        body=body.message.strip(),
+    ))
+    if ticket.status in (TicketStatus.RESOLVED.value, TicketStatus.CLOSED.value):
+        ticket.status = TicketStatus.OPEN.value
+    db.commit()
+    db.refresh(ticket)
+    return TicketResponse(**_ticket_to_response(ticket))
 
 
 # ── Helpers ──────────────────────────────────────────────────

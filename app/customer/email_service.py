@@ -260,6 +260,26 @@ def support_ticket_template(
     """)
 
 
+def ticket_reply_template(
+    first_name: str,
+    ticket_id: str,
+    subject: str,
+    reply: str,
+) -> str:
+    return _base_template("Support Ticket Update", f"""
+    <h2>New Reply on Your Support Ticket</h2>
+    <p>Hi {first_name}, our support team has replied to your ticket.</p>
+    <div class="info-box">
+      <p><strong>Ticket ID:</strong> {ticket_id}</p>
+      <p><strong>Subject:</strong> {subject}</p>
+    </div>
+    <p><strong>Support reply:</strong></p>
+    <p style="background-color: #f1f5f9; padding: 12px; border-radius: 8px; font-size: 13px;">{reply}</p>
+    <p>You can view the full conversation and reply from your customer portal.</p>
+    <a href="{_settings.WEBSITE_URL}/support" class="btn">View Ticket</a>
+    """)
+
+
 # ── Email sender ──────────────────────────────────────────────
 
 def _send_email(to_email: str, subject: str, html_body: str) -> None:
@@ -407,4 +427,18 @@ def send_support_ticket(
         to_email,
         f"Support Ticket #{ticket_id} — AVS AI Shield",
         support_ticket_template(first_name, ticket_id, subject, message),
+    )
+
+
+def send_ticket_reply(
+    to_email: str,
+    first_name: str,
+    ticket_id: str,
+    subject: str,
+    reply: str,
+) -> None:
+    _send_email(
+        to_email,
+        f"Re: Ticket #{ticket_id} — {subject}",
+        ticket_reply_template(first_name, ticket_id, subject, reply),
     )

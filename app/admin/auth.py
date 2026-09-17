@@ -36,6 +36,7 @@ SUPPORT_WRITE_PATTERNS: tuple[str, ...] = (
     r"^/admin/api/customers/[^/]+/reset-password$",
     r"^/admin/api/devices/[^/]+/(rename|disable|enable)$",
     r"^/admin/api/licenses/[^/]+/reset-devices$",
+    r"^/admin/api/tickets/[^/]+/(reply|status)$",   # ticket replies + status
 )
 
 #: Mutating paths every authenticated admin may call regardless of role.

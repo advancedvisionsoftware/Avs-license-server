@@ -114,6 +114,161 @@ async def admin_change_password_page(request: Request):
     return templates.TemplateResponse(request=request, name="change_password.html")
 
 
+@router.get("/tickets", response_class=HTMLResponse)
+async def admin_tickets_page(request: Request):
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    return templates.TemplateResponse(request=request, name="tickets.html")
+
+
+# ── API: Support Tickets ────────────────────────────────────
+
+
+@router.get("/api/tickets")
+async def api_list_tickets(
+    request: Request,
+    status_filter: str | None = None,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from app.models.support_ticket import SupportTicket
+    from sqlalchemy import select
+
+    stmt = select(SupportTicket).order_by(SupportTicket.updated_at.desc())
+    if status_filter:
+        stmt = stmt.where(SupportTicket.status == status_filter.upper())
+    tickets = db.execute(stmt).scalars().all()
+    return JSONResponse({
+        "tickets": [
+            {
+                "id": t.id,
+                "ticket_number": t.ticket_number,
+                "subject": t.subject,
+                "category": t.category,
+                "status": t.status,
+                "priority": t.priority,
+                "customer_email": t.customer.email if t.customer else None,
+                "customer_name": (
+                    t.customer.display_name or t.customer.first_name or t.customer.email
+                    if t.customer else None
+                ),
+                "message_count": len(t.messages),
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+                "updated_at": t.updated_at.isoformat() if t.updated_at else None,
+            }
+            for t in tickets
+        ]
+    })
+
+
+@router.get("/api/tickets/{ticket_id}")
+async def api_get_ticket(
+    request: Request,
+    ticket_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from app.models.support_ticket import SupportTicket
+
+    t = db.get(SupportTicket, ticket_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    return JSONResponse({
+        "id": t.id,
+        "ticket_number": t.ticket_number,
+        "subject": t.subject,
+        "category": t.category,
+        "status": t.status,
+        "priority": t.priority,
+        "customer_id": t.customer_id,
+        "customer_email": t.customer.email if t.customer else None,
+        "customer_name": (
+            t.customer.display_name or t.customer.first_name or t.customer.email
+            if t.customer else None
+        ),
+        "created_at": t.created_at.isoformat() if t.created_at else None,
+        "updated_at": t.updated_at.isoformat() if t.updated_at else None,
+        "messages": [
+            {
+                "id": m.id,
+                "sender_type": m.sender_type,
+                "sender_name": m.sender_name,
+                "body": m.body,
+                "created_at": m.created_at.isoformat() if m.created_at else None,
+            }
+            for m in t.messages
+        ],
+    })
+
+
+@router.post("/api/tickets/{ticket_id}/reply")
+async def api_reply_ticket(
+    request: Request,
+    ticket_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from app.models.support_ticket import SupportTicket, TicketMessage, TicketStatus
+
+    form = await request.form()
+    body = (form.get("message") or "").strip()
+    if not body:
+        raise HTTPException(status_code=400, detail="Reply message is required.")
+
+    t = db.get(SupportTicket, ticket_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    sender = request.session.get("admin_username", "support")
+    db.add(TicketMessage(
+        ticket_id=t.id,
+        sender_type="admin",
+        sender_name=sender,
+        body=body,
+    ))
+    if t.status == TicketStatus.OPEN.value:
+        t.status = TicketStatus.IN_PROGRESS.value
+    db.commit()
+
+    # Notify the customer of the reply
+    if t.customer is not None:
+        from app.customer.email_service import send_ticket_reply
+        send_ticket_reply(
+            t.customer.email,
+            t.customer.first_name or "there",
+            t.ticket_number,
+            t.subject,
+            body,
+        )
+    return JSONResponse({"success": True, "status": t.status})
+
+
+@router.put("/api/tickets/{ticket_id}/status")
+async def api_update_ticket_status(
+    request: Request,
+    ticket_id: int,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    from app.models.support_ticket import SupportTicket, TicketStatus
+
+    form = await request.form()
+    new_status = (form.get("status") or "").strip().upper()
+    if new_status not in {s.value for s in TicketStatus}:
+        raise HTTPException(status_code=400, detail="Invalid status.")
+
+    t = db.get(SupportTicket, ticket_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    t.status = new_status
+    db.commit()
+    return JSONResponse({"success": True, "status": new_status})
+
+
 # ── API: Admin Users & Password ─────────────────────────────
 
 

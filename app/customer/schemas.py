@@ -206,3 +206,44 @@ class ErrorResponse(BaseModel):
 
     detail: str
     error_code: str | None = None
+
+
+# ── Support Tickets ──────────────────────────────────────────
+
+
+class TicketCreateRequest(BaseModel):
+    """Create a new support ticket."""
+
+    subject: str = Field(..., min_length=3, max_length=255)
+    category: str = Field(default="general", max_length=50)
+    message: str = Field(..., min_length=10, max_length=10000)
+
+
+class TicketReplyRequest(BaseModel):
+    """Add a reply to an existing ticket."""
+
+    message: str = Field(..., min_length=1, max_length=10000)
+
+
+class TicketMessageResponse(BaseModel):
+    """A single message in a ticket thread."""
+
+    id: int
+    sender_type: str
+    sender_name: str
+    body: str
+    created_at: datetime
+
+
+class TicketResponse(BaseModel):
+    """A support ticket (summary or detail)."""
+
+    id: int
+    ticket_number: str
+    subject: str
+    category: str
+    status: str
+    priority: str
+    created_at: datetime
+    updated_at: datetime
+    messages: list[TicketMessageResponse] = []
