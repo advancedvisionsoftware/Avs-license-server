@@ -11,6 +11,7 @@ from app.models.customer_entitlement import CustomerEntitlement
 from app.models.customer_subscription import CustomerSubscription, SubscriptionPlan, SubscriptionStatus
 from app.models.customer_note import CustomerNote
 from app.models.device import Device
+from app.models.device_tombstone import DeviceTombstone
 from app.models.entitlement_license import EntitlementLicense, LicenseStatus
 from app.models.maintenance_schedule import MaintenanceSchedule
 from app.models.order import Order, OrderStatus, PaymentProvider
@@ -28,6 +29,7 @@ __all__ = [
     "SubscriptionStatus",
     "CustomerNote",
     "Device",
+    "DeviceTombstone",
     "EntitlementLicense",
     "LicenseStatus",
     "MaintenanceSchedule",

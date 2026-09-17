@@ -118,6 +118,7 @@ from app.customer.device_service import (
     get_customer_devices,
     get_device_count,
     heartbeat as device_heartbeat,
+    is_device_blocked,
     register_device,
     remove_device,
     rename_device,
@@ -900,6 +901,7 @@ def desktop_sync(
     from app.customer.license_service import LicenseService
 
     # Auto-register or heartbeat the device if fingerprint is provided
+    blocked_fingerprint: str | None = None
     if device_fingerprint:
         try:
             register_device(
@@ -915,8 +917,10 @@ def desktop_sync(
             )
             db.commit()
         except ValueError:
-            # Device limit reached — continue with sync, don't fail
+            # Device limit reached or device blocked — continue with sync
             db.rollback()
+            if is_device_blocked(db, device_fingerprint):
+                blocked_fingerprint = device_fingerprint
         except Exception:
             db.rollback()
 
@@ -925,6 +929,16 @@ def desktop_sync(
     licenses_info = LicenseService.getCustomerLicenses(db, current.id)
     features = get_features_for_plan(sub_info["plan"])
     devices = get_customer_devices(db, current.id)
+
+    # Surface a tombstoned device in the list so the desktop sees the
+    # revoked status and signs itself out — otherwise a hard-removed
+    # device would silently keep its session.
+    if blocked_fingerprint is not None:
+        devices.append({
+            "id": "tombstoned",
+            "device_fingerprint": blocked_fingerprint,
+            "status": "removed",
+        })
 
     return SyncResponse(
         customer=SyncCustomerInfo(

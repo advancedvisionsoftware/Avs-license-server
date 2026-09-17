@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.config.settings import get_settings
 from app.models.device import Device
+from app.models.device_tombstone import DeviceTombstone
 from app.models.entitlement_license import EntitlementLicense, LicenseStatus
 from app.models.product import Product
 
@@ -31,6 +32,15 @@ log = logging.getLogger("avs_license_server.device")
 
 def _utcnow() -> datetime:
     return datetime.now(dt_timezone.utc)
+
+
+def is_device_blocked(db: Session, device_fingerprint: str) -> bool:
+    """True if this fingerprint was admin-removed and must not re-register."""
+    return db.execute(
+        select(DeviceTombstone.id).where(
+            DeviceTombstone.device_fingerprint == device_fingerprint
+        )
+    ).scalar_one_or_none() is not None
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -189,6 +199,15 @@ def register_device(
             raise ValueError("License key not found or not active for this account.")
     else:
         license = _get_active_license(db, customer_id)
+
+    # Tombstoned fingerprints never re-register — admin removal is a
+    # ban, not a soft delete. Applies even on fresh credentials; an
+    # admin must clear the tombstone to unblock.
+    if is_device_blocked(db, device_fingerprint):
+        raise ValueError(
+            "This device was removed by an administrator and cannot be "
+            "re-registered. Contact support if you believe this is a mistake."
+        )
 
     # Check if device already exists (by fingerprint)
     existing = db.execute(

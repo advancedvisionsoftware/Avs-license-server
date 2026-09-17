@@ -2234,6 +2234,31 @@ async def api_force_logout_device(
     return JSONResponse(result)
 
 
+@router.get("/api/devices/tombstones")
+async def api_list_device_tombstones(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return JSONResponse({"items": admin_service.list_device_tombstones(db)})
+
+
+@router.delete("/api/devices/tombstones/{fingerprint}")
+async def api_unblock_device_fingerprint(
+    request: Request,
+    fingerprint: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        result = admin_service.unblock_device_fingerprint(db, fingerprint)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
 @router.post("/api/devices/{device_id}/refresh-sync")
 async def api_refresh_device_sync(
     request: Request,

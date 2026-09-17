@@ -3317,7 +3317,11 @@ def force_logout_device(session: Session, device_id: str) -> dict[str, Any]:
 
 
 def remove_device(session: Session, device_id: str) -> dict[str, Any]:
-    """Remove (hard delete) a device."""
+    """Remove (hard delete) a device and tombstone its fingerprint.
+
+    The tombstone prevents the fingerprint from silently re-registering
+    on the next desktop sync — admin removal is a ban, not a soft delete.
+    """
     import uuid as uuid_mod
     try:
         did = uuid_mod.UUID(device_id)
@@ -3328,6 +3332,16 @@ def remove_device(session: Session, device_id: str) -> dict[str, Any]:
         raise ValueError(f"Device {device_id} not found")
     fingerprint = dev.device_fingerprint
     session.delete(dev)
+    # Tombstone the fingerprint (idempotent — one row per fingerprint)
+    existing_ts = session.execute(
+        select(DeviceTombstone).where(DeviceTombstone.device_fingerprint == fingerprint)
+    ).scalar_one_or_none()
+    if existing_ts is None:
+        session.add(DeviceTombstone(
+            device_fingerprint=fingerprint,
+            customer_id=dev.customer_id,
+            reason="admin_remove",
+        ))
     session.flush()
     _create_admin_audit_log(
         session, action="admin.device.remove",
@@ -3337,6 +3351,44 @@ def remove_device(session: Session, device_id: str) -> dict[str, Any]:
     )
     session.commit()
     return {"success": True, "device_id": str(did), "removed": True}
+
+
+def unblock_device_fingerprint(session: Session, device_fingerprint: str) -> dict[str, Any]:
+    """Clear a device tombstone, allowing the fingerprint to register again."""
+    ts = session.execute(
+        select(DeviceTombstone).where(
+            DeviceTombstone.device_fingerprint == device_fingerprint
+        )
+    ).scalar_one_or_none()
+    if ts is None:
+        raise ValueError("No tombstone found for this fingerprint")
+    session.delete(ts)
+    session.flush()
+    _create_admin_audit_log(
+        session, action="admin.device.unblock",
+        description=f"Admin unblocked device fingerprint {device_fingerprint}",
+        entity_type="device", entity_id=device_fingerprint,
+        metadata={"device_fingerprint": device_fingerprint},
+    )
+    session.commit()
+    return {"success": True, "device_fingerprint": device_fingerprint, "unblocked": True}
+
+
+def list_device_tombstones(session: Session, limit: int = 200) -> list[dict[str, Any]]:
+    """List tombstoned (blocked) device fingerprints, newest first."""
+    rows = session.execute(
+        select(DeviceTombstone).order_by(DeviceTombstone.created_at.desc()).limit(limit)
+    ).scalars().all()
+    return [
+        {
+            "id": str(t.id),
+            "device_fingerprint": t.device_fingerprint,
+            "customer_id": t.customer_id,
+            "reason": t.reason,
+            "created_at": _ensure_aware(t.created_at).isoformat() if t.created_at else None,
+        }
+        for t in rows
+    ]
 
 
 def refresh_device_sync(session: Session, device_id: str) -> dict[str, Any]:
@@ -3575,4 +3627,5 @@ def bulk_remove_devices(session: Session, device_ids: list[str]) -> dict[str, An
             results["success"].append(did)
         except Exception as exc:
             results["failed"].append({"id": did, "error": str(exc)})
+    return results
     return results
