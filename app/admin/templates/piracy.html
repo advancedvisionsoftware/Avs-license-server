@@ -29,6 +29,19 @@
     </table>
     <div style="padding:12px 16px;"><p class="text-secondary mb-0" id="flagCount"></p></div>
 </div>
+
+<div class="avs-card mt-4" style="padding:16px;">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+        <div>
+            <h6 class="mb-1"><i class="bi bi-hdd-network text-danger"></i> Blocked Devices (Tombstones)</h6>
+            <p class="text-secondary small mb-0">
+                Fingerprints that were admin-removed and cannot re-register. Unblock to allow re-registration (e.g. second-hand hardware).
+            </p>
+        </div>
+        <button class="btn btn-sm btn-outline-secondary" onclick="loadTombstones()"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+    </div>
+    <div id="tombstoneList"><p class="text-secondary small mb-0">Loading…</p></div>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -112,8 +125,9 @@ function deviceTable(devices) {
             <td><small class="text-secondary">${esc((d.last_seen || '').slice(0, 19).replace('T', ' '))}</small></td>
             <td style="white-space:nowrap;">
                 ${canAct ? `<button class="btn btn-sm btn-outline-warning me-1" onclick="deviceAction('${d.id}', 'force-logout')" title="Force sign-out"><i class="bi bi-box-arrow-right"></i></button>
-                <button class="btn btn-sm btn-outline-danger" onclick="deviceAction('${d.id}', 'disable')" title="Disable device"><i class="bi bi-slash-circle"></i></button>` : ''}
-                ${d.status === 'disabled' ? `<button class="btn btn-sm btn-outline-success" onclick="deviceAction('${d.id}', 'enable')" title="Re-enable"><i class="bi bi-check-circle"></i></button>` : ''}
+                <button class="btn btn-sm btn-outline-danger me-1" onclick="deviceAction('${d.id}', 'disable')" title="Disable device"><i class="bi bi-slash-circle"></i></button>` : ''}
+                ${d.status === 'disabled' ? `<button class="btn btn-sm btn-outline-success me-1" onclick="deviceAction('${d.id}', 'enable')" title="Re-enable"><i class="bi bi-check-circle"></i></button>` : ''}
+                <button class="btn btn-sm btn-outline-danger" onclick="deviceAction('${d.id}', 'remove')" title="Remove permanently (blocks fingerprint)"><i class="bi bi-trash"></i></button>
             </td>
         </tr>`;
     });
@@ -122,10 +136,46 @@ function deviceTable(devices) {
 
 async function deviceAction(deviceId, action) {
     const labels = { 'force-logout': 'force sign out', 'disable': 'disable', 'enable': 're-enable' };
+    if (action === 'remove') {
+        if (!confirm('Permanently remove this device?\n\nThe fingerprint will be tombstoned and CANNOT re-register until an admin unblocks it.')) return;
+        const resp = await fetch(`/admin/api/devices/${deviceId}`, { method: 'DELETE' });
+        if (resp.ok) { loadFlags(); loadTombstones(); }
+        else { const j = await resp.json().catch(() => ({})); alert(j.detail || 'Remove failed'); }
+        return;
+    }
     if (!confirm(`Are you sure you want to ${labels[action]} this device?`)) return;
     const resp = await fetch(`/admin/api/devices/${deviceId}/${action}`, { method: 'POST' });
     if (resp.ok) { loadFlags(); }
     else { const j = await resp.json().catch(() => ({})); alert(j.detail || 'Action failed'); }
+}
+
+async function loadTombstones() {
+    const el = document.getElementById('tombstoneList');
+    const resp = await fetch('/admin/api/devices/tombstones');
+    const data = await resp.json().catch(() => ({ items: [] }));
+    const items = data.items || [];
+    if (items.length === 0) {
+        el.innerHTML = '<p class="text-secondary small mb-0"><i class="bi bi-check-circle"></i> No blocked fingerprints.</p>';
+        return;
+    }
+    let rows = '';
+    items.forEach(t => {
+        rows += `<tr>
+            <td><code>${esc(t.device_fingerprint)}</code></td>
+            <td><small class="text-secondary">${esc(t.customer_id || '—')}</small></td>
+            <td><small class="text-secondary">${esc(t.reason || '—')}</small></td>
+            <td><small class="text-secondary">${esc((t.created_at || '').slice(0, 19).replace('T', ' '))}</small></td>
+            <td><button class="btn btn-sm btn-outline-success" onclick="unblockDevice('${esc(t.device_fingerprint)}')" title="Allow re-registration"><i class="bi bi-unlock"></i> Unblock</button></td>
+        </tr>`;
+    });
+    el.innerHTML = `<table class="avs-table mb-0"><thead><tr><th>Fingerprint</th><th>Customer</th><th>Reason</th><th>Blocked At</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+async function unblockDevice(fingerprint) {
+    if (!confirm(`Unblock this fingerprint?\n\n${fingerprint}\n\nThe device will be able to register again.`)) return;
+    const resp = await fetch(`/admin/api/devices/tombstones/${encodeURIComponent(fingerprint)}`, { method: 'DELETE' });
+    if (resp.ok) { loadTombstones(); }
+    else { const j = await resp.json().catch(() => ({})); alert(j.detail || 'Unblock failed'); }
 }
 
 async function suspendLicense(licenseId, key) {
@@ -140,5 +190,6 @@ async function suspendLicense(licenseId, key) {
 }
 
 loadFlags();
+loadTombstones();
 </script>
 {% endblock %}
