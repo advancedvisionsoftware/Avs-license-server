@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -55,10 +56,17 @@ class Settings(BaseSettings):
     EMAIL_VERIFICATION_REQUIRED: bool = False
 
     # ── SMTP / Email ─────────────────────────────────────────
-    SMTP_HOST: str = "smtp.gmail.com"
+    # Accept both SMTP_USERNAME/SMTP_PASSWORD and the shorter
+    # SMTP_USER/SMTP_PASS so the same credentials work whether the
+    # deploy env uses either naming convention.
+    SMTP_HOST: str = "smtp.resend.com"
     SMTP_PORT: int = 587
-    SMTP_USERNAME: str | None = None
-    SMTP_PASSWORD: str | None = None
+    SMTP_USERNAME: str | None = Field(
+        default=None, validation_alias=AliasChoices("SMTP_USERNAME", "SMTP_USER")
+    )
+    SMTP_PASSWORD: str | None = Field(
+        default=None, validation_alias=AliasChoices("SMTP_PASSWORD", "SMTP_PASS")
+    )
     SMTP_USE_TLS: bool = True
     SMTP_FROM_EMAIL: str = "noreply@avsshield.com"
     SMTP_FROM_NAME: str = "AVS AI Shield"
