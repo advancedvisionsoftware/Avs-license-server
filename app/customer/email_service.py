@@ -25,6 +25,8 @@ from email.message import EmailMessage
 from email.utils import formataddr
 from typing import Any
 
+import httpx
+
 from app.config.settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -282,8 +284,40 @@ def ticket_reply_template(
 
 # ── Email sender ──────────────────────────────────────────────
 
+def _send_via_resend_api(to_email: str, subject: str, html_body: str) -> bool:
+    """Send via Resend's HTTPS API instead of raw SMTP.
+
+    Many hosting platforms (Render included) block outbound SMTP ports
+    (25/465/587) on standard web services, so smtplib connections to
+    smtp.resend.com silently time out before ever reaching Resend — no
+    error, but nothing shows up in the Resend dashboard either. The
+    HTTP API runs over normal HTTPS (443), which is never blocked.
+    Returns True on success.
+    """
+    api_key = _settings.SMTP_PASSWORD
+    if not api_key:
+        return False
+    try:
+        resp = httpx.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json={
+                "from": f"{_settings.SMTP_FROM_NAME} <{_settings.SMTP_FROM_EMAIL}>",
+                "to": [to_email],
+                "subject": subject,
+                "html": html_body,
+            },
+            timeout=10,
+        )
+        resp.raise_for_status()
+        return True
+    except Exception:
+        logger.exception("Resend API send failed for %s", to_email)
+        return False
+
+
 def _send_email(to_email: str, subject: str, html_body: str) -> None:
-    """Send an HTML email via SMTP.
+    """Send an HTML email via SMTP (or Resend's HTTP API when applicable).
 
     Logs a warning if SMTP is not configured (credentials missing).
     Does not raise — email failures should not break the user flow.
@@ -291,6 +325,12 @@ def _send_email(to_email: str, subject: str, html_body: str) -> None:
     if not _settings.SMTP_USERNAME or not _settings.SMTP_PASSWORD:
         logger.warning("SMTP not configured — skipping email to %s (subject: %s)", to_email, subject)
         return
+
+    if "resend.com" in _settings.SMTP_HOST.lower():
+        if _send_via_resend_api(to_email, subject, html_body):
+            logger.info("Email sent via Resend API to %s (subject: %s)", to_email, subject)
+            return
+        logger.warning("Resend API send failed — falling back to SMTP for %s", to_email)
 
     msg = EmailMessage()
     msg["Subject"] = subject
