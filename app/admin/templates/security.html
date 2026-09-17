@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Security — AVS Admin{% endblock %}
+
+{% block content %}
+<div id="alertContainer"></div>
+
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="avs-card">
+            <h5 class="mb-1"><i class="bi bi-shield-lock"></i> Two-Factor Authentication</h5>
+            <p class="text-muted small mb-4">
+                Protect your admin account with a time-based one-time code (TOTP)
+                from an authenticator app such as Google Authenticator, Authy, or 1Password.
+            </p>
+
+            <div class="d-flex align-items-center justify-content-between mb-3">
+                <span class="small text-muted">Status</span>
+                {% if totp_enabled %}
+                <span class="badge bg-success"><i class="bi bi-check-circle-fill"></i> Enabled</span>
+                {% else %}
+                <span class="badge bg-secondary"><i class="bi bi-dash-circle"></i> Disabled</span>
+                {% endif %}
+            </div>
+
+            {% if not totp_enabled %}
+            <button class="btn btn-primary w-100" id="setupBtn" onclick="startSetup()">
+                <i class="bi bi-qr-code"></i> Set Up Two-Factor Authentication
+            </button>
+            {% else %}
+            <div class="mb-3">
+                <label class="form-label">Enter current code to disable</label>
+                <input type="text" class="form-control" id="disableCode" inputmode="numeric"
+                       maxlength="6" placeholder="000000" autocomplete="one-time-code">
+            </div>
+            <button class="btn btn-outline-danger w-100" onclick="disable2fa()">
+                <i class="bi bi-shield-x"></i> Disable Two-Factor Authentication
+            </button>
+            {% endif %}
+        </div>
+
+        <!-- Enrolment card (hidden until setup runs) -->
+        <div class="avs-card mt-4 d-none" id="enrollCard">
+            <h6 class="mb-3"><i class="bi bi-qr-code-scan"></i> Scan with your authenticator app</h6>
+            <div class="text-center mb-3">
+                <div id="qrBox" class="d-inline-block p-3 bg-white rounded"></div>
+            </div>
+            <p class="small text-muted text-center mb-1">Or enter this key manually:</p>
+            <p class="text-center"><code id="secretText" class="user-select-all"></code></p>
+            <div class="mb-3 mt-4">
+                <label class="form-label">Enter the 6-digit code to confirm</label>
+                <input type="text" class="form-control" id="enableCode" inputmode="numeric"
+                       maxlength="6" placeholder="000000" autocomplete="one-time-code">
+            </div>
+            <button class="btn btn-primary w-100" onclick="enable2fa()">
+                <i class="bi bi-check2-circle"></i> Verify &amp; Enable
+            </button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script>
+function showAlert(msg, type) {
+    document.getElementById('alertContainer').innerHTML =
+        `<div class="alert alert-${type} alert-dismissible fade show">${msg}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>`;
+}
+
+async function postForm(url, data) {
+    const body = new URLSearchParams(data || {});
+    const resp = await fetch(url, { method: 'POST', body });
+    const json = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(json.detail || 'Request failed');
+    return json;
+}
+
+async function startSetup() {
+    try {
+        const r = await postForm('/admin/api/2fa/setup');
+        document.getElementById('enrollCard').classList.remove('d-none');
+        document.getElementById('setupBtn').classList.add('d-none');
+        document.getElementById('secretText').textContent = r.secret;
+        const box = document.getElementById('qrBox');
+        box.innerHTML = '';
+        new QRCode(box, { text: r.uri, width: 180, height: 180 });
+    } catch (e) {
+        showAlert(e.message, 'danger');
+    }
+}
+
+async function enable2fa() {
+    const code = document.getElementById('enableCode').value.trim();
+    try {
+        await postForm('/admin/api/2fa/enable', { code });
+        showAlert('Two-factor authentication enabled.', 'success');
+        setTimeout(() => location.reload(), 1200);
+    } catch (e) {
+        showAlert(e.message, 'danger');
+    }
+}
+
+async function disable2fa() {
+    const code = document.getElementById('disableCode').value.trim();
+    try {
+        await postForm('/admin/api/2fa/disable', { code });
+        showAlert('Two-factor authentication disabled.', 'success');
+        setTimeout(() => location.reload(), 1200);
+    } catch (e) {
+        showAlert(e.message, 'danger');
+    }
+}
+</script>
+{% endblock %}

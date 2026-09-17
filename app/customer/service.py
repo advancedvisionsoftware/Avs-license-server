@@ -23,6 +23,7 @@ from app.customer.schemas import (
 )
 from app.customer.security import (
     create_access_token,
+    create_pre_2fa_token,
     create_refresh_token,
     decode_token,
     generate_secure_token,
@@ -30,6 +31,7 @@ from app.customer.security import (
     token_expiry,
     verify_password,
 )
+from app.utils.totp import generate_secret, provisioning_uri, verify_totp
 from app.models.customer_account import AccountStatus, CustomerAccount
 from app.models.customer_subscription import CustomerSubscription, SubscriptionStatus, SubscriptionPlan
 
@@ -70,6 +72,7 @@ def _to_response(account: CustomerAccount) -> CustomerResponse:
         last_login=account.last_login,
         last_login_ip=account.last_login_ip,
         last_password_change=account.last_password_change,
+        totp_enabled=account.totp_enabled,
         created_at=account.created_at,
     )
 
@@ -209,11 +212,16 @@ class CustomerAuthService:
         password: str,
         ip: str | None = None,
         user_agent: str | None = None,
-    ) -> tuple[CustomerResponse, TokenResponse]:
+    ) -> tuple[CustomerResponse, TokenResponse | None, str | None]:
         """Authenticate a customer and issue tokens.
 
         The ``identifier`` can be either an email address or a phone number.
         The method auto-detects which type it is.
+
+        Returns ``(customer, tokens, pre_2fa_token)``. When the account has
+        TOTP enabled, ``tokens`` is ``None`` and ``pre_2fa_token`` holds a
+        short-lived proof-of-password token that must be exchanged via
+        ``complete_2fa_login``.
 
         Raises:
             ValueError: If credentials are invalid, account is locked, or disabled.
@@ -264,6 +272,18 @@ class CustomerAuthService:
             db.commit()
             raise ValueError("Invalid credentials")
 
+        # Password verified — if 2FA is on, hand out a pre-2FA token
+        # instead of session tokens. Login state is only finalized after
+        # the TOTP code verifies (see complete_2fa_login).
+        if account.totp_enabled and account.totp_secret:
+            db.commit()  # persist any status changes above
+            db.refresh(account)
+            return (
+                _to_response(account),
+                None,
+                create_pre_2fa_token(account.id, account.email),
+            )
+
         # Success — reset counters and security fields
         account.failed_login_attempts = 0
         account.account_locked_until = None
@@ -279,7 +299,87 @@ class CustomerAuthService:
         db.commit()
         db.refresh(account)
         logger.info("Customer logged in: %s", account.email)
+        return _to_response(account), _issue_tokens(account), None
+
+    @staticmethod
+    def complete_2fa_login(
+        db: Session,
+        pre_2fa_token: str,
+        code: str,
+        ip: str | None = None,
+        user_agent: str | None = None,
+    ) -> tuple[CustomerResponse, TokenResponse]:
+        """Finish a 2FA login — verify the TOTP code and issue tokens.
+
+        Raises:
+            ValueError: If the pre-2FA token or TOTP code is invalid.
+        """
+        from jwt import ExpiredSignatureError, InvalidTokenError
+
+        try:
+            payload = decode_token(pre_2fa_token)
+        except ExpiredSignatureError:
+            raise ValueError("Login session expired. Please sign in again.")
+        except InvalidTokenError:
+            raise ValueError("Invalid login session. Please sign in again.")
+        if payload.get("type") != "pre_2fa":
+            raise ValueError("Invalid login session. Please sign in again.")
+
+        account = db.execute(
+            select(CustomerAccount).where(CustomerAccount.id == payload["sub"])
+        ).scalar_one_or_none()
+        if account is None or not account.totp_enabled:
+            raise ValueError("Invalid login session. Please sign in again.")
+
+        if not verify_totp(account.totp_secret, code):
+            account.failed_login_attempts += 1
+            account.last_failed_login = datetime.now(dt_timezone.utc)
+            db.commit()
+            raise ValueError("Invalid authentication code.")
+
+        account.failed_login_attempts = 0
+        account.account_locked_until = None
+        account.last_login = datetime.now(dt_timezone.utc)
+        account.last_login_ip = ip
+        account.last_login_user_agent = user_agent
+        if account.account_status == AccountStatus.LOCKED.value:
+            account.account_status = AccountStatus.ACTIVE.value
+        db.commit()
+        db.refresh(account)
+        logger.info("Customer logged in via 2FA: %s", account.email)
         return _to_response(account), _issue_tokens(account)
+
+    @staticmethod
+    def setup_2fa(db: Session, account: CustomerAccount) -> tuple[str, str]:
+        """Generate a fresh TOTP secret for enrolment (not yet enabled)."""
+        secret = generate_secret()
+        account.totp_secret = secret
+        account.totp_enabled = False
+        db.commit()
+        return secret, provisioning_uri(secret, account.email)
+
+    @staticmethod
+    def enable_2fa(db: Session, account: CustomerAccount, code: str) -> None:
+        """Enable 2FA after the user proves possession with a valid code."""
+        if not account.totp_secret:
+            raise ValueError("Run 2FA setup first.")
+        if not verify_totp(account.totp_secret, code):
+            raise ValueError("Invalid authentication code.")
+        account.totp_enabled = True
+        db.commit()
+        logger.info("2FA enabled for customer: %s", account.email)
+
+    @staticmethod
+    def disable_2fa(db: Session, account: CustomerAccount, password: str) -> None:
+        """Disable 2FA — requires the account password as confirmation."""
+        if not account.totp_enabled:
+            raise ValueError("Two-factor authentication is not enabled.")
+        if not verify_password(password, account.password_hash):
+            raise ValueError("Incorrect password.")
+        account.totp_enabled = False
+        account.totp_secret = None
+        db.commit()
+        logger.info("2FA disabled for customer: %s", account.email)
 
     @staticmethod
     def refresh_token(db: Session, refresh_token: str) -> TokenResponse:

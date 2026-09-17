@@ -42,8 +42,12 @@ SUPPORT_WRITE_PATTERNS: tuple[str, ...] = (
 #: Mutating paths every authenticated admin may call regardless of role.
 WRITE_EXEMPT_PATHS: tuple[str, ...] = (
     "/admin/login",
+    "/admin/login/2fa",
     "/admin/logout",
     "/admin/api/change-password",
+    "/admin/api/2fa/setup",
+    "/admin/api/2fa/enable",
+    "/admin/api/2fa/disable",
 )
 
 

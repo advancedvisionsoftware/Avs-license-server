@@ -194,6 +194,12 @@ class CustomerAccount(Base):
     last_login_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
     last_login_user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
+    # ── Two-factor authentication (TOTP / RFC 6238) ──────────
+    totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    totp_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+
     # ── Audit ────────────────────────────────────────────────
     registration_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
     registration_user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)

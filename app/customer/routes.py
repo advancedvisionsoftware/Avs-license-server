@@ -75,7 +75,9 @@ from app.customer.schemas import (
     DeleteAccountRequest,
     ErrorResponse,
     ForgotPasswordRequest,
+    Login2FARequest,
     LoginRequest,
+    LoginResponse,
     LoginTokenResponse,
     MessageResponse,
     RegisterRequest,
@@ -84,9 +86,17 @@ from app.customer.schemas import (
     TicketReplyRequest,
     TicketResponse,
     TokenResponse,
+    TwoFactorConfirmRequest,
+    TwoFactorDisableRequest,
+    TwoFactorSetupResponse,
     UpdateProfileRequest,
     VerifyEmailRequest,
 )
+from app.utils.rate_limit import RateLimiter, client_key
+
+#: Brute-force / credential-stuffing protection on public auth endpoints.
+_auth_limit = RateLimiter(max_requests=10, window_seconds=300)      # 10 / 5 min
+_register_limit = RateLimiter(max_requests=5, window_seconds=3600)  # 5 / hour
 from app.customer.service import CustomerAuthService
 from app.customer.sync_schemas import (
     DesktopAuthRequest,
@@ -162,6 +172,7 @@ def register(
     db: Session = Depends(get_db),
 ) -> LoginTokenResponse:
     """Register a new customer and return JWT tokens with customer info."""
+    _register_limit.check(client_key(request))
     client_ip = request.client.host if request.client else None
     log.info("Registration request: email=%s, phone=%s, ip=%s", body.email, body.phone_number, client_ip or "unknown")
 
@@ -206,7 +217,7 @@ def register(
 
 @router.post(
     "/auth/login",
-    response_model=LoginTokenResponse,
+    response_model=LoginResponse,
     summary="Login with email or phone number and password",
     responses={401: {"model": ErrorResponse, "description": "Invalid credentials"}},
 )
@@ -214,16 +225,55 @@ def login(
     body: LoginRequest,
     request: Request,
     db: Session = Depends(get_db),
-) -> LoginTokenResponse:
+) -> LoginResponse:
     """Authenticate and receive JWT tokens with customer info.
 
     The ``identifier`` field accepts either an email address or a phone number.
+    When the account has TOTP 2FA enabled the response carries
+    ``requires_2fa=true`` plus a ``pre_2fa_token`` — exchange it via
+    ``POST /auth/login/2fa`` to finish signing in.
     """
+    _auth_limit.check(client_key(request))
     try:
-        customer, tokens = CustomerAuthService.login(
+        customer, tokens, pre_2fa = CustomerAuthService.login(
             db,
             body.identifier,
             body.password,
+            ip=request.client.host if request.client else None,
+            user_agent=request.headers.get("user-agent"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
+    if pre_2fa is not None:
+        return LoginResponse(requires_2fa=True, pre_2fa_token=pre_2fa)
+    assert tokens is not None
+    return LoginResponse(
+        access_token=tokens.access_token,
+        refresh_token=tokens.refresh_token,
+        token_type=tokens.token_type,
+        expires_in=tokens.expires_in,
+        customer=customer,
+    )
+
+
+@router.post(
+    "/auth/login/2fa",
+    response_model=LoginTokenResponse,
+    summary="Complete login with a TOTP code",
+    responses={401: {"model": ErrorResponse, "description": "Invalid code or session"}},
+)
+def login_2fa(
+    body: Login2FARequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> LoginTokenResponse:
+    """Exchange a ``pre_2fa_token`` + authenticator code for JWT tokens."""
+    _auth_limit.check(client_key(request))
+    try:
+        customer, tokens = CustomerAuthService.complete_2fa_login(
+            db,
+            body.pre_2fa_token,
+            body.code,
             ip=request.client.host if request.client else None,
             user_agent=request.headers.get("user-agent"),
         )
@@ -236,6 +286,56 @@ def login(
         expires_in=tokens.expires_in,
         customer=customer,
     )
+
+
+@router.post(
+    "/2fa/setup",
+    response_model=TwoFactorSetupResponse,
+    summary="Start TOTP 2FA enrolment",
+)
+def twofa_setup(
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> TwoFactorSetupResponse:
+    """Generate a fresh TOTP secret + otpauth URI for the authenticator app."""
+    secret, uri = CustomerAuthService.setup_2fa(db, current)
+    return TwoFactorSetupResponse(secret=secret, uri=uri)
+
+
+@router.post(
+    "/2fa/enable",
+    response_model=MessageResponse,
+    summary="Enable 2FA after verifying a code",
+)
+def twofa_enable(
+    body: TwoFactorConfirmRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Confirm enrolment — enables 2FA once a valid code is presented."""
+    try:
+        CustomerAuthService.enable_2fa(db, current, body.code)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return MessageResponse(message="Two-factor authentication enabled.")
+
+
+@router.post(
+    "/2fa/disable",
+    response_model=MessageResponse,
+    summary="Disable 2FA (requires password)",
+)
+def twofa_disable(
+    body: TwoFactorDisableRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Disable 2FA — requires the account password as confirmation."""
+    try:
+        CustomerAuthService.disable_2fa(db, current, body.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return MessageResponse(message="Two-factor authentication disabled.")
 
 
 @router.post(
@@ -278,6 +378,7 @@ def refresh(
 )
 def forgot_password(
     body: ForgotPasswordRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> MessageResponse:
     """Generate a password reset token.
@@ -286,6 +387,7 @@ def forgot_password(
     Always returns success to avoid leaking whether the account exists.
     In production, the token would be sent via email or SMS.
     """
+    _auth_limit.check(client_key(request))
     CustomerAuthService.forgot_password(db, body.identifier)
     return MessageResponse(
         message="If an account with that email or phone exists, a password reset link has been sent."

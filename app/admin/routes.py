@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.admin import service as admin_service
 from app.admin.auth import (
+    _db_session,
     admin_write_guard,
     authenticate,
     current_role,
@@ -24,6 +25,12 @@ from app.admin.auth import (
     start_session,
 )
 from app.database.dependencies import get_db
+from app.models.admin_user import AdminUser
+from app.utils.rate_limit import RateLimiter, client_key
+from app.utils.totp import generate_secret, provisioning_uri, verify_totp
+
+#: Brute-force protection on the admin login form (10 tries / 5 min / IP).
+_admin_login_limit = RateLimiter(max_requests=10, window_seconds=300)
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
@@ -49,8 +56,15 @@ async def admin_login_submit(
     username: str = Form(...),
     password: str = Form(...),
 ):
+    _admin_login_limit.check(client_key(request))
     user = authenticate(username.strip(), password)
     if user is not None:
+        if user.totp_enabled:
+            # Password OK — require the authenticator code next.
+            request.session["admin_2fa_pending"] = user.id
+            return templates.TemplateResponse(
+                request=request, name="totp.html", context={"error": None}
+            )
         start_session(request, user)
         return RedirectResponse(url="/admin/", status_code=302)
     return templates.TemplateResponse(
@@ -59,6 +73,30 @@ async def admin_login_submit(
         context={"error": "Invalid credentials"},
         status_code=401,
     )
+
+
+@router.post("/login/2fa")
+async def admin_login_2fa(request: Request, code: str = Form(...)):
+    """Second login step — verify the TOTP code for a pending session."""
+    _admin_login_limit.check(client_key(request))
+    user_id = request.session.get("admin_2fa_pending")
+    if not user_id:
+        return RedirectResponse(url="/admin/login", status_code=302)
+    db = _db_session()
+    try:
+        user = db.get(AdminUser, user_id)
+        if user is None or not verify_totp(user.totp_secret, code):
+            return templates.TemplateResponse(
+                request=request,
+                name="totp.html",
+                context={"error": "Invalid authentication code"},
+                status_code=401,
+            )
+        request.session.pop("admin_2fa_pending", None)
+        start_session(request, user)
+        return RedirectResponse(url="/admin/", status_code=302)
+    finally:
+        db.close()
 
 
 @router.post("/logout")
@@ -96,6 +134,83 @@ async def admin_audit_page(request: Request):
     if not is_authenticated(request):
         return RedirectResponse(url="/admin/login", status_code=302)
     return templates.TemplateResponse(request=request, name="audit.html")
+
+
+@router.get("/security", response_class=HTMLResponse)
+async def admin_security_page(request: Request):
+    """Per-user security settings — TOTP 2FA enrolment."""
+    if not is_authenticated(request):
+        return RedirectResponse(url="/admin/login", status_code=302)
+    db = _db_session()
+    try:
+        user = db.get(AdminUser, request.session.get("admin_user_id"))
+        totp_enabled = bool(user and user.totp_enabled)
+    finally:
+        db.close()
+    return templates.TemplateResponse(
+        request=request,
+        name="security.html",
+        context={"totp_enabled": totp_enabled},
+    )
+
+
+@router.post("/api/2fa/setup")
+async def api_2fa_setup(request: Request):
+    """Generate a fresh TOTP secret + provisioning URI for enrolment."""
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    secret = generate_secret()
+    db = _db_session()
+    try:
+        user = db.get(AdminUser, request.session.get("admin_user_id"))
+        if user is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        user.totp_secret = secret
+        user.totp_enabled = False  # not active until a code verifies
+        db.commit()
+        uri = provisioning_uri(secret, user.username)
+    finally:
+        db.close()
+    return {"secret": secret, "uri": uri}
+
+
+@router.post("/api/2fa/enable")
+async def api_2fa_enable(request: Request, code: str = Form(...)):
+    """Confirm enrolment — enable 2FA once a valid code is presented."""
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    db = _db_session()
+    try:
+        user = db.get(AdminUser, request.session.get("admin_user_id"))
+        if user is None or not user.totp_secret:
+            raise HTTPException(status_code=400, detail="Run 2FA setup first")
+        if not verify_totp(user.totp_secret, code):
+            raise HTTPException(status_code=400, detail="Invalid authentication code")
+        user.totp_enabled = True
+        db.commit()
+    finally:
+        db.close()
+    return {"enabled": True}
+
+
+@router.post("/api/2fa/disable")
+async def api_2fa_disable(request: Request, code: str = Form(...)):
+    """Disable 2FA — requires a current valid code as proof of possession."""
+    if not is_authenticated(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    db = _db_session()
+    try:
+        user = db.get(AdminUser, request.session.get("admin_user_id"))
+        if user is None or not user.totp_enabled:
+            raise HTTPException(status_code=400, detail="2FA is not enabled")
+        if not verify_totp(user.totp_secret, code):
+            raise HTTPException(status_code=400, detail="Invalid authentication code")
+        user.totp_enabled = False
+        user.totp_secret = None
+        db.commit()
+    finally:
+        db.close()
+    return {"enabled": False}
 
 
 @router.get("/users", response_class=HTMLResponse)

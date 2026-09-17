@@ -80,6 +80,25 @@ def create_refresh_token(customer_id: str, email: str) -> str:
     return jwt.encode(payload, _settings.JWT_SECRET_KEY, algorithm=_settings.JWT_ALGORITHM)
 
 
+def create_pre_2fa_token(customer_id: str, email: str) -> str:
+    """Short-lived token proving password auth passed; TOTP still required.
+
+    Only accepted by the ``/auth/login/2fa`` endpoint — it cannot be used
+    as an access token because ``type`` is ``pre_2fa``, not ``access``.
+    """
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(minutes=10)
+    payload: dict[str, Any] = {
+        "sub": customer_id,
+        "email": email,
+        "role": "CUSTOMER",
+        "type": "pre_2fa",
+        "iat": int(now.timestamp()),
+        "exp": int(expire.timestamp()),
+    }
+    return jwt.encode(payload, _settings.JWT_SECRET_KEY, algorithm=_settings.JWT_ALGORITHM)
+
+
 def decode_token(token: str) -> dict[str, Any]:
     """Decode and verify a JWT token.
 

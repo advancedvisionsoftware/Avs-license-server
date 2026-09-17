@@ -98,6 +98,48 @@ class LoginTokenResponse(TokenResponse):
     customer: CustomerResponse
 
 
+class LoginResponse(BaseModel):
+    """Login response — either full tokens or a 2FA challenge.
+
+    When the account has TOTP enabled, ``requires_2fa`` is true and the
+    client must POST ``pre_2fa_token`` + code to ``/auth/login/2fa``.
+    """
+
+    access_token: str = ""
+    refresh_token: str = ""
+    token_type: str = "bearer"
+    expires_in: int = 0
+    customer: "CustomerResponse | None" = None
+    requires_2fa: bool = False
+    pre_2fa_token: str | None = None
+
+
+class Login2FARequest(BaseModel):
+    """Request body for POST /api/customer/auth/login/2fa."""
+
+    pre_2fa_token: str
+    code: str = Field(..., min_length=6, max_length=8)
+
+
+class TwoFactorSetupResponse(BaseModel):
+    """Fresh TOTP secret + otpauth URI for authenticator enrolment."""
+
+    secret: str
+    uri: str
+
+
+class TwoFactorConfirmRequest(BaseModel):
+    """Confirm 2FA enrolment with a code from the authenticator app."""
+
+    code: str = Field(..., min_length=6, max_length=8)
+
+
+class TwoFactorDisableRequest(BaseModel):
+    """Disable 2FA — requires the account password."""
+
+    password: str = Field(..., min_length=1)
+
+
 class CustomerRefreshRequest(BaseModel):
     """Request body for POST /api/customer/auth/refresh."""
 
@@ -192,6 +234,7 @@ class CustomerResponse(BaseModel):
     last_login: datetime | None
     last_login_ip: str | None
     last_password_change: datetime | None
+    totp_enabled: bool = False
     created_at: datetime
 
 
