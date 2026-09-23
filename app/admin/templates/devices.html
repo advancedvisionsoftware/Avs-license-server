@@ -12,8 +12,10 @@
             <label class="form-label">Status</label>
             <select id="devStatus" class="form-select">
                 <option value="all">All</option>
-                <option value="active">Active</option>
+                <option value="active">Installed</option>
                 <option value="inactive">Inactive</option>
+                <option value="uninstalled">Not Installed</option>
+                <option value="deactivated">Deactivated</option>
             </select>
         </div>
         <div class="col-md-2">
@@ -81,7 +83,16 @@ function loadDevices() {
             tbody.innerHTML = '<tr><td colspan="10" class="text-secondary">No devices found</td></tr>';
         }
         devices.forEach(d => {
-            const badge = `badge-${d.status}`;
+            const statusLabels = {
+                active: 'Installed',
+                inactive: 'Inactive',
+                uninstalled: 'Not Installed',
+                deactivated: 'Deactivated',
+                disabled: 'Disabled',
+                force_logged_out: 'Logged Out'
+            };
+            const badge = d.status === 'uninstalled' ? 'bg-secondary' : `badge-${d.status}`;
+            const statusLabel = statusLabels[d.status] || d.status;
             const licLink = d.license_key
                 ? `<a href="/admin/licenses/${d.license_id}" class="text-info">${d.license_key}</a><br><span class="badge bg-primary">${d.license_edition || d.customer_plan || 'PRO'}</span>`
                 : `<span class="badge bg-secondary">${d.customer_plan || 'FREE'}</span>`;
@@ -98,8 +109,8 @@ function loadDevices() {
                 <td><small>${d.mac_address || '—'}</small></td>
                 <td>${d.windows_version || '—'}</td>
                 <td>${d.app_version || '—'}</td>
-                <td><span class="badge ${badge}">${d.status}</span></td>
-                <td>${d.activated_at ? d.activated_at.substring(0,10) : '—'}</td>
+                <td><span class="badge ${badge}">${statusLabel}</span></td>
+                <td>${d.installed_at ? d.installed_at.substring(0,10) : (d.activated_at ? d.activated_at.substring(0,10) : '—')}</td>
                 <td>${d.last_seen ? d.last_seen.substring(0,10) : '—'}</td>
                 <td>${licLink}</td>
                 <td>${custEmail}</td>

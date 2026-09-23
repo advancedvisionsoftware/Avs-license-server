@@ -56,12 +56,16 @@ class SyncDeviceInfo(BaseModel):
     mac_address: str | None = None
     device_name: str | None = None
     status: str
+    edition: str = "FREE"
     activated_at: str | None = None
+    installed_at: str | None = None
+    uninstalled_at: str | None = None
     last_seen: str | None = None
     app_version: str | None = None
     windows_version: str | None = None
     license_id: int | None = None
     license_key: str | None = None
+    uninstall_token: str | None = None
 
 
 class SyncNotification(BaseModel):
@@ -147,6 +151,12 @@ class DeviceHeartbeatRequest(BaseModel):
 class DeviceUninstallRequest(BaseModel):
     """Request body for POST /api/customer/device/uninstall."""
     device_fingerprint: str = Field(..., description="Device fingerprint being uninstalled")
+
+
+class DeviceUninstallPublicRequest(BaseModel):
+    """Request body for POST /api/customer/device/uninstall-public."""
+    device_fingerprint: str = Field(..., description="Device fingerprint being uninstalled")
+    uninstall_token: str = Field(..., description="Per-device uninstall token")
 
 
 class DeviceHeartbeatResponse(BaseModel):

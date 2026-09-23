@@ -190,10 +190,20 @@ function renderProfile(d) {
     if (!d.devices || d.devices.length === 0) {
         html += '<div class="avs-empty"><i class="bi bi-hdd"></i><h6>No devices registered</h6></div>';
     } else {
-        html += '<div class="avs-table-wrap"><table class="avs-table"><thead><tr><th>Device Name</th><th>Fingerprint</th><th>Win Ver</th><th>App Ver</th><th>Status</th><th>Last Seen</th><th>Actions</th></tr></thead><tbody>';
+        html += '<div class="avs-table-wrap"><table class="avs-table"><thead><tr><th>Device Name</th><th>Fingerprint</th><th>Edition</th><th>Win Ver</th><th>App Ver</th><th>Status</th><th>Installed</th><th>Uninstalled</th><th>Last Seen</th><th>Actions</th></tr></thead><tbody>';
         d.devices.forEach(function(dev) {
-            var badge = dev.status === 'active' ? '<span class="badge badge-active">Active</span>' : '<span class="badge badge-inactive">' + esc(dev.status) + '</span>';
-            html += '<tr><td>' + (esc(dev.device_name) || '\u2014') + '</td><td>' + dev.device_fingerprint + '</td><td>' + (esc(dev.windows_version) || '\u2014') + '</td><td>' + (esc(dev.app_version) || '\u2014') + '</td><td>' + badge + '</td><td>' + fmtDateTime(dev.last_seen) + '</td><td><div class="btn-group btn-group-sm"><button class="btn btn-outline-warning btn-sm" onclick="renameDevice(\'' + dev.id + '\', \'' + (dev.device_name || '').replace(/'/g, "\\'") + '\')"><i class="bi bi-pencil"></i></button><button class="btn btn-outline-danger btn-sm" onclick="removeDevice(\'' + dev.id + '\')"><i class="bi bi-trash"></i></button></div></td></tr>';
+            var statusMap = {
+                'active': '<span class="badge badge-active">Installed</span>',
+                'inactive': '<span class="badge badge-inactive">Inactive</span>',
+                'uninstalled': '<span class="badge bg-secondary">Not Installed</span>',
+                'not_installed': '<span class="badge bg-secondary">Not Installed</span>',
+                'deactivated': '<span class="badge badge-inactive">Deactivated</span>',
+                'disabled': '<span class="badge bg-danger">Disabled</span>',
+                'force_logged_out': '<span class="badge bg-danger">Logged Out</span>'
+            };
+            var badge = statusMap[dev.status] || '<span class="badge badge-inactive">' + esc(dev.status) + '</span>';
+            var editionBadge = dev.edition === 'PROFESSIONAL' ? '<span class="badge badge-active">Pro</span>' : '<span class="badge bg-secondary">Free</span>';
+            html += '<tr><td>' + (esc(dev.device_name) || '\u2014') + '</td><td>' + dev.device_fingerprint + '</td><td>' + editionBadge + '</td><td>' + (esc(dev.windows_version) || '\u2014') + '</td><td>' + (esc(dev.app_version) || '\u2014') + '</td><td>' + badge + '</td><td>' + fmtDateTime(dev.installed_at) + '</td><td>' + fmtDateTime(dev.uninstalled_at) + '</td><td>' + fmtDateTime(dev.last_seen) + '</td><td><div class="btn-group btn-group-sm"><button class="btn btn-outline-warning btn-sm" onclick="renameDevice(\'' + dev.id + '\', \'' + (dev.device_name || '').replace(/'/g, "\\'") + '\')"><i class="bi bi-pencil"></i></button><button class="btn btn-outline-danger btn-sm" onclick="removeDevice(\'' + dev.id + '\')"><i class="bi bi-trash"></i></button></div></td></tr>';
         });
         html += '</tbody></table></div>';
     }

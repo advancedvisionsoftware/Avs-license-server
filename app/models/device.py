@@ -43,7 +43,17 @@ class Device(Base):
     device_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     windows_version: Mapped[str | None] = mapped_column(String(100), nullable=True)
     app_version: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # Edition installed on this device: FREE or PROFESSIONAL
+    edition: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="FREE", server_default=text("'FREE'")
+    )
     activated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    installed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    uninstalled_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     last_seen: Mapped[datetime | None] = mapped_column(
@@ -54,6 +64,11 @@ class Device(Base):
     last_seen_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
     status: Mapped[str] = mapped_column(
         String(50), nullable=False, default="active", server_default=text("'active'"), index=True
+    )
+    # Secret token the uninstaller uses to mark this device uninstalled
+    # without needing the customer's auth session.
+    uninstall_token: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, unique=True, index=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

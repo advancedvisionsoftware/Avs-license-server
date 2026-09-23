@@ -15,6 +15,7 @@ Business Rules:
 from __future__ import annotations
 
 import logging
+import secrets
 from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import Any
 
@@ -60,12 +61,16 @@ def _to_dict(device: Device) -> dict[str, Any]:
         "mac_address": device.mac_address,
         "device_name": device.device_name,
         "status": device.status,
+        "edition": device.edition,
         "activated_at": _iso(device.activated_at),
+        "installed_at": _iso(device.installed_at),
+        "uninstalled_at": _iso(device.uninstalled_at),
         "last_seen": _iso(device.last_seen),
         "app_version": device.app_version,
         "windows_version": device.windows_version,
         "license_id": device.license_id,
         "license_key": license_key,
+        "uninstall_token": device.uninstall_token,
     }
 
 
@@ -306,6 +311,11 @@ def register_device(
             existing.status = "active"
         existing.last_seen = now
         existing.activated_at = existing.activated_at or now
+        existing.installed_at = existing.installed_at or now
+        existing.uninstalled_at = None
+        existing.edition = "PROFESSIONAL" if license is not None else "FREE"
+        if existing.uninstall_token is None:
+            existing.uninstall_token = secrets.token_urlsafe(32)
         if ip:
             existing.last_seen_ip = ip
             existing.activation_ip = existing.activation_ip or ip
@@ -355,11 +365,15 @@ def register_device(
         device_name=device_name,
         windows_version=windows_version,
         app_version=app_version,
+        edition="PROFESSIONAL" if license is not None else "FREE",
         activated_at=now,
+        installed_at=now,
+        uninstalled_at=None,
         last_seen=now,
         activation_ip=ip,
         last_seen_ip=ip,
         status="active",
+        uninstall_token=secrets.token_urlsafe(32),
     )
     db.add(device)
     db.flush()
@@ -534,8 +548,41 @@ def uninstall_device(
             raise ValueError("Device does not belong to this customer.")
 
     device.status = "uninstalled"
+    device.uninstalled_at = _utcnow()
     db.flush()
     log.info("Device uninstalled: fingerprint=%s, customer=%s", device_fingerprint, customer_id)
+    return {"device_id": str(device.id), "status": device.status}
+
+
+def uninstall_device_public(
+    db: Session,
+    *,
+    device_fingerprint: str,
+    uninstall_token: str,
+) -> dict[str, Any]:
+    """Mark a device as uninstalled using its per-device uninstall token.
+
+    This endpoint is called by the NSIS uninstaller, which does not have
+    the customer's auth session. The ``uninstall_token`` is generated at
+    registration and stored on the device by the app.
+
+    Raises:
+        ValueError: If device not found or token does not match.
+    """
+    device = db.execute(
+        select(Device).where(Device.device_fingerprint == device_fingerprint)
+    ).scalar_one_or_none()
+
+    if device is None:
+        raise ValueError("Device not found.")
+
+    if device.uninstall_token is None or device.uninstall_token != uninstall_token:
+        raise ValueError("Invalid uninstall token.")
+
+    device.status = "uninstalled"
+    device.uninstalled_at = _utcnow()
+    db.flush()
+    log.info("Device uninstalled (public): fingerprint=%s", device_fingerprint)
     return {"device_id": str(device.id), "status": device.status}
 
 

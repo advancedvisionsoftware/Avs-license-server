@@ -106,6 +106,7 @@ from app.customer.sync_schemas import (
     DeviceRegisterRequest,
     DeviceRegisterResponse,
     DeviceUninstallRequest,
+    DeviceUninstallPublicRequest,
     FeaturesResponse,
     LicenseRefreshResponse,
     NotificationAckRequest,
@@ -1239,6 +1240,34 @@ def uninstall_device_endpoint(
             db,
             current.id,
             device_fingerprint=body.device_fingerprint,
+        )
+        db.commit()
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    return result
+
+
+@router.post(
+    "/device/uninstall-public",
+    summary="Mark device as uninstalled (public, uninstaller)",
+)
+def uninstall_device_public_endpoint(
+    body: DeviceUninstallPublicRequest,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Mark a device as uninstalled using its per-device uninstall token.
+
+    Called by the NSIS uninstaller, which does not have the customer's
+    auth session. The ``uninstall_token`` is generated at registration
+    and stored on the device by the app.
+    Returns 404 if the device is not found or the token is invalid.
+    """
+    from app.customer.device_service import uninstall_device_public
+    try:
+        result = uninstall_device_public(
+            db,
+            device_fingerprint=body.device_fingerprint,
+            uninstall_token=body.uninstall_token,
         )
         db.commit()
     except ValueError as exc:
