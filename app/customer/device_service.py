@@ -219,15 +219,41 @@ def register_device(
     if existing is not None:
         # Device already registered — verify ownership, reactivate if needed
         if existing.customer_id is not None and existing.customer_id != customer_id:
-            # Belongs to another account unless the bound license is ours
-            if (
-                existing.license_id is None
-                or license is None
-                or existing.license_id != license.id
-            ):
+            # A fresh login can move a device to the new account. This is
+            # what makes "log in as a different user on this PC" update the
+            # admin view: the old customer loses the active device and the
+            # new customer gains it.
+            if not allow_reactivate:
                 raise ValueError("Device fingerprint is already registered to a different customer.")
-            # Migrated row: license is ours but customer_id was stale
+            if existing.status in ("disabled", "force_logged_out"):
+                raise ValueError(
+                    "This device was disabled by an administrator. "
+                    "Contact support if you believe this is a mistake."
+                )
+            # Enforce the target customer's device limit before moving
+            if license is not None:
+                if existing.license_id != license.id:
+                    limit = _get_device_limit(db, license)
+                    if get_device_count(db, license.id, active_only=True) >= limit:
+                        raise ValueError(
+                            f"Device limit reached ({limit}/{limit}). "
+                            "Remove a device first or purchase another license."
+                        )
+            else:
+                free_count = db.execute(
+                    select(func.count()).select_from(Device).where(
+                        Device.customer_id == customer_id,
+                        Device.status == "active",
+                        Device.id != existing.id,
+                    )
+                ).scalar_one()
+                if free_count >= 1:
+                    raise ValueError(
+                        "Device limit reached (1/1). "
+                        "Please deactivate your existing device before registering a new one."
+                    )
             existing.customer_id = customer_id
+            existing.license_id = license.id if license is not None else None
 
         # Rebind to the active license when the stored binding is stale
         # (e.g. previous key was revoked) — counts against the seat limit

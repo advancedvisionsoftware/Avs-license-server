@@ -880,6 +880,7 @@ def desktop_sync(
     device_name: str | None = None,
     app_version: str | None = None,
     windows_version: str | None = None,
+    allow_reactivate: bool = False,
     current: CustomerAccount = Depends(get_current_customer),
     db: Session = Depends(get_db),
 ) -> SyncResponse:
@@ -917,6 +918,7 @@ def desktop_sync(
                 device_name=device_name,
                 windows_version=windows_version,
                 app_version=app_version,
+                allow_reactivate=allow_reactivate,
                 ip=request.client.host if request.client else None,
             )
             db.commit()
