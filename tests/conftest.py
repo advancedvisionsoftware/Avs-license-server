@@ -10,6 +10,8 @@ import os
 import sys
 from pathlib import Path
 
+import sqlalchemy as sa
+
 # ── Set test environment BEFORE any app imports ───────────────
 TEST_DB_PATH = Path(__file__).resolve().parent / "test.db"
 
@@ -88,6 +90,24 @@ def _cleanup_tables():
     with engine.connect() as conn:
         for table in reversed(Base.metadata.sorted_tables):
             conn.execute(table.delete())
+        conn.commit()
+        # Reseed migration data that tests rely on existing. The migration
+        # inserts this once, but truncation removes it between tests.
+        conn.execute(
+            sa.text(
+                """INSERT INTO notifications
+                (title, body, kind, target_plan, recurrence_days, action_url, active)
+                VALUES (
+                    'Upgrade to Professional',
+                    'You''re missing important features! Upgrade to AVS AI Shield Professional for real-time AI antivirus, unlimited cleaning, and priority support.',
+                    'upgrade_reminder',
+                    'FREE',
+                    7,
+                    'https://www.avsshield.com/pricing',
+                    true
+                )"""
+            )
+        )
         conn.commit()
 
 
