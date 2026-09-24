@@ -77,10 +77,19 @@ class LoginRequest(BaseModel):
     The ``identifier`` field accepts either an email address or a phone number.
     The service layer determines which type it is and looks up the account
     accordingly.
+
+    Optional device identity fields let the desktop app register/activate
+    the device on login — whoever signs in on a PC becomes the active
+    device owner in the backend.
     """
 
     identifier: str = Field(..., min_length=3, max_length=255)
     password: str = Field(..., min_length=1)
+    device_fingerprint: str | None = Field(None, description="Unique device fingerprint (e.g. HWID)")
+    mac_address: str | None = None
+    device_name: str | None = None
+    windows_version: str | None = None
+    app_version: str | None = None
 
 
 class TokenResponse(BaseModel):
@@ -110,6 +119,11 @@ class LoginResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int = 0
     customer: "CustomerResponse | None" = None
+    device_fingerprint: str | None = Field(None, description="Unique device fingerprint (e.g. HWID)")
+    mac_address: str | None = None
+    device_name: str | None = None
+    windows_version: str | None = None
+    app_version: str | None = None
     requires_2fa: bool = False
     pre_2fa_token: str | None = None
 

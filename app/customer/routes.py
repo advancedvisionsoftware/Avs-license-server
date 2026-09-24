@@ -103,6 +103,7 @@ from app.customer.sync_schemas import (
     DeviceHeartbeatRequest,
     DeviceHeartbeatResponse,
     DeviceListResponse,
+    DeviceLogoutRequest,
     DeviceRegisterRequest,
     DeviceRegisterResponse,
     DeviceUninstallRequest,
@@ -121,6 +122,7 @@ from app.customer.device_service import (
     get_customer_devices,
     get_device_count,
     heartbeat as device_heartbeat,
+    mark_device_inactive,
     is_device_blocked,
     register_device,
     remove_device,
@@ -239,12 +241,13 @@ def login(
     ``POST /auth/login/2fa`` to finish signing in.
     """
     _auth_limit.check(client_key(request))
+    client_ip = request.client.host if request.client else None
     try:
         customer, tokens, pre_2fa = CustomerAuthService.login(
             db,
             body.identifier,
             body.password,
-            ip=request.client.host if request.client else None,
+            ip=client_ip,
             user_agent=request.headers.get("user-agent"),
         )
     except ValueError as exc:
@@ -252,6 +255,33 @@ def login(
     if pre_2fa is not None:
         return LoginResponse(requires_2fa=True, pre_2fa_token=pre_2fa)
     assert tokens is not None
+
+    # ── Device activation on login ────────────────────────────
+    # A fingerprinted device is registered/activated for this account —
+    # whoever signs in on a PC becomes the active device owner (the
+    # device moves from any previous account). Registration failures
+    # never block login; the post-login sync retries registration.
+    if body.device_fingerprint:
+        try:
+            register_device(
+                db,
+                customer.id,
+                device_fingerprint=body.device_fingerprint,
+                mac_address=body.mac_address,
+                device_name=body.device_name,
+                windows_version=body.windows_version,
+                app_version=body.app_version,
+                ip=client_ip,
+                allow_reactivate=True,
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            log.warning(
+                "Device registration on login failed: customer=%s",
+                customer.id, exc_info=True,
+            )
+
     return LoginResponse(
         access_token=tokens.access_token,
         refresh_token=tokens.refresh_token,
@@ -274,16 +304,40 @@ def login_2fa(
 ) -> LoginTokenResponse:
     """Exchange a ``pre_2fa_token`` + authenticator code for JWT tokens."""
     _auth_limit.check(client_key(request))
+    client_ip = request.client.host if request.client else None
     try:
         customer, tokens = CustomerAuthService.complete_2fa_login(
             db,
             body.pre_2fa_token,
             body.code,
-            ip=request.client.host if request.client else None,
+            ip=client_ip,
             user_agent=request.headers.get("user-agent"),
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
+
+    # ── Device activation on login (2FA path) ─────────────────
+    if body.device_fingerprint:
+        try:
+            register_device(
+                db,
+                customer.id,
+                device_fingerprint=body.device_fingerprint,
+                mac_address=body.mac_address,
+                device_name=body.device_name,
+                windows_version=body.windows_version,
+                app_version=body.app_version,
+                ip=client_ip,
+                allow_reactivate=True,
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            log.warning(
+                "Device registration on 2FA login failed: customer=%s",
+                customer.id, exc_info=True,
+            )
+
     return LoginTokenResponse(
         access_token=tokens.access_token,
         refresh_token=tokens.refresh_token,
@@ -1184,6 +1238,33 @@ def device_heartbeat_endpoint(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     return DeviceHeartbeatResponse(**result)
+
+
+@router.post(
+    "/device/logout",
+    summary="Mark device inactive on app logout (sync)",
+)
+def device_logout_endpoint(
+    body: DeviceLogoutRequest,
+    current: CustomerAccount = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Mark a device as inactive when the user signs out of the app.
+
+    Sets device status to 'inactive' — the device reactivates freely on
+    the next login or sync. Returns 404 if the device is not found or
+    doesn't belong to the customer.
+    """
+    try:
+        result = mark_device_inactive(
+            db,
+            current.id,
+            device_fingerprint=body.device_fingerprint,
+        )
+        db.commit()
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    return result
 
 
 @router.post(

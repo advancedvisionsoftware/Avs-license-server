@@ -472,6 +472,45 @@ def remove_device(
     return {"device_id": str(device.id), "status": device.status}
 
 
+def mark_device_inactive(
+    db: Session,
+    customer_id: str,
+    *,
+    device_fingerprint: str,
+) -> dict[str, Any]:
+    """Mark a device as inactive on app logout.
+
+    Called by the desktop app when the user signs out. Sets status to
+    'inactive' — distinct from 'deactivated' (user-removed) so the device
+    reactivates freely on the next login or sync without requiring
+    ``allow_reactivate``.
+
+    Raises:
+        ValueError: If device not found or doesn't belong to the customer.
+    """
+    device = db.execute(
+        select(Device).where(Device.device_fingerprint == device_fingerprint)
+    ).scalar_one_or_none()
+
+    if device is None:
+        raise ValueError("Device not found.")
+
+    # Verify ownership — check customer_id first, fall back to license
+    if device.customer_id != customer_id:
+        if device.license_id is not None:
+            license = db.get(EntitlementLicense, device.license_id)
+            if license is None or license.customer_id != customer_id:
+                raise ValueError("Device does not belong to this customer.")
+        else:
+            raise ValueError("Device does not belong to this customer.")
+
+    device.status = "inactive"
+    device.last_seen = _utcnow()
+    db.flush()
+    log.info("Device marked inactive on logout: fingerprint=%s, customer=%s", device_fingerprint, customer_id)
+    return {"device_id": str(device.id), "status": device.status}
+
+
 def rename_device(
     db: Session,
     customer_id: str,

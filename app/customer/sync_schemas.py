@@ -148,6 +148,11 @@ class DeviceHeartbeatRequest(BaseModel):
     windows_version: str | None = Field(None, description="Current Windows version")
 
 
+class DeviceLogoutRequest(BaseModel):
+    """Request body for POST /api/customer/device/logout."""
+    device_fingerprint: str = Field(..., description="Device fingerprint signing out")
+
+
 class DeviceUninstallRequest(BaseModel):
     """Request body for POST /api/customer/device/uninstall."""
     device_fingerprint: str = Field(..., description="Device fingerprint being uninstalled")
