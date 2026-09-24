@@ -160,7 +160,7 @@ def _seed_order(
     session: Session,
     customer_id: str,
     product_id: int,
-    amount: float = 49.99,
+    amount: float = 39.99,
     status: str = OrderStatus.COMPLETED.value,
 ) -> Order:
     order = Order(
@@ -650,7 +650,7 @@ class TestOrderManual:
             data={
                 "customer_id": customer.id,
                 "product_id": str(product.id),
-                "amount": "49.99",
+                "amount": "39.99",
                 "currency": "USD",
                 "generate_license": "false",
             },
@@ -667,7 +667,7 @@ class TestOrderManual:
             data={
                 "customer_id": "nonexistent",
                 "product_id": str(product.id),
-                "amount": "49.99",
+                "amount": "39.99",
             },
         )
         assert resp.status_code == 400

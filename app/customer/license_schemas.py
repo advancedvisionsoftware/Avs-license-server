@@ -89,7 +89,7 @@ class RevokeRequest(BaseModel):
 class PurchaseRequest(BaseModel):
     """Request body for POST /api/customer/purchase."""
     product_code: str = "optimizer"
-    amount: float = 49.99
+    amount: float = 39.99
     currency: str = "USD"
     payment_provider: str = "STRIPE"
     transaction_id: str | None = None
@@ -107,7 +107,7 @@ class PurchaseResponse(BaseModel):
 class RenewRequest(BaseModel):
     """Request body for POST /api/customer/subscription/renew."""
     duration_days: int = 365
-    amount: float = 49.99
+    amount: float = 39.99
     currency: str = "USD"
     payment_provider: str = "STRIPE"
     transaction_id: str | None = None
