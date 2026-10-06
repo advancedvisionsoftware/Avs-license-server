@@ -30,7 +30,14 @@ DECLARE
         'products',
         'product_downloads',
         'product_releases',
-        'settings'
+        'settings',
+        -- Tables created after migration 0025 (added in 0037)
+        'admin_users',
+        'support_tickets',
+        'ticket_messages',
+        'device_tombstones',
+        'notifications',
+        'device_notification_deliveries'
     ];
     pol RECORD;
 BEGIN
