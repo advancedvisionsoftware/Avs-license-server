@@ -86,6 +86,24 @@ PRODUCT_CODES = {
     "mobile_security": "AVS_MOBILE_SECURITY",
 }
 
+# Databases have been seeded both ways (internal_code = "AVS_PC_OPTIMIZER"
+# or the short form "optimizer"), so lookups must accept either form.
+_INTERNAL_TO_CATALOG = {v: k for k, v in PRODUCT_CODES.items()}
+
+
+def product_code_variants(code: str) -> list[str]:
+    """Return every ``internal_code`` spelling a product may be stored as."""
+    variants = [code]
+    for alt in (PRODUCT_CODES.get(code), _INTERNAL_TO_CATALOG.get(code)):
+        if alt and alt not in variants:
+            variants.append(alt)
+    return variants
+
+
+def db_product_code(code: str) -> str:
+    """Normalize any accepted product code to the canonical catalog code."""
+    return PRODUCT_CODES.get(code, code)
+
 # ── Edition Names ────────────────────────────────────────────────
 
 EDITIONS = {

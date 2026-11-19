@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.product import Product, ProductDownload
+from app.config.platform_config import product_code_variants
 
 
 def _download_to_dict(dl: ProductDownload) -> dict[str, Any]:
@@ -75,10 +76,10 @@ def get_product_by_code(db: Session, code: str) -> dict[str, Any] | None:
     """Return a single active product by its internal_code."""
     p = db.execute(
         select(Product).where(
-            Product.internal_code == code,
+            Product.internal_code.in_(product_code_variants(code)),
             Product.status == "active",
-        )
-    ).scalar_one_or_none()
+        ).order_by(Product.internal_code != code)
+    ).scalars().first()
     if p is None:
         return None
     return _product_to_dict(p)

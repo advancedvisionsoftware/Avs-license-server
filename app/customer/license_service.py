@@ -30,6 +30,8 @@ from datetime import datetime, timezone as dt_timezone
 from typing import Any
 
 from sqlalchemy import func, select
+
+from app.config.platform_config import product_code_variants
 from sqlalchemy.orm import Session
 
 from app.config.settings import get_settings
@@ -212,8 +214,10 @@ class LicenseService:
         """
         # 1. Find product
         product = db.execute(
-            select(Product).where(Product.internal_code == product_code)
-        ).scalar_one_or_none()
+            select(Product)
+            .where(Product.internal_code.in_(product_code_variants(product_code)))
+            .order_by(Product.internal_code != product_code)
+        ).scalars().first()
         if product is None:
             raise ValueError(f"Product '{product_code}' not found")
 

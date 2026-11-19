@@ -1879,7 +1879,7 @@ def upgrade_customer_to_professional(
     """
     from app.customer.subscription_service import upgrade_to_professional
     from app.customer.license_service import LicenseService
-    from app.config.platform_config import PRODUCT_CODES
+    from app.config.platform_config import PRODUCT_CODES, product_code_variants
 
     acct = session.get(CustomerAccount, customer_id)
     if acct is None:
@@ -1907,8 +1907,10 @@ def upgrade_customer_to_professional(
 
     product_code = PRODUCT_CODES.get("optimizer", "AVS_PC_OPTIMIZER")
     product = session.execute(
-        select(Product).where(Product.internal_code == product_code)
-    ).scalar_one_or_none()
+        select(Product)
+        .where(Product.internal_code.in_(product_code_variants(product_code)))
+        .order_by(Product.internal_code != product_code)
+    ).scalars().first()
     if product is None:
         raise ValueError(f"Product '{product_code}' not found")
 

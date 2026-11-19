@@ -16,6 +16,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from app.config.platform_config import product_code_variants
 
 from app.models.customer_account import CustomerAccount
 from app.models.customer_entitlement import (
@@ -109,8 +110,10 @@ def process_purchase(
 
     # ── 2. Validate product ───────────────────────────────────
     product = db.execute(
-        select(Product).where(Product.internal_code == product_code)
-    ).scalar_one_or_none()
+        select(Product)
+        .where(Product.internal_code.in_(product_code_variants(product_code)))
+        .order_by(Product.internal_code != product_code)
+    ).scalars().first()
     if product is None:
         raise ValueError(f"Product '{product_code}' not found")
 

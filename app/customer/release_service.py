@@ -24,6 +24,7 @@ from typing import Any
 
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
+from app.config.platform_config import product_code_variants
 
 from app.models.product import Product
 from app.models.product_release import Platform, ProductRelease, ReleaseChannel
@@ -350,8 +351,10 @@ class ReleaseService:
         If no published stable release exists, returns None.
         """
         product = db.execute(
-            select(Product).where(Product.internal_code == product_code)
-        ).scalar_one_or_none()
+            select(Product)
+            .where(Product.internal_code.in_(product_code_variants(product_code)))
+            .order_by(Product.internal_code != product_code)
+        ).scalars().first()
         if product is None:
             return None
 

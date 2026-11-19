@@ -143,7 +143,29 @@ def _handle_checkout_completed(db: Session, session_obj: dict) -> None:
 
     customer = _find_customer(db, session_obj)
     if customer is None:
-        log.error("No customer found for Stripe session %s", session_id)
+        # Paid money with no matching account — dead-letter it so an admin
+        # can provision manually instead of silently losing the sale.
+        # Stripe still gets 200 (a retry would never find the customer).
+        email = (session_obj.get("customer_details") or {}).get("email") or session_obj.get("customer_email")
+        db.add(AuditLog(
+            action="stripe.checkout.unmatched_customer",
+            entity_type="stripe_session",
+            entity_id=session_id,
+            description=(
+                f"Paid Stripe checkout had no matching customer account. "
+                f"email={email} amount_total={session_obj.get('amount_total')} "
+                f"client_reference_id={session_obj.get('client_reference_id')}"
+            ),
+            performed_by="stripe_webhook",
+            metadata_={
+                "session_id": session_id,
+                "email": email,
+                "amount_total": session_obj.get("amount_total"),
+                "client_reference_id": session_obj.get("client_reference_id"),
+            },
+        ))
+        db.commit()
+        log.error("No customer found for Stripe session %s — recorded for manual provisioning", session_id)
         return
 
     duration_days, plan_label, seats = _interval_from_session(session_obj)

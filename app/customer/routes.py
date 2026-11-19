@@ -50,6 +50,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from app.config.platform_config import product_code_variants
 
 from app.customer.dependencies import get_current_customer
 from app.customer.dashboard_schemas import DashboardResponse
@@ -665,8 +666,10 @@ def provision_entitlement(
     )
 
     product = db.execute(
-        select(Product).where(Product.internal_code == code)
-    ).scalar_one_or_none()
+        select(Product)
+        .where(Product.internal_code.in_(product_code_variants(code)))
+        .order_by(Product.internal_code != code)
+    ).scalars().first()
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
 
