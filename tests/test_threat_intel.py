@@ -330,3 +330,48 @@ class TestEndpoints:
         etag = resp.headers["ETag"]
         resp2 = api_client.get("/api/threat-intel/bundle", headers={"If-None-Match": etag})
         assert resp2.status_code == 304
+
+
+class TestCommunityMerge:
+    """Phase 5 free item — high-confidence community reports merge into
+    the signed bundle as host indicators."""
+
+    def _seed_reports(self, db, host, devices, verdict="scam"):
+        from app.models.scam_reports import ScamReport
+        now = datetime.now(timezone.utc)
+        for fp in devices:
+            db.add(ScamReport(
+                host=host, verdict=verdict, category="phishing",
+                device_fingerprint=fp, reported_at=now, received_at=now,
+            ))
+        db.commit()
+
+    def test_community_host_merged(self, signing_key, db, monkeypatch):
+        monkeypatch.setattr(feeds, "default_feeds", lambda s: [
+            FakeFeed(urls=["http://ok.com/a"], hosts=["feedbad.com"])])
+        self._seed_reports(db, "community-scam.com", ["d1", "d2", "d3", "d4", "d5"])
+        result = service.refresh(db)
+        assert result["ok"]
+        bundle = service.latest_bundle(db)
+        parsed = json.loads(gzip.decompress(bundle.payload_gz))
+        assert host_digest("community-scam.com") in _blob_members(parsed["host_hashes_b64"])
+
+    def test_below_device_threshold_excluded(self, signing_key, db, monkeypatch):
+        monkeypatch.setattr(feeds, "default_feeds", lambda s: [
+            FakeFeed(urls=["http://ok.com/a"], hosts=["feedbad.com"])])
+        # 5 reports but only 2 distinct devices — not enough.
+        self._seed_reports(db, "spammy.com", ["d1", "d1", "d1", "d2", "d2"])
+        service.refresh(db)
+        bundle = service.latest_bundle(db)
+        parsed = json.loads(gzip.decompress(bundle.payload_gz))
+        assert host_digest("spammy.com") not in _blob_members(parsed["host_hashes_b64"])
+
+    def test_not_scam_verdicts_excluded(self, signing_key, db, monkeypatch):
+        monkeypatch.setattr(feeds, "default_feeds", lambda s: [
+            FakeFeed(urls=["http://ok.com/a"], hosts=["feedbad.com"])])
+        self._seed_reports(db, "cleared-site.com",
+                           ["d1", "d2", "d3", "d4", "d5"], verdict="not_scam")
+        service.refresh(db)
+        bundle = service.latest_bundle(db)
+        parsed = json.loads(gzip.decompress(bundle.payload_gz))
+        assert host_digest("cleared-site.com") not in _blob_members(parsed["host_hashes_b64"])

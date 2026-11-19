@@ -22,9 +22,9 @@ import gzip
 import json
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -174,6 +174,33 @@ def refresh(db: Session, *, force: bool = False) -> dict:
                 select(ThreatIntelIndicator).where(ThreatIntelIndicator.enabled.is_(True))
             ).scalars()
         ]
+
+        # Community scam reports: hosts flagged as scams by >=3 distinct
+        # devices (>=5 reports) in the last 30 days become host indicators —
+        # one user's "report scam" protects every AVS user.
+        try:
+            from app.models.scam_reports import ScamReport
+            comm_since = _now() - timedelta(days=30)
+            comm_rows = db.execute(
+                select(ScamReport.host)
+                .where(
+                    ScamReport.received_at >= comm_since,
+                    ScamReport.verdict == "scam",
+                )
+                .group_by(ScamReport.host)
+                .having(
+                    func.count() >= 5,
+                    func.count(func.distinct(ScamReport.device_fingerprint)) >= 3,
+                )
+            ).scalars().all()
+            for host in comm_rows:
+                indicators.append(("host", host))
+            if comm_rows:
+                log.info("community reports contributed %d host indicators", len(comm_rows))
+        except Exception as exc:
+            # scam_reports table may not exist yet pre-migration-0039 —
+            # community merge is best-effort, never blocks the bundle.
+            log.warning("community report merge skipped: %s", exc)
 
         total = sum(len(u) + len(h) for _, _, u, h in snapshots) + len(indicators)
         if total == 0 and current is not None:
