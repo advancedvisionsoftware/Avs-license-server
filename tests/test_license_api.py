@@ -280,3 +280,96 @@ class TestSwagger:
             assert any("/api/licenses" in p for p in paths)
         finally:
             get_settings.cache_clear()
+
+
+# ── Desktop SDK endpoints (/api/licenses/*) ────────────────
+
+
+class TestLicensesSDK:
+    def test_activate_success(self, db_session: Session, api_client: TestClient) -> None:
+        _seed_full_license(db_session, license_key="AVS-SDK-0001")
+        resp = api_client.post("/api/licenses/activate", json={
+            "email": "user@example.com",
+            "license_key": "AVS-SDK-0001",
+            "device_fingerprint": "fp-sdk-device-0001",
+            "device_name": "DESKTOP-1",
+        })
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["activation_success"] is True
+        assert data["edition"] == "PROFESSIONAL"
+        assert data["remaining_devices"] >= 0
+
+    def test_activate_unknown_key(self, api_client: TestClient) -> None:
+        resp = api_client.post("/api/licenses/activate", json={
+            "email": "user@example.com",
+            "license_key": "AVS-NOPE-9999",
+            "device_fingerprint": "fp-sdk-device-0001",
+        })
+        assert resp.status_code == 404
+        assert resp.json()["detail"]["error_code"] == "LICENSE_NOT_FOUND"
+
+    def test_activate_email_mismatch(self, db_session: Session, api_client: TestClient) -> None:
+        _seed_full_license(db_session, license_key="AVS-SDK-0002")
+        resp = api_client.post("/api/licenses/activate", json={
+            "email": "attacker@example.com",
+            "license_key": "AVS-SDK-0002",
+            "device_fingerprint": "fp-sdk-device-0002",
+        })
+        assert resp.status_code == 403
+        assert resp.json()["detail"]["error_code"] == "EMAIL_MISMATCH"
+
+    def test_activate_revoked(self, db_session: Session, api_client: TestClient) -> None:
+        _seed_full_license(
+            db_session, license_key="AVS-SDK-0003", status=LicenseStatus.REVOKED.value
+        )
+        resp = api_client.post("/api/licenses/activate", json={
+            "email": "user@example.com",
+            "license_key": "AVS-SDK-0003",
+            "device_fingerprint": "fp-sdk-device-0003",
+        })
+        assert resp.status_code == 403
+        assert resp.json()["detail"]["error_code"] == "LICENSE_REVOKED"
+
+    def test_validate_active_device(self, db_session: Session, api_client: TestClient) -> None:
+        _seed_full_license(db_session, license_key="AVS-SDK-0004")
+        api_client.post("/api/licenses/activate", json={
+            "email": "user@example.com",
+            "license_key": "AVS-SDK-0004",
+            "device_fingerprint": "fp-sdk-device-0004",
+        })
+        resp = api_client.post("/api/licenses/validate", json={
+            "license_key": "AVS-SDK-0004",
+            "device_fingerprint": "fp-sdk-device-0004",
+        })
+        assert resp.status_code == 200
+        assert resp.json()["valid"] is True
+
+    def test_validate_unregistered_device(self, db_session: Session, api_client: TestClient) -> None:
+        _seed_full_license(db_session, license_key="AVS-SDK-0005")
+        resp = api_client.post("/api/licenses/validate", json={
+            "license_key": "AVS-SDK-0005",
+            "device_fingerprint": "fp-never-registered",
+        })
+        assert resp.status_code == 403
+        assert resp.json()["detail"]["error_code"] == "WRONG_DEVICE"
+
+    def test_deactivate_roundtrip(self, db_session: Session, api_client: TestClient) -> None:
+        _seed_full_license(db_session, license_key="AVS-SDK-0006")
+        api_client.post("/api/licenses/activate", json={
+            "email": "user@example.com",
+            "license_key": "AVS-SDK-0006",
+            "device_fingerprint": "fp-sdk-device-0006",
+        })
+        resp = api_client.post("/api/licenses/deactivate", json={
+            "license_key": "AVS-SDK-0006",
+            "device_fingerprint": "fp-sdk-device-0006",
+        })
+        assert resp.status_code == 200
+        assert resp.json()["success"] is True
+        # After deactivation, validate must reject the device
+        resp2 = api_client.post("/api/licenses/validate", json={
+            "license_key": "AVS-SDK-0006",
+            "device_fingerprint": "fp-sdk-device-0006",
+        })
+        assert resp2.status_code == 403
