@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "AVS License Server"
     APP_VERSION: str = "1.0.0"
     APP_ENV: str = "development"
-    APP_DEBUG: bool = True
+    APP_DEBUG: bool = False
     APP_HOST: str = "0.0.0.0"
     APP_PORT: int = 8000
 
@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     DATABASE_URL: str | None = None
 
     # ── Admin Portal ─────────────────────────────────────────
+    # Placeholder defaults only work when APP_ENV=development — see
+    # _check_secret_defaults() in app.main, which refuses to boot with
+    # them in any other environment.
     ADMIN_USERNAME: str = "admin"
     ADMIN_PASSWORD: str = "admin123"
     ADMIN_SECRET_KEY: str = "avs-admin-secret-change-in-production"
@@ -75,6 +78,9 @@ class Settings(BaseSettings):
 
     # ── CORS ────────────────────────────────────────────────
     CORS_ALLOWED_ORIGINS: str = "https://www.avsshield.com,https://avsshield.com"
+    # Opt-in only: "null" covers sandboxed iframes/file:// pages and is
+    # unsafe combined with cookie credentials — enable only if required.
+    CORS_ALLOW_NULL_ORIGIN: bool = False
 
     # ── Logging ──────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"

@@ -89,8 +89,31 @@ def _check_email_config(settings) -> None:
         )
 
 
+def _check_secret_defaults(settings) -> None:
+    """Refuse to boot in non-dev environments with placeholder secrets.
+
+    A forgotten env var would otherwise mean a forgeable JWT secret, a
+    forgeable admin session cookie, and a public admin/admin123 login.
+    """
+    if settings.APP_ENV in ("development", "test"):
+        return
+    placeholders = []
+    if settings.ADMIN_PASSWORD == "admin123":
+        placeholders.append("ADMIN_PASSWORD")
+    if settings.ADMIN_SECRET_KEY == "avs-admin-secret-change-in-production":
+        placeholders.append("ADMIN_SECRET_KEY")
+    if settings.JWT_SECRET_KEY == "avs-jwt-secret-change-in-production":
+        placeholders.append("JWT_SECRET_KEY")
+    if placeholders:
+        raise RuntimeError(
+            f"Refusing to start with placeholder secrets: {', '.join(placeholders)}. "
+            "Set real values via environment variables."
+        )
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
+    _check_secret_defaults(get_settings())
     # Apply pending migrations, then validate the database schema
     # matches ORM models before serving requests. This catches missing
     # columns/tables early instead of causing HTTP 500s.
@@ -113,9 +136,10 @@ def create_app() -> FastAPI:
         title=settings.APP_NAME,
         version=__version__,
         description="Backend service for issuing and validating AVS licenses.",
-        docs_url="/docs",
-        redoc_url="/redoc",
-        openapi_url="/openapi.json",
+        # API docs expose the full admin surface — dev only.
+        docs_url="/docs" if settings.APP_DEBUG else None,
+        redoc_url="/redoc" if settings.APP_DEBUG else None,
+        openapi_url="/openapi.json" if settings.APP_DEBUG else None,
         lifespan=_lifespan,
     )
 
@@ -128,15 +152,17 @@ def create_app() -> FastAPI:
         for origin in settings.CORS_ALLOWED_ORIGINS.split(",")
         if origin.strip()
     ]
-    if "null" not in cors_origins:
+    # "null" (sandboxed iframes / file://) is only safe without cookies —
+    # gate it behind an explicit opt-in rather than always-on.
+    if getattr(settings, "CORS_ALLOW_NULL_ORIGIN", False) and "null" not in cors_origins:
         cors_origins.append("null")
     log.info("CORS allowed origins: %s", cors_origins)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Admin-Token", "X-Requested-With"],
     )
 
     app.add_middleware(SessionMiddleware, secret_key=settings.ADMIN_SECRET_KEY)

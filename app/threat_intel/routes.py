@@ -13,6 +13,7 @@ data — feed fetches can take tens of seconds and must not block requests.
 from __future__ import annotations
 
 import logging
+import secrets
 import threading
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -87,6 +88,6 @@ def post_refresh(
     token = getattr(settings, "THREAT_INTEL_ADMIN_TOKEN", None)
     if not token:
         raise HTTPException(status_code=503, detail="refresh_endpoint_disabled")
-    if x_admin_token != token:
+    if not x_admin_token or not secrets.compare_digest(x_admin_token, token):
         raise HTTPException(status_code=401, detail="invalid_admin_token")
     return service.refresh(db, force=True)

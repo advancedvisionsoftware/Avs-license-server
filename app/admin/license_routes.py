@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app.admin.auth import is_authenticated
+from app.admin.auth import admin_write_guard, is_authenticated
 from app.customer.license_schemas import (
     AdminLicenseListResponse,
     AdminLicenseResponse,
@@ -21,7 +21,13 @@ from app.customer.license_schemas import (
 from app.customer.license_service import LicenseService
 from app.database.dependencies import get_db
 
-router = APIRouter(prefix="/admin/api/e-licenses", tags=["Admin License Issuance"])
+# admin_write_guard enforces the viewer/support role contract — this
+# router is mounted outside admin_router so it needs its own dependency.
+router = APIRouter(
+    prefix="/admin/api/e-licenses",
+    tags=["Admin License Issuance"],
+    dependencies=[Depends(admin_write_guard)],
+)
 
 
 @router.get("", response_model=AdminLicenseListResponse)

@@ -260,12 +260,23 @@ class TestELicenseReissue:
 
 
 class TestSwagger:
-    def test_swagger_ui_accessible(self, api_client: TestClient) -> None:
-        response = api_client.get("/docs")
-        assert response.status_code == 200
+    def test_docs_hidden_without_debug(self, api_client: TestClient) -> None:
+        # APP_DEBUG=false in tests — docs/openapi must be closed (dev-only surface).
+        assert api_client.get("/docs").status_code == 404
+        assert api_client.get("/openapi.json").status_code == 404
 
-    def test_openapi_has_admin_license_endpoints(self, api_client: TestClient) -> None:
-        response = api_client.get("/openapi.json")
-        assert response.status_code == 200
-        paths = response.json()["paths"]
-        assert any("/api/licenses" in p for p in paths)
+    def test_openapi_has_admin_license_endpoints(self, monkeypatch) -> None:
+        # With debug enabled the schema still exposes the admin endpoints.
+        from app.config.settings import get_settings
+        from app.main import create_app
+
+        monkeypatch.setenv("APP_DEBUG", "true")
+        get_settings.cache_clear()
+        try:
+            debug_client = TestClient(create_app())
+            response = debug_client.get("/openapi.json")
+            assert response.status_code == 200
+            paths = response.json()["paths"]
+            assert any("/api/licenses" in p for p in paths)
+        finally:
+            get_settings.cache_clear()

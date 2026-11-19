@@ -615,7 +615,9 @@ def uninstall_device_public(
     if device is None:
         raise ValueError("Device not found.")
 
-    if device.uninstall_token is None or device.uninstall_token != uninstall_token:
+    if (device.uninstall_token is None
+            or not uninstall_token
+            or not secrets.compare_digest(device.uninstall_token, uninstall_token)):
         raise ValueError("Invalid uninstall token.")
 
     device.status = "uninstalled"

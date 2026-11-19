@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app.admin.auth import is_authenticated
+from app.admin.auth import admin_write_guard, is_authenticated
 from app.customer.release_schemas import (
     ReleaseCreateRequest,
     ReleaseListResponse,
@@ -21,7 +21,11 @@ from app.customer.release_schemas import (
 from app.customer.release_service import ReleaseService
 from app.database.dependencies import get_db
 
-router = APIRouter(prefix="/admin/api/product-releases", tags=["Admin Release Management"])
+router = APIRouter(
+    prefix="/admin/api/product-releases",
+    tags=["Admin Release Management"],
+    dependencies=[Depends(admin_write_guard)],
+)
 
 
 @router.get("", response_model=ReleaseListResponse)

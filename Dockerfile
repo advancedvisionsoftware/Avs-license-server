@@ -17,4 +17,6 @@ COPY . .
 
 EXPOSE ${PORT:-8000}
 
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# --proxy-headers: behind Render's LB the peer IP is the balancer's —
+# without this every user collapses into one rate-limit bucket.
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]

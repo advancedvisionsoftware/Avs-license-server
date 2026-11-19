@@ -29,17 +29,33 @@ FEATURE_CATALOG: dict[str, list[str]] = {
         "reports",
         "system_info",
     ],
+    # Professional = all FREE features plus the paid tier. Keys here must
+    # match what the site advertises and what the desktop unlocks.
     SubscriptionPlan.PROFESSIONAL.value: [
         "pc_scan",
         "junk_cleaner",
         "startup_manager",
         "basic_optimization",
+        "registry_cleaner",
+        "duplicate_finder",
+        "privacy_cleaner",
+        "file_shredder",
+        "disk_analyzer",
+        "security_scan",
+        "reports",
+        "system_info",
         "deep_clean",
         "real_time_protection",
         "auto_update",
         "driver_updater",
         "scheduled_cleaning",
         "priority_support",
+        "safe_folder",
+        "file_recovery",
+        "network_optimizer",
+        "analytics",
+        "uninstaller",
+        "software_updater",
     ],
 }
 

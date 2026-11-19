@@ -294,7 +294,7 @@ class LicenseService:
         db.flush()
         db.refresh(license)
 
-        log.info("License created: customer=%s, product=%s, edition=%s, key=%s", customer_id, product_code, entitlement.edition, license.license_key)
+        log.info("License created: customer=%s, product=%s, edition=%s, key=%s", customer_id, product_code, entitlement.edition, license.license_key[:8] + "...")
         return {"license": _to_customer_dict(license), "issued": True}
 
     # ── Reissue ───────────────────────────────────────────────
@@ -423,7 +423,7 @@ class LicenseService:
         license.signature = signer.sign(_build_license_payload(license))
 
         db.flush()
-        log.info("License refreshed: customer=%s, key=%s", customer_id, license.license_key)
+        log.info("License refreshed: customer=%s, key=%s", customer_id, license.license_key[:8] + "...")
 
         result = _to_customer_dict(license)
         product = license.product
@@ -736,7 +736,7 @@ class LicenseService:
 
         log.info(
             "License redeemed: key=%s, old_customer=%s, new_customer=%s",
-            key, old_customer_id, customer_id,
+            key[:8] + "...", old_customer_id, customer_id,
         )
 
         result = _to_customer_dict(license)

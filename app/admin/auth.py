@@ -61,7 +61,9 @@ def _db_session() -> Session:
 def _bootstrap_env_admin(db: Session, username: str, password: str) -> AdminUser | None:
     """Seed the first admin user from env credentials when the table is empty."""
     settings = get_settings()
-    if username != settings.ADMIN_USERNAME or password != settings.ADMIN_PASSWORD:
+    import secrets as _secrets
+    if not (_secrets.compare_digest(username, settings.ADMIN_USERNAME)
+            and _secrets.compare_digest(password, settings.ADMIN_PASSWORD)):
         return None
     count = db.execute(select(func.count()).select_from(AdminUser)).scalar() or 0
     if count > 0:

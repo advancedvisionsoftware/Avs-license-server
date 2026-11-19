@@ -24,7 +24,7 @@ import logging
 import threading
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -76,6 +76,43 @@ def bundle_is_stale(bundle: ThreatIntelBundle | None) -> bool:
 def _aware(dt: datetime) -> datetime:
     """SQLite returns naive datetimes; treat them as UTC."""
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+# High-reputation apex domains that anonymous community reports can NEVER
+# promote into the signed blocklist — otherwise a few forged reports
+# could fleet-block google.com, banks, or our own API host. Registrable
+# domain matching: a host equal to or under a listed apex is excluded.
+_PROMOTION_BLOCKLIST = frozenset({
+    "avsshield.com",
+    "google.com", "googleapis.com", "gstatic.com", "youtube.com", "googlevideo.com",
+    "microsoft.com", "windows.com", "windows.net", "live.com", "office.com",
+    "office365.com", "outlook.com", "bing.com", "msn.com", "xbox.com", "azure.com",
+    "apple.com", "icloud.com", "apple-dns.net",
+    "amazon.com", "amazonaws.com", "aws.amazon.com", "cloudfront.net",
+    "facebook.com", "fb.com", "fbcdn.net", "instagram.com", "whatsapp.com",
+    "messenger.com", "meta.com",
+    "paypal.com", "stripe.com", "visa.com", "mastercard.com", "americanexpress.com",
+    "chase.com", "bankofamerica.com", "wellsfargo.com", "citibank.com", "hsbc.com",
+    "capitalone.com", "usbank.com", "barclays.com", "navyfederal.org",
+    "irs.gov", "gov.uk", "usa.gov", "ssa.gov", "medicare.gov", "fedex.com",
+    "ups.com", "usps.com", "dhl.com",
+    "github.com", "githubusercontent.com", "gitlab.com", "bitbucket.org",
+    "cloudflare.com", "cloudflare-dns.com",
+    "twitter.com", "x.com", "linkedin.com", "reddit.com", "tiktok.com",
+    "netflix.com", "spotify.com", "ebay.com", "walmart.com", "target.com",
+    "adobe.com", "dropbox.com", "zoom.us", "slack.com", "telegram.org",
+    "wikipedia.org", "yahoo.com", "aol.com", "protonmail.com", "proton.me",
+    "duckduckgo.com", "mozilla.org", "firefox.com", "opera.com", "brave.com",
+    "ntfy.sh", "discord.com", "discordapp.com",
+})
+
+
+def _promotable(host: str) -> bool:
+    """False for high-reputation apexes community reports may not block."""
+    h = host.lower().rstrip(".")
+    if h in _PROMOTION_BLOCKLIST:
+        return False
+    return not any(h.endswith("." + apex) for apex in _PROMOTION_BLOCKLIST)
 
 
 def refresh(db: Session, *, force: bool = False) -> dict:
@@ -178,25 +215,43 @@ def refresh(db: Session, *, force: bool = False) -> dict:
         # Community scam reports: hosts flagged as scams by >=3 distinct
         # devices (>=5 reports) in the last 30 days become host indicators —
         # one user's "report scam" protects every AVS user.
+        # High-reputation apexes are excluded (_PROMOTION_BLOCKLIST) so
+        # forged reports can't fleet-block google.com or our own API.
         try:
             from app.models.scam_reports import ScamReport
             comm_since = _now() - timedelta(days=30)
-            comm_rows = db.execute(
-                select(ScamReport.host)
-                .where(
-                    ScamReport.received_at >= comm_since,
-                    ScamReport.verdict == "scam",
+            # Savepoint: a failure inside must not poison the outer
+            # transaction on PostgreSQL (any error aborts the whole tx).
+            with db.begin_nested():
+                comm_rows = db.execute(
+                    select(ScamReport.host)
+                    .where(
+                        ScamReport.received_at >= comm_since,
+                        ScamReport.verdict == "scam",
+                    )
+                    .group_by(ScamReport.host)
+                    .having(
+                        func.count() >= 5,
+                        func.count(func.distinct(ScamReport.device_fingerprint)) >= 3,
+                    )
+                    .order_by(func.count().desc())
+                    .limit(10_000)
+                ).scalars().all()
+                promoted = [h for h in comm_rows if _promotable(h)]
+                skipped = len(comm_rows) - len(promoted)
+                for host in promoted:
+                    indicators.append(("host", host))
+                # Retention: keep the table bounded — reports older than
+                # 90 days no longer feed waves or promotion.
+                db.execute(
+                    delete(ScamReport).where(
+                        ScamReport.received_at < _now() - timedelta(days=90))
                 )
-                .group_by(ScamReport.host)
-                .having(
-                    func.count() >= 5,
-                    func.count(func.distinct(ScamReport.device_fingerprint)) >= 3,
+            if promoted:
+                log.info(
+                    "community reports contributed %d host indicators (%d blocked by allowlist)",
+                    len(promoted), skipped,
                 )
-            ).scalars().all()
-            for host in comm_rows:
-                indicators.append(("host", host))
-            if comm_rows:
-                log.info("community reports contributed %d host indicators", len(comm_rows))
         except Exception as exc:
             # scam_reports table may not exist yet pre-migration-0039 —
             # community merge is best-effort, never blocks the bundle.
@@ -304,8 +359,9 @@ def get_status(db: Session) -> dict:
     bundle = latest_bundle(db)
     snaps = db.execute(select(ThreatIntelSnapshot)).scalars().all()
     indicator_count = db.execute(
-        select(ThreatIntelIndicator.id).where(ThreatIntelIndicator.enabled.is_(True))
-    ).scalars().all()
+        select(func.count()).select_from(ThreatIntelIndicator)
+        .where(ThreatIntelIndicator.enabled.is_(True))
+    ).scalar() or 0
 
     sources = [
         {
@@ -329,7 +385,7 @@ def get_status(db: Session) -> dict:
         "expires_at": _aware(bundle.expires_at).isoformat() if bundle else None,
         "url_count": bundle.url_count if bundle else 0,
         "host_count": bundle.host_count if bundle else 0,
-        "indicator_count": len(indicator_count),
+        "indicator_count": indicator_count,
         "sources": sources,
         "stale": bundle_is_stale(bundle),
     }
