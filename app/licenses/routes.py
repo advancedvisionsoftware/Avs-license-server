@@ -24,10 +24,14 @@ from app.models.customer_account import CustomerAccount
 from app.models.device import Device
 from app.models.entitlement_license import EntitlementLicense, LicenseStatus
 from app.models.setting import Setting
+from app.utils.rate_limit import RateLimiter, client_key
 
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/licenses", tags=["Licenses"])
+
+# Anonymous endpoints — brute-force protection on license-key guessing.
+_license_limit = RateLimiter(max_requests=20, window_seconds=300)
 
 _GRACE_SETTING_KEY = "default_offline_grace_period"
 _GRACE_DEFAULT_DAYS = 7
@@ -112,6 +116,7 @@ class DeactivateRequest(BaseModel):
 
 @router.post("/activate")
 def activate(body: ActivateRequest, request: Request, db: Session = Depends(get_db)):
+    _license_limit.check(client_key(request))
     license = _find_license(db, body.license_key)
     if license is None:
         _err(404, "LICENSE_NOT_FOUND", "License key not found.")
@@ -141,6 +146,9 @@ def activate(body: ActivateRequest, request: Request, db: Session = Depends(get_
         if "limit" in msg.lower() or "maximum" in msg.lower():
             _err(409, "MAX_DEVICES_REACHED", msg)
         _err(403, "WRONG_DEVICE", msg)
+    # get_db() only closes the session — without an explicit commit the
+    # device insert rolls back and every later /validate returns WRONG_DEVICE.
+    db.commit()
 
     limit = device_service._get_device_limit(db, license)
     remaining = max(0, limit - device_service.get_device_count(db, license.id))
@@ -156,6 +164,7 @@ def activate(body: ActivateRequest, request: Request, db: Session = Depends(get_
 
 @router.post("/validate")
 def validate(body: ValidateRequest, request: Request, db: Session = Depends(get_db)):
+    _license_limit.check(client_key(request))
     license = _find_license(db, body.license_key)
     if license is None:
         _err(404, "LICENSE_NOT_FOUND", "License key not found.")
@@ -173,17 +182,21 @@ def validate(body: ValidateRequest, request: Request, db: Session = Depends(get_
 
     expired = _is_expired(license)
     revoked = license.status in (LicenseStatus.REVOKED.value, LicenseStatus.SUSPENDED.value)
+    grace = _grace_expiry(license, _offline_grace_days(db))
+    in_grace = expired and grace is not None and grace > _utcnow()
     return {
-        "valid": not expired and not revoked and license.status == LicenseStatus.ACTIVE.value,
+        "valid": (not expired or in_grace) and not revoked
+                 and license.status == LicenseStatus.ACTIVE.value,
         "edition": license.edition,
-        "status": "EXPIRED" if expired else license.status,
+        "status": "EXPIRED" if expired and not in_grace else license.status,
         "expiry": license.expires_at,
-        "grace": _grace_expiry(license, _offline_grace_days(db)),
+        "grace": grace,
     }
 
 
 @router.post("/deactivate")
-def deactivate(body: DeactivateRequest, db: Session = Depends(get_db)):
+def deactivate(body: DeactivateRequest, request: Request, db: Session = Depends(get_db)):
+    _license_limit.check(client_key(request))
     license = _find_license(db, body.license_key)
     if license is None:
         _err(404, "LICENSE_NOT_FOUND", "License key not found.")

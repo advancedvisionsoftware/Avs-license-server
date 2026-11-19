@@ -166,7 +166,12 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "X-Admin-Token", "X-Requested-With"],
     )
 
-    app.add_middleware(SessionMiddleware, secret_key=settings.ADMIN_SECRET_KEY)
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.ADMIN_SECRET_KEY,
+        https_only=settings.ADMIN_SESSION_HTTPS_ONLY,
+        same_site="lax",
+    )
 
     app.include_router(router)
     app.include_router(update_router)

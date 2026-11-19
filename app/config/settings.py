@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     APP_ENV: str = "development"
     APP_DEBUG: bool = False
+    # Emit the admin session cookie with Secure. Keep True behind the TLS
+    # terminator; tests over http:// need it False.
+    ADMIN_SESSION_HTTPS_ONLY: bool = True
     APP_HOST: str = "0.0.0.0"
     APP_PORT: int = 8000
 

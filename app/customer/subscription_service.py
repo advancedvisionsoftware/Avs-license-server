@@ -33,13 +33,87 @@ log = logging.getLogger("avs_license_server.subscription")
 
 
 def get_active_subscription(db: Session, customer_id: str) -> CustomerSubscription | None:
-    """Return the customer's currently ACTIVE subscription, or None."""
-    return db.execute(
+    """Return the customer's currently ACTIVE subscription, or None.
+
+    A subscription past ``expires_at`` no longer counts as active — this
+    prevents PRO staying live forever when Stripe never sends a
+    cancellation event (one-time payment links, missed webhooks).
+    """
+    sub = db.execute(
         select(CustomerSubscription).where(
             CustomerSubscription.customer_id == customer_id,
             CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
         )
     ).scalar_one_or_none()
+    if (
+        sub is not None
+        and sub.expires_at is not None
+        and sub.expires_at.replace(tzinfo=sub.expires_at.tzinfo or dt_timezone.utc)
+        <= datetime.now(dt_timezone.utc)
+    ):
+        return None
+    return sub
+
+
+def downgrade_customer_to_free(
+    db: Session,
+    customer_id: str,
+    *,
+    reason: str,
+    actor: str,
+    metadata: dict | None = None,
+) -> None:
+    """Cancel the active PRO subscription/entitlement/license and reassign FREE.
+
+    Shared by Stripe refund/dispute/cancellation handlers and admin refunds
+    so every path removes paid access consistently. Flushes only — caller
+    commits.
+    """
+    from app.models.audit_log import AuditLog
+    from app.models.entitlement_license import LicenseStatus
+
+    now = datetime.now(dt_timezone.utc)
+
+    sub = db.execute(
+        select(CustomerSubscription).where(
+            CustomerSubscription.customer_id == customer_id,
+            CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+    if sub is not None and sub.plan == SubscriptionPlan.PROFESSIONAL.value:
+        sub.status = SubscriptionStatus.CANCELLED.value
+        sub.ended_at = now
+        db.flush()
+
+    ent = db.execute(
+        select(CustomerEntitlement).where(
+            CustomerEntitlement.customer_id == customer_id,
+            CustomerEntitlement.status == EntitlementStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+    if ent is not None:
+        ent.status = EntitlementStatus.CANCELLED.value
+        db.flush()
+
+    lic = db.execute(
+        select(EntitlementLicense).where(
+            EntitlementLicense.customer_id == customer_id,
+            EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+        )
+    ).scalar_one_or_none()
+    if lic is not None:
+        lic.status = LicenseStatus.REVOKED.value
+        db.flush()
+
+    assign_free_subscription(db, customer_id)
+    db.add(AuditLog(
+        action="customer.downgraded",
+        entity_type="customer",
+        entity_id=customer_id,
+        description=reason,
+        performed_by=actor,
+        metadata_=metadata or {},
+    ))
 
 
 def get_subscription_summary(db: Session, customer_id: str) -> dict[str, Any]:
@@ -61,11 +135,15 @@ def get_subscription_summary(db: Session, customer_id: str) -> dict[str, Any]:
         ).scalar_one_or_none()
         pro_lic = None
         if pro_ent is None:
+            now = datetime.now(dt_timezone.utc)
             pro_lic = db.execute(
                 select(EntitlementLicense).where(
                     EntitlementLicense.customer_id == customer_id,
                     EntitlementLicense.edition == Edition.PROFESSIONAL.value,
                     EntitlementLicense.status == "ACTIVE",
+                    # An expired license must not grant PRO forever.
+                    (EntitlementLicense.expires_at.is_(None))
+                    | (EntitlementLicense.expires_at > now),
                 )
             ).scalar_one_or_none()
         if pro_ent is not None or pro_lic is not None:

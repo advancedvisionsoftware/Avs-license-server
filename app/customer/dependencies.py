@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.customer.security import decode_token
 from app.database.dependencies import get_db
-from app.models.customer_account import CustomerAccount
+from app.models.customer_account import AccountStatus, CustomerAccount
 
 from sqlalchemy import select
 
@@ -73,7 +73,7 @@ async def get_current_customer(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Account not found.",
         )
-    if account.account_status == "disabled":
+    if account.account_status != AccountStatus.ACTIVE.value:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This account has been disabled.",

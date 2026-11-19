@@ -283,7 +283,22 @@ def process_purchase(
     )
     db.add(audit)
 
-    db.commit()
+    from sqlalchemy.exc import IntegrityError
+    try:
+        db.commit()
+    except IntegrityError:
+        # Concurrent redelivery of the same Stripe event hit the unique
+        # transaction_id index — the first commit won; report as duplicate.
+        db.rollback()
+        log.info("Duplicate purchase event %s for customer %s — skipping",
+                 transaction_id, customer_id)
+        existing = db.execute(
+            select(Order).where(Order.transaction_id == transaction_id)
+        ).scalars().first() if transaction_id else None
+        return {
+            "order": {"id": existing.id if existing else None},
+            "duplicate": True,
+        }
 
     log.info(
         "Purchase completed: customer=%s, order=%s, seats=%s, license=%s, issued=%s",
@@ -511,7 +526,14 @@ def renew_subscription(
     )
     db.add(audit)
 
-    db.commit()
+    from sqlalchemy.exc import IntegrityError
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        log.info("Duplicate renewal event %s for customer %s — skipping",
+                 transaction_id, customer_id)
+        return {"duplicate": True}
 
     log.info("Subscription renewed: customer=%s, new_expires=%s", customer_id, new_expires)
 

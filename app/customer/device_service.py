@@ -334,8 +334,14 @@ def register_device(
         log.info("Device re-registered: fingerprint=%s, customer=%s", device_fingerprint, customer_id)
         return {"device": _to_dict(existing), "license_key": license.license_key if license else None}
 
-    # New device — check limit
+    # New device — check limit. Lock the license row first so parallel
+    # activations can't both pass the count check and oversell the seats.
     if license is not None:
+        db.execute(
+            select(EntitlementLicense)
+            .where(EntitlementLicense.id == license.id)
+            .with_for_update()
+        )
         limit = _get_device_limit(db, license)
         active_count = get_device_count(db, license.id, active_only=True)
         if active_count >= limit:

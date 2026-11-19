@@ -21,6 +21,7 @@ os.environ["LOG_LEVEL"] = "WARNING"
 # Tests must not depend on external services or throttle behaviour:
 # - no email verification gate (accounts start ACTIVE)
 # - no SMTP (email sender no-ops without credentials)
+os.environ["ADMIN_SESSION_HTTPS_ONLY"] = "false"
 os.environ["EMAIL_VERIFICATION_REQUIRED"] = "false"
 os.environ["SMTP_USERNAME"] = ""
 os.environ["SMTP_PASSWORD"] = ""

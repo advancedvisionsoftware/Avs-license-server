@@ -710,6 +710,19 @@ class LicenseService:
                 expires_at=license.expires_at,
             )
 
+        # Revoke any previous ACTIVE license — a customer holding two
+        # ACTIVE licenses breaks scalar_one_or_none lookups downstream.
+        prev = db.execute(
+            select(EntitlementLicense).where(
+                EntitlementLicense.customer_id == customer_id,
+                EntitlementLicense.status == LicenseStatus.ACTIVE.value,
+                EntitlementLicense.id != license.id,
+            )
+        ).scalars().all()
+        for old_lic in prev:
+            old_lic.status = LicenseStatus.REVOKED.value
+            db.flush()
+
         # Reassign the license
         license.customer_id = customer_id
         license.entitlement_id = entitlement.id

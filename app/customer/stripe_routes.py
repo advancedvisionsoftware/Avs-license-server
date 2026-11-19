@@ -39,6 +39,7 @@ from app.models.customer_subscription import (
 from app.models.entitlement_license import EntitlementLicense, LicenseStatus
 from app.models.order import Order
 from app.models.audit_log import AuditLog
+from app.customer.subscription_service import downgrade_customer_to_free
 
 log = logging.getLogger("avs_license_server.stripe")
 
@@ -378,51 +379,53 @@ def _handle_subscription_deleted(db: Session, subscription: dict) -> None:
         log.error("No customer for deleted Stripe subscription %s", subscription.get("id"))
         return
 
-    now = _utcnow()
+    downgrade_customer_to_free(
+        db,
+        customer.id,
+        reason=(
+            f"Stripe subscription {subscription.get('id')} ended — "
+            f"customer {customer.email} downgraded to FREE"
+        ),
+        actor="stripe_webhook",
+        metadata={"stripe_subscription_id": subscription.get("id")},
+    )
 
-    sub = db.execute(
-        select(CustomerSubscription).where(
-            CustomerSubscription.customer_id == customer.id,
-            CustomerSubscription.status == SubscriptionStatus.ACTIVE.value,
-        )
-    ).scalar_one_or_none()
-    if sub is not None and sub.plan == SubscriptionPlan.PROFESSIONAL.value:
-        sub.status = SubscriptionStatus.CANCELLED.value
-        sub.ended_at = now
+
+def _handle_charge_refunded(db: Session, charge: dict) -> None:
+    """Revoke paid access when Stripe refunds/charges back a payment.
+
+    Without this, a refund issued in the Stripe dashboard leaves the order
+    COMPLETED and the subscription, entitlement, and license fully active.
+    """
+    from app.models.order import OrderStatus
+
+    customer = _find_customer_by_stripe_id(db, charge.get("customer"))
+    if customer is None:
+        log.error("No customer for refunded Stripe charge %s", charge.get("id"))
+        return
+
+    # Mark the most recent completed order refunded (the charge's
+    # payment_intent rarely matches the stored checkout-session id).
+    order = db.execute(
+        select(Order).where(
+            Order.customer_id == customer.id,
+            Order.status == OrderStatus.COMPLETED.value,
+        ).order_by(Order.id.desc())
+    ).scalars().first()
+    if order is not None:
+        order.status = OrderStatus.REFUNDED.value
         db.flush()
 
-    ent = db.execute(
-        select(CustomerEntitlement).where(
-            CustomerEntitlement.customer_id == customer.id,
-            CustomerEntitlement.status == EntitlementStatus.ACTIVE.value,
-        )
-    ).scalar_one_or_none()
-    if ent is not None:
-        ent.status = EntitlementStatus.CANCELLED.value
-        db.flush()
-
-    lic = db.execute(
-        select(EntitlementLicense).where(
-            EntitlementLicense.customer_id == customer.id,
-            EntitlementLicense.status == LicenseStatus.ACTIVE.value,
-        )
-    ).scalar_one_or_none()
-    if lic is not None:
-        lic.status = LicenseStatus.REVOKED.value
-        db.flush()
-
-    # Re-assign FREE plan so the account stays usable
-    from app.customer.subscription_service import assign_free_subscription
-    assign_free_subscription(db, customer.id)
-
-    db.add(AuditLog(
-        action="customer.subscription.cancelled",
-        entity_type="customer",
-        entity_id=customer.id,
-        description=f"Stripe subscription {subscription.get('id')} ended — customer {customer.email} downgraded to FREE",
-        performed_by="stripe_webhook",
-        metadata_={"stripe_subscription_id": subscription.get("id")},
-    ))
+    downgrade_customer_to_free(
+        db,
+        customer.id,
+        reason=(
+            f"Stripe charge {charge.get('id')} refunded/disputed — "
+            f"customer {customer.email} downgraded to FREE"
+        ),
+        actor="stripe_webhook",
+        metadata={"stripe_charge_id": charge.get("id")},
+    )
     db.commit()
     log.info("Customer %s downgraded to FREE (subscription %s deleted)", customer.id, subscription.get("id"))
 
@@ -484,6 +487,8 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
             _handle_subscription_updated(db, obj)
         elif event_type == "customer.subscription.deleted":
             _handle_subscription_deleted(db, obj)
+        elif event_type in ("charge.refunded", "charge.dispute.funds_withdrawn"):
+            _handle_charge_refunded(db, obj)
         else:
             log.debug("Ignoring unhandled Stripe event %s", event_type)
     except Exception:

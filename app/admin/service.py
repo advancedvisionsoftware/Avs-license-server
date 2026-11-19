@@ -3164,6 +3164,18 @@ def refund_order(session: Session, order_id: int, reason: str = "") -> dict[str,
         entity_type="order", entity_id=str(order_id),
         metadata={"old_status": old_status, "reason": reason},
     )
+    # A refunded paid order must remove paid access — otherwise the
+    # customer keeps PRO subscription, entitlement, and license for free.
+    if o.customer_id and old_status == OrderStatus.COMPLETED.value:
+        from app.customer.subscription_service import downgrade_customer_to_free
+        downgrade_customer_to_free(
+            session,
+            o.customer_id,
+            reason=f"Order {o.invoice_number} refunded by admin"
+                   + (f": {reason}" if reason else ""),
+            actor="admin",
+            metadata={"order_id": order_id, "reason": reason},
+        )
     session.commit()
 
     # ── Send refund email ─────────────────────────────────────
