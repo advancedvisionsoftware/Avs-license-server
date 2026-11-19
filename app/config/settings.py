@@ -114,6 +114,18 @@ class Settings(BaseSettings):
     GCS_BUCKET: str | None = None
     GCS_CREDENTIALS_PATH: str | None = None
 
+    # Threat Intel (Scam Shield feed pipeline)
+    # Ed25519 private key (PEM) used to sign client bundles. Without it
+    # the pipeline stays read-only: no bundles are published and the
+    # /api/threat-intel/bundle endpoint returns 503.
+    THREAT_INTEL_ENABLED: bool = True
+    THREAT_INTEL_PRIVATE_KEY: str | None = None
+    # Bearer token protecting POST /api/threat-intel/refresh (cron/admin).
+    # When unset the refresh endpoint is disabled (503).
+    THREAT_INTEL_ADMIN_TOKEN: str | None = None
+    THREAT_INTEL_REFRESH_SECONDS: int = 6 * 3600
+    THREAT_INTEL_PHISHTANK_API_KEY: str | None = None
+
     @property
     def sqlalchemy_url(self) -> str:
         """Return the SQLAlchemy database URL.

@@ -19,6 +19,7 @@ from app.models.order import Order, OrderStatus, PaymentProvider
 from app.models.product import Product, ProductDownload
 from app.models.product_release import Platform, ProductRelease, ReleaseChannel
 from app.models.setting import Setting
+from app.models.threat_intel import ThreatIntelBundle, ThreatIntelIndicator, ThreatIntelSnapshot
 
 __all__ = [
     "AuditLog",
@@ -43,4 +44,7 @@ __all__ = [
     "ProductRelease",
     "ReleaseChannel",
     "Setting",
+    "ThreatIntelBundle",
+    "ThreatIntelIndicator",
+    "ThreatIntelSnapshot",
 ]
