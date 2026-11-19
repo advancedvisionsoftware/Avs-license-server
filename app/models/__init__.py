@@ -20,6 +20,7 @@ from app.models.product import Product, ProductDownload
 from app.models.product_release import Platform, ProductRelease, ReleaseChannel
 from app.models.setting import Setting
 from app.models.threat_intel import ThreatIntelBundle, ThreatIntelIndicator, ThreatIntelSnapshot
+from app.models.scam_reports import ScamReport
 
 __all__ = [
     "AuditLog",
@@ -47,4 +48,5 @@ __all__ = [
     "ThreatIntelBundle",
     "ThreatIntelIndicator",
     "ThreatIntelSnapshot",
+    "ScamReport",
 ]

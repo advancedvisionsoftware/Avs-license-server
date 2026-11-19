@@ -17,6 +17,7 @@ from app.api.routes import router
 from app.api.settings_routes import router as settings_router
 from app.api.update_routes import router as update_router
 from app.threat_intel.routes import router as threat_intel_router
+from app.scam_reports.routes import router as scam_reports_router
 from app.config.logging import setup_logging
 from app.config.settings import get_settings
 from app.customer.routes import router as customer_router
@@ -143,6 +144,7 @@ def create_app() -> FastAPI:
     app.include_router(router)
     app.include_router(update_router)
     app.include_router(threat_intel_router)
+    app.include_router(scam_reports_router)
     app.include_router(settings_router)
     app.include_router(admin_router)
     app.include_router(admin_license_router)
