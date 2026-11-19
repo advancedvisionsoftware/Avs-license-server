@@ -138,8 +138,9 @@ class CustomerAuthService:
         Raises:
             ValueError: If the email or phone number is already registered.
         """
+        email = email.strip().lower()
         existing_email = db.execute(
-            select(CustomerAccount).where(CustomerAccount.email == email.lower())
+            select(CustomerAccount).where(CustomerAccount.email == email)
         ).scalar_one_or_none()
         if existing_email is not None:
             raise ValueError("An account with this email already exists")
@@ -161,7 +162,7 @@ class CustomerAuthService:
             email_verified = True
 
         account = CustomerAccount(
-            email=email.lower(),
+            email=email,
             phone_number=phone_number,
             password_hash=hash_password(password),
             first_name=first_name,
@@ -347,9 +348,19 @@ class CustomerAuthService:
         if account is None or not account.totp_enabled:
             raise ValueError("Invalid login session. Please sign in again.")
 
+        # Enforce the same lockout as password login — otherwise the
+        # pre_2fa token becomes an unthrottled TOTP brute-force oracle.
+        if _is_locked(account):
+            raise ValueError("Too many failed attempts. Account is temporarily locked.")
+
         if not verify_totp(account.totp_secret, code):
             account.failed_login_attempts += 1
             account.last_failed_login = datetime.now(dt_timezone.utc)
+            if account.failed_login_attempts >= MAX_ATTEMPTS:
+                account.account_locked_until = (
+                    datetime.now(dt_timezone.utc) + timedelta(minutes=LOCK_MINUTES)
+                )
+                account.account_status = AccountStatus.LOCKED.value
             db.commit()
             raise ValueError("Invalid authentication code.")
 
@@ -423,6 +434,17 @@ class CustomerAuthService:
             raise ValueError("Account not found.")
         if account.account_status in (AccountStatus.DISABLED.value, AccountStatus.DELETED.value):
             raise ValueError("This account has been disabled.")
+
+        # Tokens issued before the last password change/reset are stale —
+        # without this, a stolen refresh token survives password changes
+        # for up to JWT_REFRESH_TOKEN_EXPIRE_DAYS.
+        iat = payload.get("iat")
+        if iat is not None and account.last_password_change is not None:
+            cutoff = _utcnow(account.last_password_change).timestamp()
+            # 60s slack: tokens minted in the same instant as a password
+            # change (e.g. registration) are still valid.
+            if float(iat) < cutoff - 60:
+                raise ValueError("Session is no longer valid. Please log in again.")
 
         return _issue_tokens(account)
 
@@ -540,7 +562,16 @@ class CustomerAuthService:
         db.commit()
         logger.info("Password reset requested: %s", account.email)
 
-        send_password_reset(account.email, account.first_name, token)
+        # Async send — a synchronous SMTP/HTTP call makes forgot_password
+        # measurably slower for existing accounts, defeating the
+        # always-200 anti-enumeration contract.
+        _email, _first, _token = account.email, account.first_name, token
+        def _send_reset() -> None:
+            try:
+                send_password_reset(_email, _first, _token)
+            except Exception:
+                logger.exception("Failed to send password reset to %s", _email)
+        threading.Thread(target=_send_reset, daemon=True).start()
         return token
 
     @staticmethod
@@ -621,7 +652,13 @@ class CustomerAuthService:
         account.email_verify_expires = token_expiry()
         db.commit()
 
-        send_email_verification(account.email, account.first_name, token)
+        _email, _first, _token = account.email, account.first_name, token
+        def _send_verify() -> None:
+            try:
+                send_email_verification(_email, _first, _token)
+            except Exception:
+                logger.exception("Failed to send verification email to %s", _email)
+        threading.Thread(target=_send_verify, daemon=True).start()
         return token
 
     @staticmethod

@@ -98,6 +98,10 @@ class Settings(BaseSettings):
 
     # ── Stripe Payments ──────────────────────────────────────
     STRIPE_SECRET_KEY: str | None = None
+    # Test/development only — skips Stripe verification on /purchase and
+    # /subscription/renew when no secret key is configured. MUST stay false
+    # in production (a purchase must prove a paid Stripe transaction).
+    ALLOW_UNVERIFIED_PURCHASES: bool = False
     STRIPE_WEBHOOK_SECRET: str | None = None
     STRIPE_PRICE_YEARLY: str | None = None   # price_... for $39.99/year
     STRIPE_PRICE_MONTHLY: str | None = None  # price_... for $4.99/month

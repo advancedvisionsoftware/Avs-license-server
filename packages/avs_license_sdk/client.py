@@ -394,6 +394,7 @@ class LicenseClient:
         payload = {
             "license_key": info.license_key,
             "device_fingerprint": self._fingerprint,
+            "email": info.email,  # ownership proof required by the server
         }
 
         data = self._post("deactivate", payload)

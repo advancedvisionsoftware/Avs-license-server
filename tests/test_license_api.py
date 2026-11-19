@@ -364,6 +364,7 @@ class TestLicensesSDK:
         resp = api_client.post("/api/licenses/deactivate", json={
             "license_key": "AVS-SDK-0006",
             "device_fingerprint": "fp-sdk-device-0006",
+            "email": "user@example.com",
         })
         assert resp.status_code == 200
         assert resp.json()["success"] is True

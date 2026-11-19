@@ -19,6 +19,8 @@ from __future__ import annotations
 from datetime import datetime, timezone as dt_timezone
 from typing import Any
 
+import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -115,7 +117,7 @@ class TestAutomaticPurchase:
         # 2. Purchase Professional
         resp = api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         assert resp.status_code == 200, resp.text
@@ -142,7 +144,7 @@ class TestAutomaticPurchase:
 
         resp = api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         assert resp.status_code == 200
@@ -165,7 +167,7 @@ class TestAutomaticPurchase:
         # First purchase
         resp = api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         assert resp.status_code == 200
@@ -173,7 +175,7 @@ class TestAutomaticPurchase:
         # Second purchase — should fail
         resp = api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         assert resp.status_code == 400
@@ -182,7 +184,7 @@ class TestAutomaticPurchase:
     def test_purchase_unauthenticated(self, api_client: TestClient, db_session: Session):
         resp = api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
         )
         assert resp.status_code == 401
 
@@ -195,7 +197,7 @@ class TestAutomaticPurchase:
 
         resp = api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         assert resp.status_code == 200
@@ -245,7 +247,7 @@ class TestDesktopSync:
         # Purchase
         api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
 
@@ -268,7 +270,7 @@ class TestDesktopSync:
         # Purchase + register device
         api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         api_client.post(
@@ -301,7 +303,7 @@ class TestLicenseRecovery:
         token, cid = _setup_customer(api_client, email="recover1@example.com", phone="+2000000021")
         resp = api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         license_key = resp.json()["license"]["license_key"]
@@ -322,7 +324,7 @@ class TestLicenseRecovery:
         token, cid = _setup_customer(api_client, email="recover2@example.com", phone="+2000000022")
         api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
 
@@ -339,7 +341,7 @@ class TestLicenseRecovery:
         token, cid = _setup_customer(api_client, email="recover3@example.com", phone="+2000000023")
         api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         api_client.post(
@@ -363,7 +365,7 @@ class TestLicenseRecovery:
         token, cid = _setup_customer(api_client, email="recover4@example.com", phone="+2000000024")
         api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         api_client.post(
@@ -396,7 +398,7 @@ class TestDeviceManagement:
         token, cid = _setup_customer(client, email=email, phone=phone)
         client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         return token, cid
@@ -514,7 +516,7 @@ class TestRenewalFlow:
         # Purchase
         resp = api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         original_expiry = resp.json()["license"]["expires_at"]
@@ -522,7 +524,7 @@ class TestRenewalFlow:
         # Renew
         resp = api_client.post(
             "/api/customer/subscription/renew",
-            json={"duration_days": 365, "amount": 39.99},
+            json={"duration_days": 365, "amount": 39.99, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         assert resp.status_code == 200, resp.text
@@ -539,13 +541,13 @@ class TestRenewalFlow:
 
         api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
 
         api_client.post(
             "/api/customer/subscription/renew",
-            json={"duration_days": 365, "amount": 39.99},
+            json={"duration_days": 365, "amount": 39.99, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
 
@@ -564,13 +566,13 @@ class TestRenewalFlow:
 
         api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
 
         api_client.post(
             "/api/customer/subscription/renew",
-            json={"duration_days": 365, "amount": 39.99},
+            json={"duration_days": 365, "amount": 39.99, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
 
@@ -591,7 +593,7 @@ class TestRenewalFlow:
 
         resp = api_client.post(
             "/api/customer/subscription/renew",
-            json={"duration_days": 365, "amount": 39.99},
+            json={"duration_days": 365, "amount": 39.99, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         assert resp.status_code == 400
@@ -626,7 +628,7 @@ class TestDashboardMyLicense:
 
         api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
 
@@ -648,7 +650,7 @@ class TestDashboardMyLicense:
 
         api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         api_client.post(
@@ -680,7 +682,7 @@ class TestSecurityHijackPrevention:
         token1, cid1 = _setup_customer(api_client, email="hijack1@example.com", phone="+2000000061")
         resp = api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token1),
         )
         license_key = resp.json()["license"]["license_key"]
@@ -778,7 +780,7 @@ class TestIssuanceType:
         token, cid = _setup_customer(api_client, email="itype1@example.com", phone="+2000000071")
         resp = api_client.post(
             "/api/customer/purchase",
-            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365},
+            json={"product_code": "optimizer", "amount": 39.99, "duration_days": 365, "transaction_id": f"cs_test_{uuid.uuid4().hex[:12]}"},
             headers=_auth_header(token),
         )
         assert resp.json()["license"]["issuance_type"] == "AUTOMATIC_PURCHASE"

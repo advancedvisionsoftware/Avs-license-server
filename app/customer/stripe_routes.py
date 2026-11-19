@@ -427,14 +427,15 @@ def _handle_charge_refunded(db: Session, charge: dict) -> None:
         metadata={"stripe_charge_id": charge.get("id")},
     )
     db.commit()
-    log.info("Customer %s downgraded to FREE (subscription %s deleted)", customer.id, subscription.get("id"))
+    log.info("Customer %s downgraded to FREE (charge %s refunded)",
+             customer.id, charge.get("id"))
 
-    # Notify the customer their paid subscription has ended
+    # Notify the customer their paid access has ended
     from app.customer.email_service import send_subscription_expiration
     send_subscription_expiration(
         customer.email, customer.first_name,
         plan=SubscriptionPlan.PROFESSIONAL.value,
-        expires_at=now.strftime("%B %d, %Y"),
+        expires_at=_utcnow().strftime("%B %d, %Y"),
     )
 
 

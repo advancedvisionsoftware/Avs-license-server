@@ -55,6 +55,16 @@ class RateLimiter:
 
 
 def client_key(request: Request) -> str:
-    """Rate-limit key: client IP + route path (per-endpoint buckets)."""
-    ip = request.client.host if request.client else "unknown"
+    """Rate-limit key: client IP + route path (per-endpoint buckets).
+
+    Behind a trusted proxy (Render/Cloudflare) request.client.host is the
+    proxy IP for every user — one user's attempts would lock out everyone.
+    The rightmost X-Forwarded-For hop is appended by the proxy and can't
+    be spoofed by the client (spoofed values land left of it).
+    """
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        ip = xff.split(",")[-1].strip()
+    else:
+        ip = request.client.host if request.client else "unknown"
     return f"{ip}:{request.url.path}"

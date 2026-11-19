@@ -18,6 +18,7 @@ All templates are inline HTML for maximum email client compatibility.
 
 from __future__ import annotations
 
+import html
 import logging
 import smtplib
 import ssl
@@ -81,7 +82,7 @@ def _base_template(title: str, content: str) -> str:
 
 def account_created_template(first_name: str) -> str:
     return _base_template("Welcome to AVS AI Shield", f"""
-    <h2>Welcome to AVS AI Shield, {first_name}!</h2>
+    <h2>Welcome to AVS AI Shield, {html.escape(str(first_name or ''))}!</h2>
     <p>Your account has been successfully created. You can now download AVS AI Shield : Security & PC Intelligence and start optimizing your PC.</p>
     <p>Your account includes the Free plan with Junk Cleaner, Registry Cleaner, and Startup Manager.</p>
     <a href="{_settings.WEBSITE_URL}/download" class="btn">Download AVS AI Shield : Security & PC Intelligence</a>
@@ -93,7 +94,7 @@ def email_verification_template(first_name: str, token: str) -> str:
     verify_url = f"{_settings.WEBSITE_URL}/verify-email?token={token}"
     return _base_template("Verify Your Email", f"""
     <h2>Verify Your Email Address</h2>
-    <p>Hi {first_name}, please verify your email address to activate your AVS AI Shield account.</p>
+    <p>Hi {html.escape(str(first_name or ''))}, please verify your email address to activate your AVS AI Shield account.</p>
     <a href="{verify_url}" class="btn">Verify Email</a>
     <p>If the button does not work, copy and paste this link into your browser:</p>
     <p style="word-break: break-all; font-size: 12px; color: #6366f1;">{verify_url}</p>
@@ -105,7 +106,7 @@ def password_reset_template(first_name: str, token: str) -> str:
     reset_url = f"{_settings.WEBSITE_URL}/reset-password?token={token}"
     return _base_template("Reset Your Password", f"""
     <h2>Password Reset Request</h2>
-    <p>Hi {first_name}, we received a request to reset your password.</p>
+    <p>Hi {html.escape(str(first_name or ''))}, we received a request to reset your password.</p>
     <a href="{reset_url}" class="btn">Reset Password</a>
     <p>If the button does not work, copy and paste this link into your browser:</p>
     <p style="word-break: break-all; font-size: 12px; color: #6366f1;">{reset_url}</p>
@@ -123,7 +124,7 @@ def purchase_confirmation_template(
 ) -> str:
     return _base_template("Purchase Confirmation", f"""
     <h2>Thank You for Your Purchase!</h2>
-    <p>Hi {first_name}, your purchase has been completed successfully.</p>
+    <p>Hi {html.escape(str(first_name or ''))}, your purchase has been completed successfully.</p>
     <div class="info-box">
       <p><strong>Product:</strong> {product_name}</p>
       <p><strong>Plan:</strong> {plan}</p>
@@ -149,7 +150,7 @@ def invoice_template(
     next_billing = f"<p><strong>Next Billing Date:</strong> {next_billing_date}</p>" if next_billing_date else ""
     return _base_template("Your Invoice", f"""
     <h2>Invoice from AVS AI Shield</h2>
-    <p>Hi {first_name}, here is your invoice for your recent purchase.</p>
+    <p>Hi {html.escape(str(first_name or ''))}, here is your invoice for your recent purchase.</p>
     <div class="info-box">
       <p><strong>Invoice Number:</strong> {order_id}</p>
       <p><strong>Date:</strong> {order_date}</p>
@@ -172,7 +173,7 @@ def license_issued_template(
     expiry = expires_at if expires_at else "Never"
     return _base_template("License Issued", f"""
     <h2>Your License Has Been Issued</h2>
-    <p>Hi {first_name}, your AVS AI Shield license has been issued successfully.</p>
+    <p>Hi {html.escape(str(first_name or ''))}, your AVS AI Shield license has been issued successfully.</p>
     <div class="info-box">
       <p><strong>License Key:</strong> <code>{license_key}</code></p>
       <p><strong>Edition:</strong> {edition}</p>
@@ -192,7 +193,7 @@ def subscription_renewal_template(
 ) -> str:
     return _base_template("Subscription Renewed", f"""
     <h2>Subscription Successfully Renewed</h2>
-    <p>Hi {first_name}, your AVS AI Shield subscription has been renewed.</p>
+    <p>Hi {html.escape(str(first_name or ''))}, your AVS AI Shield subscription has been renewed.</p>
     <div class="info-box">
       <p><strong>Plan:</strong> {plan}</p>
       <p><strong>Amount:</strong> {currency} {amount:.2f}</p>
@@ -210,7 +211,7 @@ def subscription_expiration_template(
 ) -> str:
     return _base_template("Subscription Ended", f"""
     <h2>Your Subscription Has Ended</h2>
-    <p>Hi {first_name}, your AVS AI Shield subscription has ended.</p>
+    <p>Hi {html.escape(str(first_name or ''))}, your AVS AI Shield subscription has ended.</p>
     <div class="info-box">
       <p><strong>Plan:</strong> {plan}</p>
       <p><strong>Ended On:</strong> {expires_at}</p>
@@ -229,7 +230,7 @@ def payment_failed_template(
 ) -> str:
     return _base_template("Payment Failed", f"""
     <h2>We Couldn't Process Your Payment</h2>
-    <p>Hi {first_name}, the renewal payment for your AVS AI Shield subscription didn't go through.</p>
+    <p>Hi {html.escape(str(first_name or ''))}, the renewal payment for your AVS AI Shield subscription didn't go through.</p>
     <div class="info-box">
       <p><strong>Plan:</strong> {plan}</p>
       <p><strong>Amount Due:</strong> {currency} {amount:.2f}</p>
@@ -250,11 +251,11 @@ def refund_template(
 ) -> str:
     return _base_template("Refund Processed", f"""
     <h2>Your Refund Has Been Processed</h2>
-    <p>Hi {first_name}, your refund request has been approved and processed.</p>
+    <p>Hi {html.escape(str(first_name or ''))}, your refund request has been approved and processed.</p>
     <div class="info-box">
       <p><strong>Refund Amount:</strong> {currency} {amount:.2f}</p>
       <p><strong>Order ID:</strong> {order_id}</p>
-      <p><strong>Reason:</strong> {reason}</p>
+      <p><strong>Reason:</strong> {html.escape(str(reason or ''))}</p>
     </div>
     <p>The refund will appear on your original payment method within 5-10 business days for credit cards, or 1-3 business days for PayPal.</p>
     <p>Your subscription has been downgraded to the Free plan. You still have access to Junk Cleaner, Registry Cleaner, and Startup Manager.</p>
@@ -270,13 +271,13 @@ def support_ticket_template(
 ) -> str:
     return _base_template("Support Ticket Received", f"""
     <h2>We Have Received Your Support Request</h2>
-    <p>Hi {first_name}, thank you for contacting AVS AI Shield support.</p>
+    <p>Hi {html.escape(str(first_name or ''))}, thank you for contacting AVS AI Shield support.</p>
     <div class="info-box">
       <p><strong>Ticket ID:</strong> {ticket_id}</p>
-      <p><strong>Subject:</strong> {subject}</p>
+      <p><strong>Subject:</strong> {html.escape(str(subject or ''))}</p>
     </div>
     <p><strong>Your message:</strong></p>
-    <p style="background-color: #f1f5f9; padding: 12px; border-radius: 8px; font-size: 13px;">{message}</p>
+    <p style="background-color: #f1f5f9; padding: 12px; border-radius: 8px; font-size: 13px;">{html.escape(str(message or ''))}</p>
     <p>Our support team will respond within 24 hours (Mon–Fri). For urgent issues, Professional plan users receive priority support.</p>
     <a href="{_settings.WEBSITE_URL}/faq" class="btn">Visit Help Center</a>
     """)
@@ -290,13 +291,13 @@ def ticket_reply_template(
 ) -> str:
     return _base_template("Support Ticket Update", f"""
     <h2>New Reply on Your Support Ticket</h2>
-    <p>Hi {first_name}, our support team has replied to your ticket.</p>
+    <p>Hi {html.escape(str(first_name or ''))}, our support team has replied to your ticket.</p>
     <div class="info-box">
       <p><strong>Ticket ID:</strong> {ticket_id}</p>
-      <p><strong>Subject:</strong> {subject}</p>
+      <p><strong>Subject:</strong> {html.escape(str(subject or ''))}</p>
     </div>
     <p><strong>Support reply:</strong></p>
-    <p style="background-color: #f1f5f9; padding: 12px; border-radius: 8px; font-size: 13px;">{reply}</p>
+    <p style="background-color: #f1f5f9; padding: 12px; border-radius: 8px; font-size: 13px;">{html.escape(str(reply or ''))}</p>
     <p>You can view the full conversation and reply from your customer portal.</p>
     <a href="{_settings.WEBSITE_URL}/support" class="btn">View Ticket</a>
     """)
@@ -513,6 +514,6 @@ def send_ticket_reply(
 ) -> None:
     _send_email(
         to_email,
-        f"Re: Ticket #{ticket_id} — {subject}",
+        f"Re: Ticket #{ticket_id} — {html.escape(str(subject or ''))}",
         ticket_reply_template(first_name, ticket_id, subject, reply),
     )

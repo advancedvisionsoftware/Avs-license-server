@@ -94,21 +94,21 @@ function loadDevices() {
             const badge = d.status === 'uninstalled' ? 'bg-secondary' : `badge-${d.status}`;
             const statusLabel = statusLabels[d.status] || d.status;
             const licLink = d.license_key
-                ? `<a href="/admin/licenses/${d.license_id}" class="text-info">${d.license_key}</a><br><span class="badge bg-primary">${d.license_edition || d.customer_plan || 'PRO'}</span>`
+                ? `<a href="/admin/licenses/${d.license_id}" class="text-info">${esc(d.license_key)}</a><br><span class="badge bg-primary">${d.license_edition || d.customer_plan || 'PRO'}</span>`
                 : `<span class="badge bg-secondary">${d.customer_plan || 'FREE'}</span>`;
             const custEmail = d.customer_name && d.customer_email
-                ? `${d.customer_name}<br><small class="text-secondary">${d.customer_email}</small><br><span class="badge bg-${d.customer_plan === 'PROFESSIONAL' ? 'primary' : 'secondary'}">${d.customer_plan === 'PROFESSIONAL' ? 'PRO' : 'FREE'}</span>`
-                : (d.user_email || '—');
+                ? `${esc(d.customer_name)}<br><small class="text-secondary">${esc(d.customer_email)}</small><br><span class="badge bg-${d.customer_plan === 'PROFESSIONAL' ? 'primary' : 'secondary'}">${d.customer_plan === 'PROFESSIONAL' ? 'PRO' : 'FREE'}</span>`
+                : (esc(d.user_email) || '—');
             const actionBtn = d.status === 'active'
                 ? `<button class="btn btn-sm btn-outline-danger" data-device-id="${d.id}">Deactivate</button>`
                 : '';
-            const fullName = (d.raw_device_name || '').replace(/"/g, '&quot;');
+            const fullName = esc(d.raw_device_name).replace(/"/g, '&quot;');
             tbody.innerHTML += `<tr>
-                <td title="${fullName}">${d.device_name || '—'}</td>
-                <td><small>${d.device_fingerprint}</small></td>
-                <td><small>${d.mac_address || '—'}</small></td>
-                <td>${d.windows_version || '—'}</td>
-                <td>${d.app_version || '—'}</td>
+                <td title="${fullName}">${esc(d.device_name) || '—'}</td>
+                <td><small>${esc(d.device_fingerprint)}</small></td>
+                <td><small>${esc(d.mac_address) || '—'}</small></td>
+                <td>${esc(d.windows_version) || '—'}</td>
+                <td>${esc(d.app_version) || '—'}</td>
                 <td><span class="badge ${badge}">${statusLabel}</span></td>
                 <td>${d.installed_at ? d.installed_at.substring(0,10) : (d.activated_at ? d.activated_at.substring(0,10) : '—')}</td>
                 <td>${d.last_seen ? d.last_seen.substring(0,10) : '—'}</td>

@@ -112,6 +112,7 @@ class ValidateRequest(BaseModel):
 class DeactivateRequest(BaseModel):
     license_key: str = Field(min_length=8, max_length=255)
     device_fingerprint: str = Field(min_length=8, max_length=255)
+    email: str | None = Field(default=None, max_length=320)
 
 
 @router.post("/activate")
@@ -200,6 +201,16 @@ def deactivate(body: DeactivateRequest, request: Request, db: Session = Depends(
     license = _find_license(db, body.license_key)
     if license is None:
         _err(404, "LICENSE_NOT_FOUND", "License key not found.")
+
+    # Ownership check — license keys are bearer-shared (emailed, shown in
+    # UI) and fingerprints leak through other channels, so key+fingerprint
+    # alone must not be enough to kill someone's seat. The request must
+    # prove ownership via the account email bound to the license.
+    if not body.email:
+        _err(400, "EMAIL_REQUIRED", "email is required to deactivate a device.")
+    owner_email = getattr(getattr(license, "customer", None), "email", None)
+    if not owner_email or owner_email.lower() != body.email.strip().lower():
+        _err(403, "EMAIL_MISMATCH", "Email does not match the license owner.")
 
     device = _find_device(db, license.id, body.device_fingerprint)
     if device is None or device.status != "active":

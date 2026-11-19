@@ -46,6 +46,11 @@
 
 {% block scripts %}
 <script>
+function esc(s) {
+    const d = document.createElement('div');
+    d.textContent = s || '';
+    return d.innerHTML;
+}
 function showToast(msg, type) {
     var bg = type === 'success' ? 'text-bg-success' : type === 'danger' ? 'text-bg-danger' : 'text-bg-primary';
     var html = '<div class="toast ' + bg + ' border-0 show" role="alert"><div class="d-flex"><div class="toast-body">' + msg + '</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div></div>';
@@ -106,7 +111,7 @@ function loadCustomers() {
             }
             actions += '<button class="btn btn-outline-danger" title="Delete" onclick="rowAction(\'' + c.id + '\', \'delete\')"><i class="bi bi-trash"></i></button>';
             actions += '</div>';
-            tbody.innerHTML += '<tr><td><input type="checkbox" class="row-check" value="' + c.id + '" ' + checked + ' onchange="toggleRow(\'' + c.id + '\', this)"></td><td>' + (c.first_name || '') + ' ' + (c.last_name || '') + '</td><td>' + c.email + '</td><td>' + (c.company || '\u2014') + '</td><td>' + (c.country || '\u2014') + '</td><td>' + planBadge + '</td><td>' + (c.license_count || 0) + '</td><td>' + (c.active_devices || 0) + ' / ' + (c.total_devices || 0) + '</td><td>' + statusBadge + '</td><td>' + joined + '</td><td>' + actions + '</td></tr>';
+            tbody.innerHTML += '<tr><td><input type="checkbox" class="row-check" value="' + c.id + '" ' + checked + ' onchange="toggleRow(\'' + c.id + '\', this)"></td><td>' + esc((c.first_name || '') + ' ' + (c.last_name || '')) + '</td><td>' + esc(c.email) + '</td><td>' + esc(c.company || '—') + '</td><td>' + esc(c.country || '—') + '</td><td>' + planBadge + '</td><td>' + (c.license_count || 0) + '</td><td>' + (c.active_devices || 0) + ' / ' + (c.total_devices || 0) + '</td><td>' + statusBadge + '</td><td>' + joined + '</td><td>' + actions + '</td></tr>';
         });
         updateBulkBar();
         var pagDiv = document.getElementById('pagination');

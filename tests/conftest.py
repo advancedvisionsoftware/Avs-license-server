@@ -22,6 +22,7 @@ os.environ["LOG_LEVEL"] = "WARNING"
 # - no email verification gate (accounts start ACTIVE)
 # - no SMTP (email sender no-ops without credentials)
 os.environ["ADMIN_SESSION_HTTPS_ONLY"] = "false"
+os.environ["ALLOW_UNVERIFIED_PURCHASES"] = "true"
 os.environ["EMAIL_VERIFICATION_REQUIRED"] = "false"
 os.environ["SMTP_USERNAME"] = ""
 os.environ["SMTP_PASSWORD"] = ""

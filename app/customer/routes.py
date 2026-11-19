@@ -52,7 +52,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.config.platform_config import product_code_variants
 
-from app.customer.dependencies import get_current_customer
+from app.customer.dependencies import get_current_customer, get_current_customer_allow_pending
 from app.customer.dashboard_schemas import DashboardResponse
 from app.customer.dashboard_service import get_dashboard
 from app.customer.entitlement_schemas import CustomerEntitlementListResponse
@@ -496,7 +496,7 @@ def verify_email(
     summary="Resend email verification token",
 )
 def resend_verification(
-    current: CustomerAccount = Depends(get_current_customer),
+    current: CustomerAccount = Depends(get_current_customer_allow_pending),
     db: Session = Depends(get_db),
 ) -> MessageResponse:
     """Resend the email verification token to the current customer."""
@@ -672,6 +672,15 @@ def provision_entitlement(
     ).scalars().first()
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+
+    # Only products that actually offer a free tier may be self-provisioned —
+    # otherwise any authenticated user could mint FREE entitlements/licenses
+    # for paid-only products.
+    if not (getattr(product, "is_free", False) or getattr(product, "supports_trial", False)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This product does not offer a free tier",
+        )
 
     existing = db.execute(
         select(CustomerEntitlement).where(
@@ -1410,6 +1419,65 @@ def rename_device_endpoint(
 # ── Purchase & Renewal ───────────────────────────────────────
 
 
+def _verify_paid_transaction(transaction_id: str, current: CustomerAccount) -> None:
+    """Verify transaction_id is a PAID Stripe object belonging to this customer.
+
+    Without this check, /purchase and /subscription/renew issue PRO licenses
+    purely on the client's word.
+    """
+    import stripe as _stripe
+    from app.config.settings import get_settings
+
+    settings = get_settings()
+    if settings.ALLOW_UNVERIFIED_PURCHASES:
+        log.warning("Skipping Stripe verification (ALLOW_UNVERIFIED_PURCHASES) for %s",
+                    transaction_id)
+        return
+    if not settings.STRIPE_SECRET_KEY:
+        log.error("Purchase attempted but STRIPE_SECRET_KEY is not configured")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Payment verification is not configured",
+        )
+    _stripe.api_key = settings.STRIPE_SECRET_KEY
+    try:
+        email: str | None = None
+        if transaction_id.startswith("cs_"):
+            obj = _stripe.checkout.Session.retrieve(transaction_id)
+            paid = obj.get("payment_status") == "paid"
+            details = obj.get("customer_details") or {}
+            email = details.get("email") or obj.get("customer_email")
+        elif transaction_id.startswith("pi_"):
+            obj = _stripe.PaymentIntent.retrieve(transaction_id)
+            paid = obj.get("status") == "succeeded"
+            cust_id = obj.get("customer")
+            if cust_id:
+                email = _stripe.Customer.retrieve(cust_id).get("email")
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unrecognized transaction_id format",
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Stripe verification failed for %s: %s", transaction_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not verify the payment transaction",
+        )
+    if not paid:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail="Payment for this transaction is not complete",
+        )
+    if email and email.lower() != (current.email or "").lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Transaction does not belong to this account",
+        )
+
+
 @router.post(
     "/purchase",
     response_model=PurchaseResponse,
@@ -1428,6 +1496,21 @@ def purchase_professional(
 
     Returns 400 if the customer is already on PROFESSIONAL.
     """
+    # SECURITY: the client supplies transaction_id/amount/duration_days —
+    # without verification anyone could self-issue a PRO license for free
+    # with arbitrary duration. Require a transaction_id that verifies as a
+    # paid Stripe Checkout Session/PaymentIntent for THIS customer.
+    if not body.transaction_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="transaction_id is required — purchases must complete Stripe checkout first",
+        )
+    _verify_paid_transaction(body.transaction_id, current)
+    if body.duration_days not in (31, 30, 365, 366):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="duration_days must be a supported billing period",
+        )
     from app.customer.purchase_service import process_purchase
     log.info("Purchase request: customer=%s, product=%s, amount=%s", current.id, body.product_code, body.amount)
     try:
@@ -1465,6 +1548,17 @@ def renew_subscription(
 
     Returns 400 if the customer is not on PROFESSIONAL.
     """
+    if not body.transaction_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="transaction_id is required — renewals must complete Stripe checkout first",
+        )
+    _verify_paid_transaction(body.transaction_id, current)
+    if body.duration_days not in (31, 30, 365, 366):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="duration_days must be a supported billing period",
+        )
     from app.customer.purchase_service import renew_subscription as _renew
     log.info("Renewal request: customer=%s, duration=%s days", current.id, body.duration_days)
     try:

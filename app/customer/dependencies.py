@@ -79,3 +79,60 @@ async def get_current_customer(
             detail="This account has been disabled.",
         )
     return account
+
+
+async def get_current_customer_allow_pending(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_security),
+    db: Session = Depends(get_db),
+) -> CustomerAccount:
+    """Like get_current_customer but also accepts PENDING_EMAIL_VERIFICATION.
+
+    Only for the resend-verification endpoint: unverified accounts can't
+    log in (so they can't refresh tokens), but they must be able to ask
+    for a new verification email — otherwise an expired token permanently
+    bricks the account.
+    """
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated. Provide a Bearer token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    from jwt import ExpiredSignatureError, InvalidTokenError
+    try:
+        payload = decode_token(credentials.credentials)
+    except ExpiredSignatureError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has expired. Please log in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    except InvalidTokenError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if payload.get("type") != "access" or payload.get("role") != "CUSTOMER":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    account = db.execute(
+        select(CustomerAccount).where(CustomerAccount.id == payload["sub"])
+    ).scalar_one_or_none()
+    if account is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Account not found.",
+        )
+    if account.account_status not in (
+        AccountStatus.ACTIVE.value,
+        AccountStatus.PENDING_EMAIL_VERIFICATION.value,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been disabled.",
+        )
+    return account
