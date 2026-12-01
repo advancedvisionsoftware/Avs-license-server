@@ -57,6 +57,27 @@
 let currentPage = 0;
 const pageSize = 20;
 
+function relTime(iso) {
+    if (!iso) return '—';
+    const diff = Date.now() - new Date(iso).getTime();
+    if (diff < 0) return 'just now';
+    const m = Math.floor(diff / 60000);
+    if (m < 1) return 'just now';
+    if (m < 60) return m + 'm ago';
+    const h = Math.floor(m / 60);
+    if (h < 24) return h + 'h ago';
+    const d = Math.floor(h / 24);
+    if (d < 30) return d + 'd ago';
+    return new Date(iso).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'});
+}
+
+function lastSeenCell(iso) {
+    if (!iso) return '—';
+    const online = (Date.now() - new Date(iso).getTime()) < 3600000;
+    const badge = online ? ' <span class="badge bg-success" style="font-size:10px;" title="App checked in within the last hour">● online</span>' : '';
+    return relTime(iso) + badge;
+}
+
 function showToast(msg, type) {
     const bg = type === 'success' ? 'text-bg-success' : type === 'danger' ? 'text-bg-danger' : 'text-bg-primary';
     const html = `<div class="toast ${bg} border-0 show" role="alert"><div class="d-flex"><div class="toast-body">${msg}</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div></div>`;
@@ -111,7 +132,7 @@ function loadDevices() {
                 <td>${esc(d.app_version) || '—'}</td>
                 <td><span class="badge ${badge}">${statusLabel}</span></td>
                 <td>${d.installed_at ? d.installed_at.substring(0,10) : (d.activated_at ? d.activated_at.substring(0,10) : '—')}</td>
-                <td>${d.last_seen ? d.last_seen.substring(0,10) : '—'}</td>
+                <td>${lastSeenCell(d.last_seen)}</td>
                 <td>${licLink}</td>
                 <td>${custEmail}</td>
                 <td>${actionBtn}</td>

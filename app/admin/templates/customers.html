@@ -35,7 +35,7 @@
 
 <div class="avs-table-wrap" style="overflow-x:auto; overflow-y:auto; max-height:70vh;">
     <table class="avs-table table-responsive">
-        <thead><tr><th style="width:30px;"><input type="checkbox" id="selectAll" onchange="toggleAll(this)"></th><th>Name</th><th>Email</th><th>Company</th><th>Country</th><th>Subscription</th><th>Licenses</th><th>Devices</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+        <thead><tr><th style="width:30px;"><input type="checkbox" id="selectAll" onchange="toggleAll(this)"></th><th>Name</th><th>Email</th><th>Verified</th><th>Company</th><th>Country</th><th>Subscription</th><th>Licenses</th><th>Devices</th><th>Status</th><th>Last Active</th><th>Created</th><th>Actions</th></tr></thead>
         <tbody id="customersTable"></tbody>
     </table>
     <div id="pagination" class="d-flex justify-content-between align-items-center" style="padding:12px 16px;"></div>
@@ -50,6 +50,19 @@ function esc(s) {
     const d = document.createElement('div');
     d.textContent = s || '';
     return d.innerHTML;
+}
+function relTime(iso) {
+    if (!iso) return '\u2014';
+    var diff = Date.now() - new Date(iso).getTime();
+    if (diff < 0) return 'just now';
+    var m = Math.floor(diff / 60000);
+    if (m < 1) return 'just now';
+    if (m < 60) return m + 'm ago';
+    var h = Math.floor(m / 60);
+    if (h < 24) return h + 'h ago';
+    var d = Math.floor(h / 24);
+    if (d < 30) return d + 'd ago';
+    return new Date(iso).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'});
 }
 function showToast(msg, type) {
     var bg = type === 'success' ? 'text-bg-success' : type === 'danger' ? 'text-bg-danger' : 'text-bg-primary';
@@ -95,13 +108,18 @@ function loadCustomers() {
         var tbody = document.getElementById('customersTable');
         tbody.innerHTML = '';
         if (data.customers.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="11" class="text-secondary text-center py-3">No customers found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="13" class="text-secondary text-center py-3">No customers found</td></tr>';
         }
         data.customers.forEach(function(c) {
             var statusBadge = c.status === 'active' ? '<span class="badge badge-active-customer">Active</span>' : c.status === 'suspended' ? '<span class="badge badge-suspended-customer">Suspended</span>' : c.total_devices === 0 ? '<span class="badge badge-inactive-customer">Not Installed</span>' : '<span class="badge badge-inactive-customer">Inactive</span>';
             var joined = c.created_at ? new Date(c.created_at).toLocaleDateString('en-GB', {day:'2-digit',month:'short',year:'numeric'}) : '\u2014';
             var planBadge = c.plan === 'PROFESSIONAL' ? '<span class="badge bg-primary">PRO</span>' : '<span class="badge bg-secondary">FREE</span>';
             var checked = selectedIds.has(c.id) ? 'checked' : '';
+            var verifiedBadge = c.email_verified
+                ? '<span class="badge bg-success" title="' + (c.email_verified_at ? 'Verified ' + relTime(c.email_verified_at) : 'Verified') + '"><i class="bi bi-check-circle"></i> Yes</span>'
+                : '<span class="badge bg-warning text-dark"><i class="bi bi-exclamation-circle"></i> No</span>';
+            var onlineDot = c.online ? ' <span class="badge bg-success" style="font-size:10px;" title="App seen in last hour">● online</span>' : '';
+            var lastActive = relTime(c.last_activity) + onlineDot;
             var actions = '<div class="btn-group btn-group-sm">';
             actions += '<a href="/admin/customers/' + c.id + '" class="btn btn-outline-primary" title="View"><i class="bi bi-eye"></i></a>';
             if (c.status === 'active') {
@@ -111,7 +129,7 @@ function loadCustomers() {
             }
             actions += '<button class="btn btn-outline-danger" title="Delete" onclick="rowAction(\'' + c.id + '\', \'delete\')"><i class="bi bi-trash"></i></button>';
             actions += '</div>';
-            tbody.innerHTML += '<tr><td><input type="checkbox" class="row-check" value="' + c.id + '" ' + checked + ' onchange="toggleRow(\'' + c.id + '\', this)"></td><td>' + esc((c.first_name || '') + ' ' + (c.last_name || '')) + '</td><td>' + esc(c.email) + '</td><td>' + esc(c.company || '—') + '</td><td>' + esc(c.country || '—') + '</td><td>' + planBadge + '</td><td>' + (c.license_count || 0) + '</td><td>' + (c.active_devices || 0) + ' / ' + (c.total_devices || 0) + '</td><td>' + statusBadge + '</td><td>' + joined + '</td><td>' + actions + '</td></tr>';
+            tbody.innerHTML += '<tr><td><input type="checkbox" class="row-check" value="' + c.id + '" ' + checked + ' onchange="toggleRow(\'' + c.id + '\', this)"></td><td>' + esc((c.first_name || '') + ' ' + (c.last_name || '')) + '</td><td>' + esc(c.email) + '</td><td>' + verifiedBadge + '</td><td>' + esc(c.company || '—') + '</td><td>' + esc(c.country || '—') + '</td><td>' + planBadge + '</td><td>' + (c.license_count || 0) + '</td><td>' + (c.active_devices || 0) + ' / ' + (c.total_devices || 0) + '</td><td>' + statusBadge + '</td><td>' + lastActive + '</td><td>' + joined + '</td><td>' + actions + '</td></tr>';
         });
         updateBulkBar();
         var pagDiv = document.getElementById('pagination');

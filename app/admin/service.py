@@ -998,6 +998,11 @@ def _customer_account_to_dict(
         "plan": plan,
         "marketing_email_consent": acct.marketing_email_consent,
         "marketing_sms_consent": acct.marketing_sms_consent,
+        "email_verified": bool(acct.email_verified),
+        "email_verified_at": _ensure_aware(acct.email_verified_at).isoformat() if acct.email_verified_at else None,
+        "account_status": acct.account_status,
+        "failed_login_attempts": acct.failed_login_attempts or 0,
+        "account_locked_until": _ensure_aware(acct.account_locked_until).isoformat() if acct.account_locked_until else None,
         "last_login": _ensure_aware(acct.last_login).isoformat() if acct.last_login else None,
         "created_at": _ensure_aware(acct.created_at).isoformat() if acct.created_at else None,
         "updated_at": _ensure_aware(acct.updated_at).isoformat() if acct.updated_at else None,
@@ -1085,6 +1090,15 @@ def list_customers(
 
     accounts = session.execute(base_q).scalars().all()
 
+    # Latest device heartbeat per customer — used for "last active" so the
+    # admin sees app activity even when the user never logs into the portal.
+    last_seen_rows = session.execute(
+        select(Device.customer_id, sa_func.max(Device.last_seen))
+        .where(Device.last_seen.isnot(None))
+        .group_by(Device.customer_id)
+    ).all()
+    last_seen_by_customer = {str(cid): _ensure_aware(ls) for cid, ls in last_seen_rows}
+
     customers = []
     for acct in accounts:
         ent_licenses = session.execute(
@@ -1138,7 +1152,15 @@ def list_customers(
         d["active_licenses"] = active_count
         d["active_devices"] = active_devices
         d["total_devices"] = total_devices
-        d["last_activity"] = _ensure_aware(acct.last_login).isoformat() if acct.last_login else None
+        dev_last_seen = last_seen_by_customer.get(str(acct.id))
+        login_dt = _ensure_aware(acct.last_login) if acct.last_login else None
+        activity_candidates = [x for x in (login_dt, dev_last_seen) if x is not None]
+        last_activity = max(activity_candidates) if activity_candidates else None
+        d["last_activity"] = last_activity.isoformat() if last_activity else None
+        d["last_seen"] = dev_last_seen.isoformat() if dev_last_seen else None
+        d["online"] = bool(
+            dev_last_seen and (datetime.now(timezone.utc) - dev_last_seen) < timedelta(hours=1)
+        )
         d["source"] = "self-registered"
         customers.append(d)
 
