@@ -19,7 +19,7 @@ config = context.config
 
 # Override sqlalchemy.url with the value from our settings
 _settings = get_settings()
-config.set_main_option("sqlalchemy.url", _settings.sqlalchemy_url)
+config.set_main_option("sqlalchemy.url", _settings.sqlalchemy_url.replace("%", "%%"))
 
 # Extract sslmode for connect_args (Supabase compatibility)
 _alembic_url = make_url(_settings.sqlalchemy_url)
